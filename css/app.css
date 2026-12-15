@@ -290,3 +290,5 @@ img.logo { object-fit: contain; filter: drop-shadow(0 1px 2px rgba(0,0,0,.35)); 
 
 .sen-row { align-items: flex-start; }
 .sen-del { flex: none; align-self: center; }
+.sen-rank { background: var(--navy); color: #fff; font-size: 15px; }
+@media (prefers-color-scheme: dark) { .sen-rank { background: var(--gold); color: #0b2545; } }
