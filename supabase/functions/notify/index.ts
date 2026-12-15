@@ -74,6 +74,12 @@ Deno.serve(async (req) => {
       if (!t) return json({ error: "Not found" }, 404);
       audience = "user"; target = t.member_id;
       msg = { title: "The board replied to you", body: t.subject, url: "#/board/" + id, tag: "thread-" + id };
+    } else if (type === "event") {
+      if (!isBoard) return json({ error: "Not allowed" }, 403);
+      const { data: e } = await db.from("events").select("title, starts_at, all_day, location").eq("id", id).single();
+      if (!e) return json({ error: "Not found" }, 404);
+      const when = new Date(e.starts_at).toLocaleString("en-US", { timeZone: "America/Detroit", weekday: "short", month: "short", day: "numeric", ...(e.all_day ? {} : { hour: "numeric", minute: "2-digit" }) });
+      msg = { title: "📅 " + e.title, body: when + (e.location ? " · " + e.location : ""), url: "#/events", tag: "event-" + id };
     } else if (type === "moderation") {
       const { data: mine } = await db.from("posts").select("created_at").eq("author_id", me.id).eq("status", "pending").order("created_at", { ascending: false }).limit(1);
       if (!mine?.length || !recent(mine[0].created_at)) return json({ error: "Not allowed" }, 403);

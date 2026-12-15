@@ -22,6 +22,18 @@ function friendly(msg) {
 }
 
 let uid = null;
+function listApi(table, order) {
+  return {
+    async list() { return check(await order(sb.from(table).select("*"))); },
+    async save(row) {
+      const { id, ...f } = row;
+      if (!id) { check(await sb.from(table).insert(f)); return; }
+      const rows = check(await sb.from(table).update(f).eq("id", id).select("id"));
+      if (!rows.length) throw new Error("Only board members can change this.");
+    },
+    async remove(id) { const rows = check(await sb.from(table).delete().eq("id", id).select("id")); if (!rows.length) throw new Error("Only board members can delete this."); }
+  };
+}
 let token = null;
 // Read the "amr" claim of the current sign-in: how and when this session was opened.
 function amr() {
@@ -177,6 +189,16 @@ export const api = {
     async load(rows, reset) { return check(await sb.rpc("load_doc_sections", { p_rows: rows, p_reset: reset })); },
     async settings() { const rows = check(await sb.from("app_settings").select("key, value")); return Object.fromEntries(rows.map(r => [r.key, r.value])); },
     async setSetting(key, value) { check(await sb.rpc("set_setting", { p_key: key, p_value: value })); }
+  },
+
+  // Events, Resources, Reps & Peer Support: members read; board members and admins edit.
+  events: listApi("events", q => q.order("starts_at")),
+  resources: listApi("resources", q => q.order("category").order("sort_order").order("name")),
+  reps: listApi("reps", q => q.order("on_call", { ascending: false }).order("sort_order").order("name")),
+  inviteRequests: {
+    async request(f) { check(await sb.rpc("request_invite", { p_name: f.name, p_badge: f.badge || "", p_email: f.email, p_phone: f.phone || null, p_note: f.note || null })); },
+    async list() { return check(await sb.from("invite_requests").select("*").order("created_at", { ascending: false }).limit(200)); },
+    async handle(id, approve) { return check(await sb.rpc("handle_invite_request", { p_id: id, p_approve: approve })); }
   },
 
   // Discipline: IA cases (board members and admins; the server enforces who can edit)

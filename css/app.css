@@ -206,3 +206,22 @@ img.logo { object-fit: contain; filter: drop-shadow(0 1px 2px rgba(0,0,0,.35)); 
 .topbar img.logo { width: 40px; height: 40px; }
 .auth .brand img.logo { width: 120px; height: 120px; }
 .nowrap { white-space: nowrap; }
+
+/* Big-button home tiles, events, needs-a-response */
+.tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 14px 0 6px; }
+.tile { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; min-height: 96px; padding: 12px 6px; text-align: center;
+  background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); color: var(--text); text-decoration: none; }
+.tile:active { transform: scale(.97); }
+.tile-icon { position: relative; display: grid; place-items: center; width: 48px; height: 48px; border-radius: 14px; background: var(--navy); color: var(--gold); }
+.tile-icon svg { width: 26px; height: 26px; }
+.tile-label { font-size: .8rem; font-weight: 700; line-height: 1.2; }
+.pip { position: absolute; top: -6px; right: -8px; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 999px; background: var(--red); color: #fff; font-size: .72rem; font-weight: 800; display: grid; place-items: center; border: 2px solid var(--card); }
+.datebox { flex: none; width: 52px; text-align: center; border-radius: 12px; background: var(--navy); color: #fff; padding: 6px 0; }
+.datebox b { display: block; font-size: 1.35rem; line-height: 1.1; }
+.datebox span { font-size: .72rem; text-transform: uppercase; letter-spacing: .05em; color: var(--gold); font-weight: 700; }
+.card.needs { border-left: 4px solid var(--gold); }
+@media (min-width: 560px) { .tiles { grid-template-columns: repeat(4, 1fr); } }
+@media (prefers-color-scheme: dark) { .tile-icon { background: var(--navy-3); } }
+.card.tap.row { display: flex; }
+.needs-list { margin: 8px -16px -4px; }
+.needs-list:empty { display: none; }

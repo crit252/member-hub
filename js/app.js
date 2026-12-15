@@ -37,6 +37,10 @@ const I = {
   gear: raw(`<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>`),
   user: raw(`<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>`),
   key: raw(`<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="7.5" cy="15.5" r="4.5"/><path d="m10.7 12.3 9.3-9.3M17 6l3 3M15 8l2 2"/></svg>`),
+  cal: raw(`<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.5" width="18" height="17" rx="2"/><path d="M3 9.5h18M8 2.5v4M16 2.5v4"/><path d="m9 15 2 2 4-4"/></svg>`),
+  life: raw(`<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9.5"/><circle cx="12" cy="12" r="4"/><path d="m5.3 5.3 3.9 3.9M14.8 14.8l3.9 3.9M14.8 9.2l3.9-3.9M5.3 18.7l3.9-3.9"/></svg>`),
+  reps: raw(`<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="7.5" r="3"/><circle cx="16.5" cy="8.5" r="2.5"/><path d="M2.5 19c.6-3.2 2.8-5 5.5-5s4.9 1.8 5.5 5M14 14.3c.8-.3 1.6-.4 2.5-.4 2.3 0 4.2 1.5 4.8 4.1"/></svg>`),
+  phone: raw(`<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.4 1.8.7 2.7a2 2 0 0 1-.5 2.1L8 9.8a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.7.7a2 2 0 0 1 1.7 2z"/></svg>`),
   out: raw(`<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg>`),
   phone: raw(`<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z"/></svg>`),
   mail: raw(`<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-10 6L2 7"/></svg>`),
@@ -161,6 +165,7 @@ const ROUTES = [
   [/^#\/admin$/, () => viewAdmin()], [/^#\/admin\/members$/, () => viewAdminMembers()], [/^#\/admin\/invites$/, () => viewAdminInvites()],
   [/^#\/admin\/moderation$/, () => viewModeration()], [/^#\/admin\/audit$/, () => viewAudit()], [/^#\/admin\/push$/, () => viewPushSetup()],
   [/^#\/security$/, () => viewSecurity()],
+  [/^#\/events$/, () => viewEvents()], [/^#\/resources$/, () => viewResources()], [/^#\/reps$/, () => viewReps()], [/^#\/admin\/requests$/, () => viewInviteRequests()],
   [/^#\/discipline$/, () => viewDiscipline()], [/^#\/discipline\/new$/, () => viewCaseForm(null)],
   [/^#\/discipline\/([^/]+)\/edit$/, m => viewCaseForm(m[1])], [/^#\/discipline\/([^/]+)$/, m => viewCase(m[1])]
 ];
@@ -231,6 +236,7 @@ function showSignIn(panel) {
     <div id="msg"></div>
     <button class="btn btn-primary btn-block" style="margin-top:16px">Sign in</button></form>
     <p class="center small" style="margin-top:14px"><a href="#" id="forgot">Forgot password?</a></p>
+    <p class="center small">No invite code? <a href="#" id="reqInv">Request an invite</a></p>
     ${DEMO ? html`<div class="note">Demo: type any email and password.</div>` : ""}
     ${C.supportEmail ? html`<p class="center small muted">Locked out? Email <a href="mailto:${C.supportEmail}">${C.supportEmail}</a></p>` : ""}`);
   wireTabs(panel);
@@ -239,6 +245,7 @@ function showSignIn(panel) {
     try { await busy(btn, () => api.signIn($("#em").value, $("#pw").value)); } catch (err) { $("#msg").innerHTML = rend(html`<div class="err">${err.message}</div>`); }
   };
   $("#forgot", panel).onclick = e => { e.preventDefault(); showForgot(panel); };
+  $("#reqInv", panel).onclick = e => { e.preventDefault(); showRequest(panel); };
 }
 function showForgot(panel) {
   panel.innerHTML = rend(html`<h2>Reset your password</h2><p class="muted small">We'll email you a link to set a new password.</p>
@@ -315,7 +322,11 @@ function renderInactive() {
 //  HOME
 // =====================================================================
 async function viewHome() {
-  const [anns, polls] = await Promise.all([api.announcements.list(), api.polls.list()]);
+  const [anns, polls, events, threads, reqs, pending] = await Promise.all([api.announcements.list(), api.polls.list(), api.events.list().catch(() => []),
+    isBoard() ? api.threads.list().catch(() => []) : [], isBoard() ? api.inviteRequests.list().catch(() => []) : [], isAdmin() ? api.posts.pending().catch(() => []) : []]);
+  const nextEvent = events.find(e => new Date(e.ends_at || e.starts_at) >= new Date(Date.now() - 36e5));
+  const needs = threads.filter(t => t.awaiting_board && t.status === "open");
+  const reqWaiting = reqs.filter(r => r.status === "pending");
   const waiting = polls.filter(p => p.status === "open" && !p.my_receipt);
   const hour = new Date().getHours();
   const greet = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
@@ -328,7 +339,30 @@ async function viewHome() {
         <div class="btn-row" style="margin-top:12px"><a class="btn btn-sm btn-primary" href="#/install">Show me how</a><button class="btn btn-sm btn-ghost" id="hideInst">Not now</button></div></div>` : ""}
       ${isBoard() && !S.me.title ? html`<a class="card install tap" href="#/profile"><div class="row"><div class="icon-bubble">${I.user}</div><div class="grow"><b>Finish your Board directory listing</b><div class="small muted">Add your title, phone and contact info so members know how to reach you.</div></div></div></a>` : ""}
       ${pushOff ? html`<div class="card install"><div class="row"><div class="icon-bubble">${I.bell}</div><div class="grow"><b>Turn on notifications</b><div class="small muted">Get alerted when a vote opens or the board replies.</div></div><a class="btn btn-sm btn-primary" href="#/notifications">Turn on</a></div></div>` : ""}
+      ${isBoard() ? html`<div class="card needs"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Needs a response</h2><span class="badge ${needs.length + reqWaiting.length + pending.length ? "b-rejected" : "b-open"}">${needs.length + reqWaiting.length + pending.length || "All clear"}</span></div>
+        <div class="list needs-list">${needs.length ? html`${needs.slice(0, 5).map(t => html`<a class="item" href="#/board/${t.id}"><div class="icon-bubble">${I.board}</div><div class="grow"><b>${nameOf(t.member_id)}</b><div class="small muted">${t.subject} · ${ago(t.last_activity_at)}</div></div>${I.chev}</a>`)}
+          ${needs.length > 5 ? html`<a class="item" href="#/board"><div class="grow small">See all ${needs.length} messages</div>${I.chev}</a>` : ""}` : ""}
+        ${reqWaiting.length ? html`<a class="item" href="#/admin/requests"><div class="icon-bubble">${I.key}</div><div class="grow"><b>${reqWaiting.length} invite request${reqWaiting.length === 1 ? "" : "s"}</b><div class="small muted">Approve or decline</div></div>${I.chev}</a>` : ""}
+        ${pending.length ? html`<a class="item" href="#/admin/moderation"><div class="icon-bubble">${I.community}</div><div class="grow"><b>${pending.length} post${pending.length === 1 ? "" : "s"} to approve</b></div>${I.chev}</a>` : ""}</div>
+        ${needs.length + reqWaiting.length + pending.length ? "" : html`<p class="small muted" style="margin:6px 0 0">${I.check} No member messages or requests waiting.</p>`}</div>` : ""}
       ${waiting.map(p => html`<div class="card callout"><div class="small" style="opacity:.8">VOTE OPEN · closes in ${until(p.closes_at)}</div><h2 style="margin:6px 0 12px">${p.title}</h2><a class="btn btn-sm" href="#/votes/${p.id}">Cast your secret ballot</a></div>`)}
+      <div class="tiles">
+        ${tileBtn("#/votes", I.vote, "Votes", S.counts.votes || waiting.length)}
+        ${tileBtn("#/board", I.board, isBoard() ? "Member messages" : "Message the board", isBoard() ? needs.length : 0)}
+        ${tileBtn("#/docs", I.doc, "Contract & documents")}
+        ${isBoard() ? tileBtn("#/ask", I.doc, "Ask the Contract") : ""}
+        ${tileBtn("#/events", I.cal, "Events")}
+        ${tileBtn("#/resources", I.life, "Resources")}
+        ${tileBtn("#/reps", I.reps, "Reps & Peer Support")}
+        ${tileBtn("#/directory", I.people, "Board directory")}
+        ${tileBtn("#/community", I.community, "Community")}
+        ${tileBtn("#/card", I.card, "Member card")}
+        ${isBoard() ? tileBtn("#/discipline", I.lock, "Discipline") : ""}
+        ${isBoard() ? tileBtn("#/admin/members", I.key, "Members & invites", reqWaiting.length) : ""}
+        ${isAdmin() ? tileBtn("#/admin", I.gear, "Admin", pending.length) : ""}
+      </div>
+      ${nextEvent ? html`<a class="card tap row" href="#/events" style="gap:12px"><div class="datebox"><b>${new Date(nextEvent.starts_at).getDate()}</b><span>${new Date(nextEvent.starts_at).toLocaleDateString(undefined, { month: "short" })}</span></div>
+        <div class="grow"><div class="small muted">NEXT EVENT</div><b>${nextEvent.title}</b><div class="small muted">${eventWhen(nextEvent)}${nextEvent.location ? " · " + nextEvent.location : ""}</div></div>${I.chev}</a>` : ""}
       <div class="section-title"><h2>Announcements</h2>${isBoard() ? html`<button class="btn btn-sm btn-primary" id="newAnn">+ New</button>` : ""}</div>
       ${anns.length ? anns.map(a => html`
         <article class="card ${a.pinned ? "pinned" : ""}" data-ann="${a.id}">
@@ -831,6 +865,9 @@ function viewMore() {
       <div class="card list">
         ${item("#/card", I.card, "My member card")}
         ${item("#/docs", I.doc, "Documents (contract, bylaws, minutes)")}
+        ${item("#/events", I.cal, "Events")}
+        ${item("#/resources", I.life, "Resources")}
+        ${item("#/reps", I.reps, "Reps & Peer Support")}
         ${item("#/directory", I.people, "Board directory")}
         ${item("#/notifications", I.bell, "Notifications")}
         ${isBoard() ? item("#/ask", I.doc, "Ask the contract (AI answers, board only)") : ""}
@@ -1090,12 +1127,226 @@ async function viewNotifications() {
 }
 
 // =====================================================================
+//  HOME TILES, EVENTS, RESOURCES, REPS & PEER SUPPORT, INVITE REQUESTS
+// =====================================================================
+const tileBtn = (href, icon, label, n = 0) => html`<a class="tile" href="${href}"><span class="tile-icon">${icon}${n > 0 ? html`<span class="pip">${n}</span>` : ""}</span><span class="tile-label">${label}</span></a>`;
+const dayKey = d => { const x = new Date(d); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}-${String(x.getDate()).padStart(2, "0")}`; };
+const timeOf = d => new Date(d).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+function eventWhen(e) {
+  const day = new Date(e.starts_at).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
+  if (e.all_day) return day + " · All day";
+  return day + " · " + timeOf(e.starts_at) + (e.ends_at ? "–" + timeOf(e.ends_at) : "");
+}
+function downloadIcs(e) {
+  const z = d => new Date(d).toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
+  const esc2 = v => String(v || "").replace(/[\;,]/g, m => "\\" + m).replace(/\n/g, "\\n");
+  const next = k => { const [y, m, d] = k.split("-").map(Number); return dayKey(new Date(y, m - 1, d + 1)); };
+  const when = e.all_day ? [`DTSTART;VALUE=DATE:${dayKey(e.starts_at).replace(/-/g, "")}`, `DTEND;VALUE=DATE:${next(dayKey(e.starts_at)).replace(/-/g, "")}`]
+    : [`DTSTART:${z(e.starts_at)}`, `DTEND:${z(e.ends_at || new Date(new Date(e.starts_at).getTime() + 36e5))}`];
+  const ics = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//KCSO FOPLC//Member Hub//EN", "BEGIN:VEVENT", `UID:${e.id}@member-hub`, `DTSTAMP:${z(new Date())}`, ...when,
+    `SUMMARY:${esc2(e.title)}`, e.location ? `LOCATION:${esc2(e.location)}` : "", e.details ? `DESCRIPTION:${esc2(e.details)}` : "", "END:VEVENT", "END:VCALENDAR"].filter(Boolean).join("\r\n");
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([ics], { type: "text/calendar" })); a.download = (e.title || "event").replace(/[^\w\- ]+/g, "").slice(0, 40) + ".ics"; a.click();
+}
+function eventForm(e = {}) {
+  const st = e.starts_at ? new Date(e.starts_at) : null, en = e.ends_at ? new Date(e.ends_at) : null;
+  const hm = d => d ? `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}` : "";
+  modal(html`<h2>${e.id ? "Edit event" : "Add an event"}</h2><form id="f">
+    <label for="et">Title</label><input id="et" required maxlength="200" value="${e.title || ""}" placeholder="e.g. General membership meeting">
+    <label for="ed">Date</label><input id="ed" type="date" required value="${st ? dayKey(st) : ""}">
+    <label class="check"><input type="checkbox" id="ea" ${e.all_day ? "checked" : ""}> All day</label>
+    <div class="row" id="times" style="gap:10px;${e.all_day ? "display:none" : ""}"><div class="grow"><label for="es">Starts</label><input id="es" type="time" value="${hm(st) || "18:00"}"></div>
+      <div class="grow"><label for="ee">Ends <span class="muted">(optional)</span></label><input id="ee" type="time" value="${hm(en)}"></div></div>
+    <label for="el">Location</label><input id="el" maxlength="200" value="${e.location || ""}" placeholder="e.g. Training room, Main">
+    <label for="ex">Details</label><textarea id="ex" style="min-height:90px">${e.details || ""}</textarea>
+    ${e.id ? "" : html`<label class="check"><input type="checkbox" id="en" checked> Send a notification to members</label>`}
+    <div class="btn-row" style="margin-top:12px"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary">Save</button></div></form>`,
+  (m, close) => {
+    $("#ea", m).onchange = ev => $("#times", m).style.display = ev.target.checked ? "none" : "";
+    $("#f", m).onsubmit = async ev => {
+      ev.preventDefault();
+      const [y, mo, d] = $("#ed", m).value.split("-").map(Number), all = $("#ea", m).checked;
+      const at = t => { const [h, mi] = t.split(":").map(Number); return new Date(y, mo - 1, d, h, mi).toISOString(); };
+      const row = { id: e.id, title: $("#et", m).value.trim(), all_day: all, starts_at: all ? new Date(y, mo - 1, d, 12).toISOString() : at($("#es", m).value || "00:00"),
+        ends_at: !all && $("#ee", m).value ? at($("#ee", m).value) : null, location: $("#el", m).value.trim() || null, details: $("#ex", m).value.trim() || null };
+      if (row.ends_at && row.ends_at < row.starts_at) return toast("The end time is before the start time.");
+      await busy(ev.submitter, () => api.events.save(row));
+      if (!e.id && $("#en", m)?.checked) { const list = await api.events.list(); const made = list.filter(x => x.title === row.title && x.starts_at === row.starts_at).pop(); if (made) api.push.notify("event", made.id); }
+      close(); toast(e.id ? "Event updated" : "Event added"); render();
+    };
+  });
+}
+let showPast = false;
+async function viewEvents() {
+  const all = await api.events.list();
+  const cut = Date.now() - 36e5;
+  const upcoming = all.filter(e => new Date(e.ends_at || e.starts_at).getTime() >= cut);
+  const past = all.filter(e => new Date(e.ends_at || e.starts_at).getTime() < cut).reverse().slice(0, 20);
+  const card = e => html`<div class="card"><div class="row" style="gap:12px;align-items:flex-start"><div class="datebox"><b>${new Date(e.starts_at).getDate()}</b><span>${new Date(e.starts_at).toLocaleDateString(undefined, { month: "short" })}</span></div>
+    <div class="grow"><b>${e.title}</b><div class="small muted">${eventWhen(e)}</div>${e.location ? html`<div class="small">📍 ${e.location}</div>` : ""}
+    ${e.details ? html`<div class="body small" style="margin-top:6px">${text(e.details)}</div>` : ""}
+    <div class="btn-row" style="margin-top:10px"><button class="btn btn-sm btn-ghost" data-ics="${e.id}">${I.cal} Add to my calendar</button>
+      ${isBoard() ? html`<button class="btn btn-sm btn-ghost" data-edit="${e.id}">Edit</button><button class="btn btn-sm btn-danger" data-del="${e.id}">Delete</button>` : ""}</div></div></div></div>`;
+  let lastMonth = "";
+  return {
+    title: "Events", back: true,
+    body: html`${isBoard() ? html`<button class="btn btn-primary btn-block" id="addE">+ Add an event</button>` : ""}
+      ${upcoming.length ? upcoming.map(e => { const mo = new Date(e.starts_at).toLocaleDateString(undefined, { month: "long", year: "numeric" }); const head = mo !== lastMonth ? html`<div class="section-title"><h2>${mo}</h2></div>` : ""; lastMonth = mo; return html`${head}${card(e)}`; })
+        : html`<div class="empty">No upcoming events.${isBoard() ? " Tap Add an event to post one." : ""}</div>`}
+      ${past.length ? html`<button class="btn btn-ghost btn-block btn-sm" id="past" style="margin-top:10px">${showPast ? "Hide" : "Show"} past events</button>${showPast ? past.map(card) : ""}` : ""}`,
+    mount(root) {
+      $("#addE", root)?.addEventListener("click", () => eventForm());
+      $("#past", root)?.addEventListener("click", () => { showPast = !showPast; render(); });
+      $$("[data-ics]", root).forEach(b => b.onclick = () => downloadIcs(all.find(e => e.id === b.dataset.ics)));
+      $$("[data-edit]", root).forEach(b => b.onclick = () => eventForm(all.find(e => e.id === b.dataset.edit)));
+      $$("[data-del]", root).forEach(b => b.onclick = async () => { const e = all.find(x => x.id === b.dataset.del); if (await confirmBox("Delete this event?", e.title + " will be removed for everyone.", "Delete", true)) { await api.events.remove(e.id); render(); } });
+    }
+  };
+}
+
+const telHref = p => "tel:" + String(p || "").replace(/[^\d+]/g, "");
+const smsHref = p => "sms:" + String(p || "").replace(/[^\d+]/g, "");
+function resourceForm(r = {}, cats = []) {
+  modal(html`<h2>${r.id ? "Edit resource" : "Add a resource"}</h2><form id="f">
+    <label for="rc">Category</label><input id="rc" list="rcl" required value="${r.category || ""}" placeholder="e.g. Crisis & wellness, Legal, Benefits"><datalist id="rcl">${cats.map(c => html`<option value="${c}">`)}</datalist>
+    <label for="rn">Name</label><input id="rn" required maxlength="200" value="${r.name || ""}" placeholder="e.g. Employee Assistance Program">
+    <label for="rp">Phone</label><input id="rp" type="tel" value="${r.phone || ""}">
+    <label for="ru">Website link <span class="muted">(optional)</span></label><input id="ru" inputmode="url" autocapitalize="off" value="${r.url || ""}" placeholder="https://">
+    <label for="rt">Note</label><input id="rt" maxlength="300" value="${r.note || ""}" placeholder="e.g. Free and confidential, 24/7">
+    <label for="ro">Order within category (1 = top)</label><input id="ro" type="number" value="${r.sort_order ?? 100}">
+    <div class="btn-row" style="margin-top:12px"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary">Save</button></div></form>`,
+  (m, close) => $("#f", m).onsubmit = async ev => {
+    ev.preventDefault();
+    let url = $("#ru", m).value.trim(); if (url && !/^(https?:|mailto:|tel:)/i.test(url)) url = "https://" + url;
+    await busy(ev.submitter, () => api.resources.save({ id: r.id, category: $("#rc", m).value.trim(), name: $("#rn", m).value.trim(), phone: $("#rp", m).value.trim() || null, url: url || null, note: $("#rt", m).value.trim() || null, sort_order: +$("#ro", m).value || 100 }));
+    close(); toast("Saved"); render();
+  });
+}
+async function viewResources() {
+  const list = await api.resources.list();
+  const cats = [...new Set(list.map(r => r.category))];
+  return {
+    title: "Resources", back: true,
+    body: html`<div class="card callout" style="padding:14px"><b>In crisis right now?</b> Call or text <a href="tel:988" style="color:var(--gold)"><b>988</b></a> any time, or 911 for an emergency.</div>
+      ${isBoard() ? html`<button class="btn btn-primary btn-block" id="addR">+ Add a resource</button>` : ""}
+      ${list.length ? cats.map(c => html`<div class="section-title"><h2>${c}</h2></div><div class="card list">${list.filter(r => r.category === c).map(r => html`<div class="item" style="flex-wrap:wrap">
+          <div class="grow"><b>${r.name}</b>${r.note ? html`<div class="small muted">${r.note}</div>` : ""}</div>
+          <div class="btn-row">${r.phone ? html`<a class="btn btn-sm btn-primary" href="${telHref(r.phone)}">${I.phone} ${r.phone}</a>` : ""}${r.url ? html`<a class="btn btn-sm btn-ghost" href="${r.url}" target="_blank" rel="noopener noreferrer">Open link</a>` : ""}
+            ${isBoard() ? html`<button class="btn btn-sm btn-ghost" data-edit="${r.id}">Edit</button><button class="btn btn-sm btn-danger" data-del="${r.id}">Delete</button>` : ""}</div></div>`)}</div>`)
+        : html`<div class="empty">No resources yet.${isBoard() ? html`<br><span class="small">Ideas: Employee Assistance Program, peer support, critical incident line, FOP Legal Defense Plan, MERS / retirement, health benefits, County HR.</span>` : ""}</div>`}`,
+    mount(root) {
+      $("#addR", root)?.addEventListener("click", () => resourceForm({}, cats));
+      $$("[data-edit]", root).forEach(b => b.onclick = () => resourceForm(list.find(r => String(r.id) === b.dataset.edit), cats));
+      $$("[data-del]", root).forEach(b => b.onclick = async () => { const r = list.find(x => String(x.id) === b.dataset.del); if (await confirmBox("Delete this resource?", r.name, "Delete", true)) { await api.resources.remove(r.id); render(); } });
+    }
+  };
+}
+
+function repForm(r = {}) {
+  const roles = ["Steward", "Peer support", "Alternate steward"];
+  modal(html`<h2>${r.id ? "Edit rep" : "Add a rep or peer supporter"}</h2><form id="f">
+    <label for="pn">Name</label><input id="pn" required maxlength="200" value="${r.name || ""}">
+    <label for="pr">Role</label><input id="pr" list="prl" required value="${r.role || "Steward"}"><datalist id="prl">${roles.map(x => html`<option value="${x}">`)}</datalist>
+    <label for="pa">Shift / area</label><input id="pa" value="${r.area || ""}" placeholder="e.g. Road patrol days, Courts, Jail nights">
+    <label for="pp">Phone</label><input id="pp" type="tel" value="${r.phone || ""}">
+    <label for="pe">Email</label><input id="pe" type="email" value="${r.email || ""}">
+    <label for="pt">Note</label><input id="pt" maxlength="300" value="${r.note || ""}" placeholder="e.g. Text first. Critical incident trained.">
+    <label class="check"><input type="checkbox" id="pc" ${r.on_call ? "checked" : ""}> On call now</label>
+    <label for="po">Order (1 = top)</label><input id="po" type="number" value="${r.sort_order ?? 100}">
+    <div class="btn-row" style="margin-top:12px"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary">Save</button></div></form>`,
+  (m, close) => $("#f", m).onsubmit = async ev => {
+    ev.preventDefault();
+    await busy(ev.submitter, () => api.reps.save({ id: r.id, name: $("#pn", m).value.trim(), role: $("#pr", m).value.trim() || "Steward", area: $("#pa", m).value.trim() || null, phone: $("#pp", m).value.trim() || null,
+      email: $("#pe", m).value.trim() || null, note: $("#pt", m).value.trim() || null, on_call: $("#pc", m).checked, sort_order: +$("#po", m).value || 100 }));
+    close(); toast("Saved"); render();
+  });
+}
+let repFilter = "all";
+async function viewReps() {
+  const list = await api.reps.list();
+  const roles = [...new Set(list.map(r => r.role))];
+  const shown = list.filter(r => repFilter === "all" || r.role === repFilter);
+  const initials = n => (n || "?").split(" ").filter(Boolean).map(w => w[0]).slice(0, 2).join("").toUpperCase();
+  return {
+    title: "Reps & Peer Support", back: true,
+    body: html`${isBoard() ? html`<button class="btn btn-primary btn-block" id="addP">+ Add a rep or peer supporter</button>` : ""}
+      <p class="small muted" style="margin:10px 2px">Contact a rep for help with an IA interview, discipline or a contract question. Peer support is confidential support from a coworker after a hard call.</p>
+      ${roles.length > 1 ? html`<div class="seg">${[["all", "All"], ...roles.map(r => [r, r])].map(([k, l]) => html`<button data-f="${k}" class="${repFilter === k ? "on" : ""}">${l}</button>`)}</div>` : ""}
+      ${shown.length ? shown.map(r => html`<div class="card"><div class="row" style="gap:12px;align-items:flex-start"><div class="icon-bubble" style="font-weight:800">${initials(r.name)}</div>
+        <div class="grow"><b>${r.name}</b> ${r.on_call ? html`<span class="badge b-open">On call</span>` : ""}<div class="small muted">${r.role}${r.area ? " · " + r.area : ""}</div>${r.note ? html`<div class="small">${r.note}</div>` : ""}
+        <div class="btn-row" style="margin-top:8px">${r.phone ? html`<a class="btn btn-sm btn-primary" href="${telHref(r.phone)}">${I.phone} Call</a><a class="btn btn-sm btn-ghost" href="${smsHref(r.phone)}">Text</a>` : ""}${r.email ? html`<a class="btn btn-sm btn-ghost" href="mailto:${r.email}">Email</a>` : ""}
+          ${isBoard() ? html`<button class="btn btn-sm btn-ghost" data-edit="${r.id}">Edit</button><button class="btn btn-sm btn-danger" data-del="${r.id}">Delete</button>` : ""}</div></div></div></div>`)
+        : html`<div class="empty">No reps listed yet.</div>`}
+      <p class="small muted center">Board members are listed in the <a href="#/directory">Board directory</a>.</p>`,
+    mount(root) {
+      $("#addP", root)?.addEventListener("click", () => repForm());
+      $$("[data-f]", root).forEach(b => b.onclick = () => { repFilter = b.dataset.f; render(); });
+      $$("[data-edit]", root).forEach(b => b.onclick = () => repForm(list.find(r => String(r.id) === b.dataset.edit)));
+      $$("[data-del]", root).forEach(b => b.onclick = async () => { const r = list.find(x => String(x.id) === b.dataset.del); if (await confirmBox("Remove this person?", r.name + " will be removed from the list.", "Remove", true)) { await api.reps.remove(r.id); render(); } });
+    }
+  };
+}
+
+function showRequest(panel) {
+  panel.innerHTML = rend(html`<h2 style="margin-top:0">Request an invite</h2>
+    <p class="small muted">For KCSO FOPLC members who don't have an invite code yet. A board member reviews each request and emails you a code.</p>
+    <form id="rf"><label for="rn">Full name</label><input id="rn" required maxlength="120" autocomplete="name">
+    <label for="rb">Badge number</label><input id="rb" maxlength="30">
+    <label for="re">Email</label><input id="re" type="email" required autocomplete="email">
+    <label for="rp">Phone <span class="muted">(optional)</span></label><input id="rp" type="tel" autocomplete="tel">
+    <label for="rt">Anything the board should know? <span class="muted">(optional)</span></label><input id="rt" maxlength="500" placeholder="e.g. Hired in October, road patrol">
+    <div id="msg"></div>
+    <button class="btn btn-primary btn-block" style="margin-top:16px">Send request</button></form>
+    <p class="center small" style="margin-top:14px"><a href="#" id="backIn">Back to sign in</a></p>`);
+  $("#backIn", panel).onclick = e => { e.preventDefault(); showSignIn(panel); };
+  $("#rf", panel).onsubmit = async e => {
+    e.preventDefault();
+    try {
+      await busy(e.submitter, () => api.inviteRequests.request({ name: $("#rn").value, badge: $("#rb").value, email: $("#re").value, phone: $("#rp").value, note: $("#rt").value }));
+      panel.innerHTML = rend(html`<div class="center"><div style="font-size:42px">📨</div><h2>Request sent</h2><p class="muted">A board member will review it and email you an invite code. If you don't hear back in a few days, contact a board member.</p>
+        <button class="btn btn-ghost btn-block" id="backIn">Back to sign in</button></div>`);
+      $("#backIn", panel).onclick = () => showSignIn(panel);
+    } catch (err) { $("#msg").innerHTML = rend(html`<div class="err">${err.message}</div>`); }
+  };
+}
+function sendMemberInvite(r, code) {
+  const i = { code, full_name: r.full_name };
+  const mailto = `mailto:${encodeURIComponent(r.email)}?subject=${encodeURIComponent(`Your ${C.appName} invite`)}&body=${encodeURIComponent(inviteMessage(i))}`;
+  modal(html`<h2>Send ${r.full_name}'s invite</h2><p class="small muted">Their one-time code is <b>${code}</b>. Send it to the email they gave: ${r.email}</p>
+    <a class="btn btn-primary btn-block" href="${mailto}">✉️ Open email to ${r.email}</a>
+    ${navigator.share ? html`<button class="btn btn-ghost btn-block" id="shr" style="margin-top:8px">Share another way (text message…)</button>` : ""}
+    <button class="btn btn-ghost btn-block" id="cpy" style="margin-top:8px">Copy invitation</button>
+    <button class="btn btn-ghost btn-block" data-close style="margin-top:8px">Done</button>`,
+  m => {
+    $("#shr", m)?.addEventListener("click", () => navigator.share({ text: inviteMessage(i) }).catch(() => {}));
+    $("#cpy", m).onclick = async () => { await navigator.clipboard.writeText(inviteMessage(i)); toast("Copied"); };
+  });
+}
+async function viewInviteRequests() {
+  if (!isBoard()) return { title: "Invite requests", back: true, body: html`<div class="err">Board members only.</div>` };
+  const list = await api.inviteRequests.list();
+  const pend = list.filter(r => r.status === "pending"), done = list.filter(r => r.status !== "pending").slice(0, 30);
+  return {
+    title: "Invite requests", back: true,
+    body: html`<p class="small muted">People who asked for an invite from the sign-in screen. Check they're a KCSO FOPLC member before approving. Approving creates a one-time member code and opens your email to send it.</p>
+      ${pend.length ? pend.map(r => html`<div class="card"><b>${r.full_name}</b>${r.badge_number ? html` <span class="muted">#${r.badge_number}</span>` : ""}
+        <div class="small muted">${r.email}${r.phone ? " · " + r.phone : ""} · ${ago(r.created_at)}</div>${r.note ? html`<div class="small" style="margin-top:4px">${r.note}</div>` : ""}
+        <div class="btn-row" style="margin-top:10px"><button class="btn btn-sm btn-danger" data-no="${r.id}">Decline</button><button class="btn btn-sm btn-primary" data-ok="${r.id}">${I.check} Approve & send code</button></div></div>`)
+        : html`<div class="empty">${I.check} No requests waiting.</div>`}
+      ${done.length ? html`<div class="section-title"><h2>Handled</h2></div><div class="card"><table class="simple">${done.map(r => html`<tr><td>${r.full_name}<div class="small muted">${r.email}</div></td><td class="small">${r.status === "approved" ? "Approved" : "Declined"}<div class="muted">${r.handled_at ? ago(r.handled_at) : ""}</div></td></tr>`)}</table></div>` : ""}`,
+    mount(root) {
+      $$("[data-ok]", root).forEach(b => b.onclick = async () => { const r = list.find(x => x.id === b.dataset.ok); const code = await busy(b, () => api.inviteRequests.handle(r.id, true)); await render(); sendMemberInvite(r, code); });
+      $$("[data-no]", root).forEach(b => b.onclick = async () => { const r = list.find(x => x.id === b.dataset.no); if (!await confirmBox(`Decline ${r.full_name}'s request?`, "No email is sent. They can ask a board member directly.", "Decline", true)) return; await api.inviteRequests.handle(r.id, false); render(); });
+    }
+  };
+}
+
+// =====================================================================
 //  DISCIPLINE (Internal Affairs cases; board members and admins only)
 // =====================================================================
 const boardOnlyView = title => ({ title, back: true, body: html`<div class="err">Board members only.</div>` });
 const caseDate = d => { if (!d) return ""; const [y, m, day] = d.split("-").map(Number); return new Date(y, m - 1, day).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }); };
 const CASE_FIELDS = { member_name: "Member", case_date: "Date", ia_number: "IA number", ia_administrator: "IA administrator", rep_name: "Union rep", nature: "Nature",
-  punishment: "Punishment", narrative: "Narrative", status: "Status", grievance_filed: "Grievance filed", grievance_number: "Grievance number", grievance_outcome: "Grievance outcome" };
+  disposition: "Disposition", punishment: "Punishment", narrative: "Narrative", status: "Status", grievance_filed: "Grievance filed", grievance_number: "Grievance number", grievance_outcome: "Grievance outcome" };
 const canEditCase = c => isAdmin() || (isBoard() && c.rep_id === S.me.id);
 const confidential = html`<div class="secret-seal">${I.lock}<div><b>Confidential.</b> Only board members and administrators can see these records. Don't share them outside the board.</div></div>`;
 let discFilter = "open", discQuery = "";
@@ -1104,7 +1355,7 @@ async function viewDiscipline() {
   if (!isBoard()) return boardOnlyView("Discipline");
   const all = await api.discipline.list();
   const q = discQuery.toLowerCase();
-  const list = all.filter(c => (discFilter === "all" || c.status === discFilter) && (!q || [c.member_name, c.ia_number, c.nature, c.punishment, c.rep_name, c.ia_administrator].join(" ").toLowerCase().includes(q)));
+  const list = all.filter(c => (discFilter === "all" || c.status === discFilter) && (!q || [c.member_name, c.ia_number, c.nature, c.disposition, c.punishment, c.rep_name, c.ia_administrator].join(" ").toLowerCase().includes(q)));
   const count = k => all.filter(c => k === "all" || c.status === k).length;
   return {
     title: "Discipline", back: true,
@@ -1122,7 +1373,7 @@ async function viewDiscipline() {
       $$("[data-f]", root).forEach(b => b.onclick = () => { discFilter = b.dataset.f; render(); });
       const dq = $("#dq", root); dq.oninput = () => { discQuery = dq.value; clearTimeout(dq._t); dq._t = setTimeout(() => render().then(() => { const n = $("#dq"); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }), 350); };
       $("#csv", root).onclick = () => {
-        const cols = ["member_name", "case_date", "ia_number", "ia_administrator", "rep_name", "nature", "punishment", "narrative", "status", "grievance_filed", "grievance_number", "grievance_outcome"];
+        const cols = ["member_name", "case_date", "ia_number", "ia_administrator", "rep_name", "nature", "disposition", "punishment", "narrative", "status", "grievance_filed", "grievance_number", "grievance_outcome"];
         const qv = v => `"${String(v ?? "").replace(/"/g, '""')}"`;
         const csv = [cols.map(k => qv(CASE_FIELDS[k])).join(","), ...list.map(c => cols.map(k => qv(k === "grievance_filed" ? (c[k] ? "Yes" : "No") : c[k])).join(","))].join("\r\n");
         const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob(["﻿" + csv], { type: "text/csv" })); a.download = "ia-cases.csv"; a.click();
@@ -1154,6 +1405,7 @@ async function viewCaseForm(id) {
       <input id="crn" placeholder="Rep's name" value="${other ? c.rep_name : ""}" style="${other ? "" : "display:none"}">
       <p class="hint">The union rep and administrators can edit this case later.</p>
       <label for="cn">Nature of complaint</label><input id="cn" value="${c.nature || ""}" placeholder="e.g. Use of force, tardiness, vehicle damage">
+      <label for="cd2">Disposition</label><input id="cd2" value="${c.disposition || ""}" placeholder="e.g. Responsible, Not responsible, Unfounded, Exonerated">
       <label for="cp">Punishment</label><input id="cp" value="${c.punishment || ""}" placeholder="e.g. Written reprimand, 1-day suspension (blank if pending)">
       <label for="cx">Narrative: what happened</label><textarea id="cx" style="min-height:200px">${c.narrative || ""}</textarea>
       <label for="cs">Status</label><select id="cs"><option value="open" ${c.status === "open" ? "selected" : ""}>Open</option><option value="closed" ${c.status === "closed" ? "selected" : ""}>Closed</option></select>
@@ -1172,7 +1424,7 @@ async function viewCaseForm(id) {
         const g = $("#cg", root).checked;
         const f = { member_name: name, member_id: match?.id || null, case_date: $("#cd", root).value || null, ia_number: $("#ci", root).value.trim() || null,
           ia_administrator: $("#ca", root).value.trim() || null, rep_id: cr.value || null, rep_name: cr.value ? null : (crn.value.trim() || null),
-          nature: $("#cn", root).value.trim() || null, punishment: $("#cp", root).value.trim() || null, narrative: $("#cx", root).value.trim() || null,
+          nature: $("#cn", root).value.trim() || null, disposition: $("#cd2", root).value.trim() || null, punishment: $("#cp", root).value.trim() || null, narrative: $("#cx", root).value.trim() || null,
           status: $("#cs", root).value, grievance_filed: g, grievance_number: g ? $("#cgn", root).value.trim() || null : null, grievance_outcome: g ? $("#cgo", root).value.trim() || null : null };
         const newId = await busy(e.submitter, () => api.discipline.save(id, f));
         toast(id ? "Changes saved" : "Case saved"); location.hash = "#/discipline/" + newId;
@@ -1197,7 +1449,7 @@ async function viewCase(id) {
     body: html`${confidential}
       <div class="meta"><span class="badge ${c.status === "open" ? "b-open" : "b-closed"}">${c.status === "open" ? "Open" : "Closed"}</span>${c.grievance_filed ? html`<span class="badge b-gold">Grievance filed</span>` : ""}</div>
       <h1>${c.member_name}</h1>
-      <div class="card"><table class="simple">${row("case_date", caseDate(c.case_date))}${row("ia_number", c.ia_number)}${row("ia_administrator", c.ia_administrator)}${row("rep_name", c.rep_name)}${row("nature", c.nature)}${row("punishment", c.punishment || (c.status === "open" ? "Pending" : ""))}</table></div>
+      <div class="card"><table class="simple">${row("case_date", caseDate(c.case_date))}${row("ia_number", c.ia_number)}${row("ia_administrator", c.ia_administrator)}${row("rep_name", c.rep_name)}${row("nature", c.nature)}${row("disposition", c.disposition)}${row("punishment", c.punishment || (c.status === "open" ? "Pending" : ""))}</table></div>
       <div class="section-title"><h2>Narrative</h2></div><div class="card"><div class="body">${c.narrative ? text(c.narrative) : html`<span class="muted">None written yet.</span>`}</div></div>
       ${c.grievance_filed ? html`<div class="section-title"><h2>Grievance / appeal</h2></div><div class="card"><table class="simple">${row("grievance_number", c.grievance_number)}${row("grievance_outcome", c.grievance_outcome || "Pending")}</table></div>` : ""}
       ${can ? html`<a class="btn btn-primary btn-block" href="#/discipline/${c.id}/edit">Edit case</a>` : html`<p class="hint center">Only ${c.rep_name || "the assigned rep"} or an administrator can change this case.</p>`}
@@ -1403,7 +1655,7 @@ async function viewAdminMembers() {
   return {
     title: isAdmin() ? "Members & roles" : "Members", back: true,
     body: html`<input id="q" type="search" placeholder="Search name, email, badge…" value="${memberQuery}">
-      ${isAdmin() ? "" : html`<a class="btn btn-ghost btn-block" href="#/admin/invites" style="margin-top:10px">${I.key} Invite codes</a>`}
+      <div class="btn-row" style="margin-top:10px">${isAdmin() ? "" : html`<a class="btn btn-ghost" href="#/admin/invites">${I.key} Invite codes</a>`}<a class="btn btn-ghost" href="#/admin/requests">Invite requests</a></div>
       <p class="small muted" style="margin:10px 2px"><b>Member</b>: can read, vote, and post. <b>Board</b>: also posts announcements and answers Ask the Board. <b>Admin</b>: everything, including votes, invites, and approvals.</p>
       <div class="card list">${list.map(m => html`<button class="item" data-id="${m.id}"><div class="grow"><b>${m.full_name}</b>${m.active ? "" : html` <span class="badge b-rejected">Inactive</span>`}
         <div class="small muted">${m.title ? m.title + " · " : ""}${m.email || ""}${m.badge_number ? " · #" + m.badge_number : ""}</div></div><span class="badge ${m.role === "member" ? "b-closed" : "b-gold"}">${roleLabel(m.role)}</span></button>`)}</div>

@@ -88,11 +88,34 @@ const UA = {
   windows: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36 Edg/131.0",
   mac: "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_5) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Safari/605.1.15"
 };
+const DEMO_LISTS = {
+  events: () => { const at = (days, h) => { const d = new Date(); d.setDate(d.getDate() + days); d.setHours(h, 0, 0, 0); return d.toISOString(); };
+    return [{ id: "e1", title: "General membership meeting", starts_at: at(9, 18), ends_at: at(9, 20), all_day: false, location: "Training room, Main", details: "Contract update and 2027 budget. Food provided." },
+            { id: "e2", title: "Executive board meeting", starts_at: at(3, 17), ends_at: null, all_day: false, location: "Union office", details: "" },
+            { id: "e3", title: "Family picnic", starts_at: at(40, 12), ends_at: null, all_day: true, location: "Millennium Park", details: "Bring a dish to pass." }]; },
+  resources: () => [
+    { id: 1, category: "Crisis & wellness", name: "988 Suicide & Crisis Lifeline", phone: "988", url: null, note: "Call or text, 24/7.", sort_order: 1 },
+    { id: 2, category: "Crisis & wellness", name: "Employee Assistance Program (EAP)", phone: "(555) 010-2000", url: null, note: "DEMO number. Free, confidential counseling.", sort_order: 2 },
+    { id: 3, category: "Legal", name: "FOP Legal Defense Plan", phone: "(555) 010-3000", url: "https://example.org", note: "DEMO. Call before giving any statement after a critical incident.", sort_order: 1 },
+    { id: 4, category: "Benefits", name: "County HR / benefits", phone: "(555) 010-4000", url: null, note: "DEMO number.", sort_order: 1 }],
+  reps: () => [
+    { id: 1, name: "Pat Quinn", role: "Steward", phone: "(555) 010-1001", email: "", area: "Road patrol, days", note: "", on_call: true, sort_order: 1 },
+    { id: 2, name: "Morgan Hayes", role: "Peer support", phone: "(555) 010-1005", email: "", area: "Any shift", note: "Trained in critical incident peer support.", on_call: false, sort_order: 2 },
+    { id: 3, name: "Drew Patel", role: "Steward", phone: "(555) 010-1003", email: "", area: "Courts", note: "", on_call: false, sort_order: 3 }]
+};
+function demoList(key, sort) {
+  const rows = () => (db[key] ||= DEMO_LISTS[key]());
+  return {
+    async list() { return wait([...rows()].sort(sort)); },
+    async save(row) { need(isBoard(), "Only board members can change this."); const r = rows(); if (row.id) Object.assign(r.find(x => x.id === row.id), row); else r.push({ ...row, id: uuid() }); save(); },
+    async remove(id) { need(isBoard(), "Only board members can delete this."); db[key] = rows().filter(x => x.id !== id); save(); }
+  };
+}
 function demoCases() {
   const d = n => new Date(Date.now() - n * 864e5).toISOString().slice(0, 10);
   return [
-    { id: "ia-1", member_name: "Casey Morgan", member_id: "u4", case_date: d(12), ia_number: "IA-26-031", ia_administrator: "Lt. Example", rep_id: USERS.board, rep_name: "Jordan Lee", nature: "Late to shift (3 occurrences)", punishment: "", narrative: "DEMO: Member was notified of an IA investigation for tardiness. Rep attended the interview and confirmed the member's childcare issue was documented with the sergeant beforehand.", status: "open", grievance_filed: false, grievance_number: "", grievance_outcome: "", created_at: d(12), updated_at: d(12) },
-    { id: "ia-2", member_name: "Riley Brooks", member_id: "u5", case_date: d(90), ia_number: "IA-26-008", ia_administrator: "Sgt. Sample", rep_id: "u6", rep_name: "Drew Patel", nature: "Vehicle damage", punishment: "Written reprimand", narrative: "DEMO: Minor damage to a patrol vehicle while backing. Reprimand issued; grievance filed arguing the camera was inoperable.", status: "closed", grievance_filed: true, grievance_number: "G-26-02", grievance_outcome: "Reduced to documented counseling.", created_at: d(90), updated_at: d(40) }
+    { id: "ia-1", member_name: "Casey Morgan", member_id: "u4", case_date: d(12), ia_number: "IA-26-031", ia_administrator: "Lt. Example", rep_id: USERS.board, rep_name: "Jordan Lee", nature: "Late to shift (3 occurrences)", disposition: "", punishment: "", narrative: "DEMO: Member was notified of an IA investigation for tardiness. Rep attended the interview and confirmed the member's childcare issue was documented with the sergeant beforehand.", status: "open", grievance_filed: false, grievance_number: "", grievance_outcome: "", created_at: d(12), updated_at: d(12) },
+    { id: "ia-2", member_name: "Riley Brooks", member_id: "u5", case_date: d(90), ia_number: "IA-26-008", ia_administrator: "Sgt. Sample", rep_id: "u6", rep_name: "Drew Patel", nature: "Vehicle damage", disposition: "Responsible", punishment: "Written reprimand", narrative: "DEMO: Minor damage to a patrol vehicle while backing. Reprimand issued; grievance filed arguing the camera was inoperable.", status: "closed", grievance_filed: true, grievance_number: "G-26-02", grievance_outcome: "Reduced to documented counseling.", created_at: d(90), updated_at: d(40) }
   ];
 }
 function fakeSecurity() {
@@ -278,6 +301,19 @@ export const api = {
     async setSetting(k, v) { db.settings = { ...(db.settings || {}), [k]: v }; save(); }
   },
 
+  events: demoList("events", (a, b) => a.starts_at.localeCompare(b.starts_at)),
+  resources: demoList("resources", (a, b) => a.category.localeCompare(b.category) || a.sort_order - b.sort_order || a.name.localeCompare(b.name)),
+  reps: demoList("reps", (a, b) => (b.on_call - a.on_call) || a.sort_order - b.sort_order || a.name.localeCompare(b.name)),
+  inviteRequests: {
+    async request(f) { (db.inviteReqs ||= []).unshift({ id: uuid(), full_name: f.name, badge_number: f.badge, email: f.email, phone: f.phone, note: f.note, status: "pending", created_at: now() }); save(); await wait(); },
+    async list() { need(isBoard(), "Board members only."); db.inviteReqs ||= [{ id: "rq1", full_name: "Jamie Ortiz", badge_number: "2290", email: "jamie@example.org", note: "Hired in October, road patrol.", status: "pending", created_at: hrs(-6) }]; return wait(db.inviteReqs); },
+    async handle(id, approve) {
+      need(isBoard(), "Board members only."); const r = db.inviteReqs.find(x => x.id === id); need(r.status === "pending", "This request was already handled.");
+      r.status = approve ? "approved" : "declined"; let c = null;
+      if (approve) { c = code(); db.invites.unshift({ code: c, full_name: r.full_name, badge_number: r.badge_number, role: "member", email: r.email, created_at: now(), used_by: null, revoked: false }); r.invite_code = c; }
+      save(); return wait(c);
+    }
+  },
   // DEMO discipline records: invented examples, kept in this browser only.
   discipline: {
     async list() { need(isBoard(), "Board members only."); return wait([...(db.ia || (db.ia = demoCases()))].sort((a, b) => (b.case_date || "").localeCompare(a.case_date || ""))); },

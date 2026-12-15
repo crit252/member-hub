@@ -1054,6 +1054,8 @@ language sql stable security definer set search_path = public as $$
 $$;
 
 -- Keep who/when fields honest and record every change.
+alter table public.ia_cases add column if not exists disposition text;
+
 create or replace function public.ia_case_track() returns trigger
 language plpgsql security definer set search_path = public as $$
 declare k text; ch jsonb := '{}'::jsonb; o jsonb; n jsonb;
@@ -1149,6 +1151,133 @@ create policy "ia storage add"    on storage.objects for insert with check (buck
   and public.can_edit_case(public.try_uuid(split_part(name, '/', 1))));
 create policy "ia storage remove" on storage.objects for delete using (bucket_id = 'discipline'
   and public.can_edit_case(public.try_uuid(split_part(name, '/', 1))));
+
+-- =====================================================================
+-- 12. EVENTS, RESOURCES, REPS & PEER SUPPORT, INVITE REQUESTS
+--     Members read. Board members and admins add, edit and delete.
+-- =====================================================================
+create table if not exists public.events (
+  id         uuid primary key default gen_random_uuid(),
+  title      text not null check (length(trim(title)) between 1 and 200),
+  starts_at  timestamptz not null,
+  ends_at    timestamptz,
+  all_day    boolean not null default false,
+  location   text,
+  details    text,
+  created_by uuid references public.profiles(id) on delete set null default auth.uid(),
+  created_at timestamptz not null default now()
+);
+create index if not exists events_start on public.events(starts_at);
+create table if not exists public.resources (
+  id         bigint generated always as identity primary key,
+  category   text not null default 'General',
+  name       text not null check (length(trim(name)) between 1 and 200),
+  phone      text,
+  url        text check (url is null or url ~* '^(https?://|mailto:|tel:)'),
+  note       text,
+  sort_order int not null default 100,
+  updated_at timestamptz not null default now()
+);
+create table if not exists public.reps (
+  id         bigint generated always as identity primary key,
+  name       text not null check (length(trim(name)) between 1 and 200),
+  role       text not null default 'Steward',
+  phone      text,
+  email      text,
+  area       text,
+  note       text,
+  on_call    boolean not null default false,
+  sort_order int not null default 100,
+  updated_at timestamptz not null default now()
+);
+create table if not exists public.invite_requests (
+  id           uuid primary key default gen_random_uuid(),
+  full_name    text not null,
+  badge_number text,
+  email        text not null,
+  phone        text,
+  note         text,
+  ip           text,
+  status       text not null default 'pending' check (status in ('pending','approved','declined')),
+  invite_code  text,
+  handled_by   uuid references public.profiles(id) on delete set null,
+  handled_at   timestamptz,
+  created_at   timestamptz not null default now()
+);
+
+alter table public.events          enable row level security;
+alter table public.resources       enable row level security;
+alter table public.reps            enable row level security;
+alter table public.invite_requests enable row level security;
+do $$ declare t text; begin
+  foreach t in array array['events','resources','reps'] loop
+    execute format('drop policy if exists "%s read" on public.%I', t, t);
+    execute format('drop policy if exists "%s write" on public.%I', t, t);
+    execute format('create policy "%s read" on public.%I for select using (public.is_member())', t, t);
+    execute format('create policy "%s write" on public.%I for all using (public.is_board()) with check (public.is_board())', t, t);
+  end loop;
+end $$;
+drop policy if exists "invite requests read" on public.invite_requests;
+create policy "invite requests read" on public.invite_requests for select using (public.is_board());
+
+-- Record board changes to these lists in the audit log.
+create or replace function public.log_list_change() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare r jsonb := to_jsonb(coalesce(new, old));
+begin
+  perform public.log_action(tg_table_name || '.' || lower(tg_op), jsonb_build_object('item', coalesce(r->>'title', r->>'name')));
+  return null;
+end $$;
+drop trigger if exists events_logged on public.events;
+create trigger events_logged after insert or update or delete on public.events for each row execute function public.log_list_change();
+drop trigger if exists resources_logged on public.resources;
+create trigger resources_logged after insert or update or delete on public.resources for each row execute function public.log_list_change();
+drop trigger if exists reps_logged on public.reps;
+create trigger reps_logged after insert or update or delete on public.reps for each row execute function public.log_list_change();
+
+-- Anyone (not signed in) can ask for an invite. Limited to stop spam.
+create or replace function public.request_invite(p_name text, p_badge text, p_email text, p_phone text default null, p_note text default null)
+returns void language plpgsql security definer set search_path = public as $$
+declare v_ip text := public.request_ip();
+begin
+  p_name := left(trim(coalesce(p_name, '')), 120); p_email := lower(left(trim(coalesce(p_email, '')), 200));
+  if length(p_name) < 2 then raise exception 'Please enter your full name.'; end if;
+  if p_email !~ '^[^@\s]+@[^@\s]+\.[^@\s]+$' then raise exception 'Please enter a valid email address.'; end if;
+  -- Same answer whether or not the email has an account, so this can't be used to find out who's a member.
+  if exists (select 1 from public.profiles where lower(email) = p_email)
+     or exists (select 1 from public.invite_requests where email = p_email and status = 'pending') then
+    return;
+  end if;
+  if (select count(*) from public.invite_requests where ip is not distinct from v_ip and created_at > now() - interval '1 hour') >= 3
+     or (select count(*) from public.invite_requests where status = 'pending') >= 200 then
+    raise exception 'Too many requests right now. Please try again later or contact a board member.';
+  end if;
+  insert into public.invite_requests(full_name, badge_number, email, phone, note, ip)
+  values (p_name, nullif(left(trim(p_badge), 30), ''), p_email, nullif(left(trim(p_phone), 30), ''), nullif(left(trim(p_note), 500), ''), v_ip);
+end $$;
+revoke execute on function public.request_invite(text, text, text, text, text) from public;
+grant execute on function public.request_invite(text, text, text, text, text) to anon, authenticated;
+
+-- Board: approve (creates a one-time member invite code) or decline.
+create or replace function public.handle_invite_request(p_id uuid, p_approve boolean) returns text
+language plpgsql security definer set search_path = public as $$
+declare r public.invite_requests%rowtype; v_code text;
+begin
+  if not public.is_board() then raise exception 'Only board members can do this.'; end if;
+  select * into r from public.invite_requests where id = p_id for update;
+  if not found then raise exception 'Request not found.'; end if;
+  if r.status <> 'pending' then raise exception 'This request was already handled.'; end if;
+  if p_approve then
+    insert into public.invite_codes(code, full_name, badge_number, role, created_by, email)
+    values (public.random_code(), r.full_name, r.badge_number, 'member', auth.uid(), r.email) returning code into v_code;
+  end if;
+  update public.invite_requests set status = case when p_approve then 'approved' else 'declined' end,
+         invite_code = v_code, handled_by = auth.uid(), handled_at = now() where id = p_id;
+  perform public.log_action(case when p_approve then 'invite_request.approved' else 'invite_request.declined' end, jsonb_build_object('name', r.full_name));
+  return v_code;
+end $$;
+revoke execute on function public.handle_invite_request(uuid, boolean) from public, anon;
+grant execute on function public.handle_invite_request(uuid, boolean) to authenticated;
 
 -- Give every current board member/admin a directory listing they can edit.
 do $$ begin perform public.ensure_board_listing(id) from public.profiles where active and role in ('board','admin'); end $$;
