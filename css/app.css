@@ -383,3 +383,13 @@ mark { background: color-mix(in srgb, var(--gold) 45%, transparent); color: inhe
 .bz-msg.unread .dot { background: #e5484d; }
 .bz-msg.unread b { color: var(--gold); }
 .bz-msg.unread .snip { color: inherit; }
+
+.pay-table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 14px; }
+.pay-table th, .pay-table td { padding: 9px 6px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
+.pay-table thead th { font-size: 12px; color: var(--muted); font-weight: 600; }
+.pay-table tbody th { text-align: left; font-weight: 600; }
+.pay-table thead th:first-child { text-align: left; }
+.pay-table tbody tr:nth-child(even) { background: color-mix(in srgb, var(--line) 35%, transparent); }
+.pay-years { display: flex; }
+.pay-notes { margin-top: 12px; }
+.pay-notes summary { cursor: pointer; color: var(--gold); font-weight: 600; padding: 6px 0; }

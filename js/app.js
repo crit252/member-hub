@@ -1632,8 +1632,8 @@ const noPart = c => c.replace(/\s*\(part \d+\/\d+\)/i, "").trim();
 function libGroupOf(src, x) {
   const c = noPart(x.citation || ""), t = x.title || "";
   let m;
-  if (src === "CBA" && (m = c.match(/Art\.\s*([IVXL]+)/))) { const name = (t.match(/\(([^)]+)\)\s*$/) || [])[1]; return { key: "Art. " + m[1], label: `Article ${romanNum(m[1])}${name ? " · " + name : ""}`, sort: romanNum(m[1]) }; }
-  if (src === "CBA" && (m = c.match(/Appendix\s+(\w+)/i))) return { key: "Appendix " + m[1], label: `Appendix ${m[1]}${t ? " · " + t.replace(/\s*\([^)]*\)\s*$/, "") : ""}`, sort: 900 + m[1].charCodeAt(0) };
+  if (src === "CBA" && (m = c.match(/Art\.\s*([IVXL]+)/))) { const name = (t.match(/\(([^)]+)\)\s*$/) || [])[1]; return { key: "Art. " + m[1], label: name ? name.replace(/Assocation/g, "Association").replace(/Layofff/g, "Layoff").replace(/ (And|Of|The|To|For|In)(?= )/g, w => w.toLowerCase()) : `Article ${romanNum(m[1])}`, sort: romanNum(m[1]) }; }
+  if (src === "CBA" && (m = c.match(/Appendix\s+(\w+)/i))) return { key: "Appendix " + m[1], label: { A: "Pay scales (Appendix A)", B: "Health insurance plans (Appendix B)" }[m[1].toUpperCase()] || `Appendix ${m[1]}`, sort: 900 + m[1].charCodeAt(0) };
   if (src === "HR" && (m = c.match(/§\s*(\d+|Intro)/i))) return { key: "§" + m[1], label: m[1].toLowerCase() === "intro" ? "Introduction" : `Section ${m[1]}`, sort: m[1].toLowerCase() === "intro" ? 0 : +m[1] };
   if (src === "KCSO" && (m = c.match(/Policy\s+(\d+)\.(\d+)\.(\d+)/))) return { key: `Policy ${m[1]}.${m[2]}.${m[3]}`, label: `${m[1]}.${m[2]}.${m[3]} ${t}`, chapter: +m[1], sort: +m[1] * 1e6 + +m[2] * 1e3 + +m[3] };
   if (src === "KCSO" && (m = c.match(/Policy\s+(\d+)\./))) return { key: `Policy ${m[1]}.`, label: `Chapter ${m[1]} · ${t}`, chapter: +m[1], sort: +m[1] * 1e6 + 999999 };
@@ -1666,7 +1666,7 @@ function reflow(t) {
   }
   return out.filter(Boolean).join("\n\n").trim();
 }
-const libSecTitle = (src, x) => { const c = noPart(x.citation || "").replace(/^(CBA|HR Manual|Bylaws|KCSO Policy)\s*/, ""); const t = src === "CBA" ? (x.title || "").replace(/\s*\([^)]*\)\s*$/, "") : x.title || ""; return [c, t.length > 2 ? t : ""].filter(Boolean).join(" · "); };
+const libSecTitle = (src, x) => { const c = noPart(x.citation || "").replace(/^(CBA|HR Manual|Bylaws|KCSO Policy)\s*/, "").replace(/^Art\.\s*[IVXL]+,\s*/, ""); const t = src === "CBA" ? (x.title || "").replace(/\s*\([^)]*\)\s*$/, "") : x.title || ""; return [c, t.length > 2 ? t : ""].filter(Boolean).join(" · "); };
 async function libToc(src) { return libCache[src] ||= await api.library.toc(src); }
 function libResults(rows, q) {
   if (!rows.length) return html`<div class="card small muted">No sections mention "${q}". Try a different or shorter word, like "overtime" instead of "overtime pay rules".</div>`;
@@ -1713,6 +1713,49 @@ async function viewLibrary(src) {
   };
 }
 
+// Appendix A (wages) comes out of the PDF as a jumble of numbers. Rebuild it as tables:
+// classification -> year -> step -> hourly / biweekly / annual.
+const PAY_CLASSES = [["Emergency Communications Supervisor II", "Dispatch Supervisor II (ECS II)"], ["Emergency Communications Supervisor I", "Dispatch Supervisor I (ECS I)"],
+  ["Emergency Communications Operator II", "Dispatch Operator II (ECO II)"], ["Emergency Communications Operator I", "Dispatch Operator I (ECO I)"],
+  ["Patrol Sergeant", "Sergeant"], ["Sergeants", "Sergeant"], ["Patrol Officer", "Patrol Officer (Deputy)"]];
+function parsePay(textAll) {
+  const data = {}, notes = []; let cls = null, year = null, seenRow = false;
+  for (const raw of String(textAll).split("\n")) {
+    const l = raw.trim(); if (!l) continue;
+    const c = PAY_CLASSES.find(([k]) => l === k || l.startsWith(k + " "));
+    if (c) { cls = c[1]; year = null; continue; }
+    if (/^20\d\d$/.test(l)) { year = l; continue; }
+    const m = l.match(/^(Annual|Biweekly|Hourly)\b(.*)$/);
+    if (m && cls && year) {
+      const nums = [...m[2].matchAll(/\$\s*([\d,]+(?:\.\d+)?)/g)].map(x => x[1].replace(/,/g, ""));
+      ((data[cls] ||= {})[year] ||= {})[m[1].toLowerCase()] = nums; seenRow = true; continue;
+    }
+    if (seenRow && l.length > 25 && /[a-z]/.test(l)) notes.push(l);
+  }
+  return { data, notes: reflow(notes.join("\n")) };
+}
+let payCls = "", payYear = "";
+function payView(textAll) {
+  const { data, notes } = parsePay(textAll);
+  const classes = Object.keys(data); if (!classes.length) return null;
+  if (!classes.includes(payCls)) payCls = classes[0];
+  const years = Object.keys(data[payCls]).sort();
+  const thisYear = String(new Date().getFullYear());
+  if (!years.includes(payYear)) payYear = years.includes(thisYear) ? thisYear : years[years.length - 1];
+  const row = data[payCls][payYear] || {};
+  const n = Math.max(...["hourly", "biweekly", "annual"].map(k => (row[k] || []).length));
+  const patrol = payCls.startsWith("Patrol");
+  const step = i => n === 1 ? "Rate" : patrol && n === 8 ? "Step " + "ABCDEFGH"[i] : `Step ${i + 1}${i === 0 ? " (start)" : i === n - 1 ? " (top)" : ""}`;
+  const money = (v, cents) => v == null ? "—" : "$" + Number(v).toLocaleString(undefined, { minimumFractionDigits: cents ? 2 : 0, maximumFractionDigits: cents ? 2 : 0 });
+  return html`<div class="pay">
+    <label for="payC">Job</label><select id="payC">${classes.map(c => html`<option ${c === payCls ? "selected" : ""}>${c}</option>`)}</select>
+    <div class="seg pay-years" style="margin-top:10px">${years.map(y => html`<button type="button" data-year="${y}" class="${y === payYear ? "on" : ""}">${y}</button>`)}</div>
+    <table class="pay-table"><thead><tr><th>${n === 1 ? "" : "Step"}</th><th>Hourly</th><th>Every 2 weeks</th><th>Yearly</th></tr></thead>
+      <tbody>${Array.from({ length: n }, (_, i) => html`<tr><th>${step(i)}</th><td><b>${money(row.hourly?.[i], true)}</b></td><td>${money(row.biweekly?.[i], true)}</td><td>${money(row.annual?.[i])}</td></tr>`)}</tbody></table>
+    <p class="small muted">${n > 1 ? "You move up a step with time in the job. " : ""}Every 2 weeks = one biweekly paycheck, before taxes and deductions.${patrol ? " Patrol deputies reach Step H after 12.5 years of Kent County employment." : ""}</p>
+    ${notes ? html`<details class="pay-notes"><summary>Contract notes under the pay tables</summary><div class="lib-text">${text(notes)}</div></details>` : ""}
+  </div>`;
+}
 async function viewLibGroup(src, key) {
   const toc = await libToc(src);
   const groups = libGroups(src, toc);
@@ -1723,6 +1766,7 @@ async function viewLibGroup(src, key) {
   const terms = libTerms;
   const merged = []; secs.forEach(x => { const t = libSecTitle(src, x), last = merged[merged.length - 1];
     if (last && last.t === t) last.body += "\n" + x.body; else merged.push({ t, body: x.body, page: x.page }); });
+  const pay = src === "CBA" && key === "Appendix A" ? payView(secs.map(x => x.body).join("\n")) : null;
   const nav = (x, dir) => x ? html`<a class="btn btn-ghost lib-nav" href="#/library/${src}/g/${encodeURIComponent(x.key)}">${dir === "prev" ? "‹ " : ""}<span>${x.label}</span>${dir === "next" ? " ›" : ""}</a>` : html`<span></span>`;
   return {
     title: LIB_NAME[src], back: true,
@@ -1730,8 +1774,11 @@ async function viewLibGroup(src, key) {
         <div class="small muted">${LIB_NAME[src]}</div>
         <h1>${g.label}</h1>
         ${terms ? html`<div class="lib-terms small">Highlighting <mark>${terms}</mark> · <button type="button" class="link small" id="clrT">clear</button></div>` : ""}
-        ${merged.map(x => html`<section class="lib-sec">${merged.length > 1 || x.t !== g.label ? html`<h3>${x.t}</h3>` : ""}${x.page ? html`<div class="small muted">Page ${x.page}</div>` : ""}
+        ${pay ? html`<p class="small muted" style="margin-top:0">Pick a job and a year to see the pay for each step. Implements Section 13.1 of the contract.</p>${pay}
+          <details class="pay-notes"><summary>Show the original text from the contract</summary>` : ""}
+        ${merged.map(x => html`<section class="lib-sec">${!pay && (merged.length > 1 || x.t !== g.label) ? html`<h3>${x.t}</h3>` : ""}${x.page ? html`<div class="small muted">Page ${x.page}</div>` : ""}
           <div class="lib-text">${highlight(text(reflow(x.body.replace(/^\s*#+\s*/gm, ""))), terms)}</div></section>`)}
+        ${pay ? html`</details>` : ""}
       </div>
       <div class="lib-navrow">${nav(prev, "prev")}${nav(next, "next")}</div>
       <a class="btn btn-ghost btn-block" href="#/library/${src}" style="margin-top:8px">All of the ${LIB_NAME[src]}</a>
@@ -1739,6 +1786,8 @@ async function viewLibGroup(src, key) {
       <p class="small muted" style="margin:12px 2px">For reference only. If this differs from the signed original, the signed original controls.</p>`,
     mount(root) {
       $("#clrT", root)?.addEventListener("click", () => { libTerms = ""; render(); });
+      $("#payC", root)?.addEventListener("change", e => { payCls = e.target.value; render(); });
+      $$("[data-year]", root).forEach(b => b.onclick = () => { payYear = b.dataset.year; render(); });
       $("mark", $(".lib-text", root) || root)?.scrollIntoView({ block: "center" });
     }
   };
