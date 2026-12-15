@@ -384,6 +384,21 @@ export const api = {
 
   admin: {
     async members() { return wait([...db.profiles].sort((a, b) => a.full_name.localeCompare(b.full_name))); },
+    async record(id) {
+      need(isAdmin(), "Only an administrator can see member records."); db.ia ||= demoCases();
+      const m = db.profiles.find(x => x.id === id), joined = new Date(m.created_at || 0); joined.setHours(0, 0, 0, 0);
+      const end = p => p.closed_early_at || p.closes_at;
+      const votes = db.polls.filter(p => new Date(p.opens_at) <= new Date() && new Date(end(p)) >= joined)
+        .sort((a, b) => end(b).localeCompare(end(a)))
+        .map(p => ({ id: p.id, title: p.title, closes_at: end(p), open: new Date(end(p)) > new Date(), voted: db.voters.some(v => v.poll_id === p.id && v.user_id === id) }));
+      const pick = c => ({ id: c.id, member_name: c.member_name, case_date: c.case_date, ia_number: c.ia_number, nature: c.nature, punishment: c.punishment, status: c.status });
+      const last = n => (n || "").trim().toLowerCase().split(/\s+/).pop(), first = n => (n || "").trim().toLowerCase().split(/\s+/)[0];
+      const like = c => !c.member_id && c.member_name.trim().includes(" ") && last(c.member_name) === last(m.full_name)
+        && [first(m.full_name), first(m.preferred_name)].some(f => f && (f === first(c.member_name) || (f.length > 2 && first(c.member_name).length > 2 && (f.startsWith(first(c.member_name)) || first(c.member_name).startsWith(f)))));
+      return wait({ joined: m.created_at, votes, cases: db.ia.filter(c => c.member_id === id).map(pick),
+        suggestions: db.ia.filter(like).map(pick), unlinked: db.ia.filter(c => !c.member_id).map(pick) });
+    },
+    async linkCase(caseId, memberId) { need(isAdmin(), "Not allowed"); db.ia ||= demoCases(); db.ia.find(c => c.id === caseId).member_id = memberId; save(); },
     async updateMember(id, role, active, title) {
       const p = db.profiles.find(x => x.id === id);
       need(!(p.role === "admin" && (role !== "admin" || !active) && db.profiles.filter(x => x.role === "admin" && x.active).length <= 1), "You cannot remove the last administrator.");

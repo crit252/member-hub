@@ -1831,6 +1831,83 @@ end $$;
 revoke execute on function public.seniority_edit(text, text, int, jsonb) from public, anon;
 grant execute on function public.seniority_edit(text, text, int, jsonb) to authenticated;
 
+-- =====================================================================
+-- 17. MEMBER RECORD (admins only): vote participation and IA history
+-- =====================================================================
+-- Vote participation counts only WHETHER a member voted (from the voter
+-- list), never how they voted: choices are not stored with names.
+
+-- Does an IA case's member name look like this member? Same last name, and
+-- the same first name, a shortened form (Rob / Robert), or their preferred name.
+create or replace function public.ia_name_match(p_case text, p_full text, p_pref text) returns boolean
+language sql immutable set search_path = public as $$
+  with c as (select regexp_split_to_array(lower(regexp_replace(trim(coalesce(p_case,'')), '[^A-Za-z\s-]', '', 'g')), '\s+') t),
+       m as (select regexp_split_to_array(lower(regexp_replace(trim(coalesce(p_full,'')), '[^A-Za-z\s-]', '', 'g')), '\s+') t,
+                    split_part(lower(trim(coalesce(p_pref,''))), ' ', 1) pf)
+  select coalesce(array_length(c.t,1) >= 2 and array_length(m.t,1) >= 2
+    and c.t[array_length(c.t,1)] = m.t[array_length(m.t,1)]
+    and (c.t[1] = m.t[1]
+         or (length(c.t[1]) >= 3 and length(m.t[1]) >= 3 and (c.t[1] like m.t[1] || '%' or m.t[1] like c.t[1] || '%'))
+         or (m.pf <> '' and c.t[1] = m.pf)), false)
+  from c, m
+$$;
+
+create or replace function public.member_record(p_id uuid) returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare v_p public.profiles; v_votes jsonb; v_cases jsonb; v_sugg jsonb; v_unl jsonb;
+begin
+  if not public.is_admin() then raise exception 'Only an administrator can see member records.'; end if;
+  select * into v_p from public.profiles where id = p_id;
+  if v_p.id is null then raise exception 'Member not found.'; end if;
+
+  -- Every vote that had opened and was still open on or after the day they joined.
+  select coalesce(jsonb_agg(jsonb_build_object('id', x.id, 'title', x.title,
+           'closes_at', coalesce(x.closed_early_at, x.closes_at),
+           'open', coalesce(x.closed_early_at, x.closes_at) > now(),
+           'voted', exists (select 1 from public.poll_voters v where v.poll_id = x.id and v.user_id = p_id))
+         order by coalesce(x.closed_early_at, x.closes_at) desc), '[]'::jsonb)
+    into v_votes
+    from public.polls x
+   where x.opens_at <= now()
+     and coalesce(x.closed_early_at, x.closes_at) >= date_trunc('day', v_p.created_at);
+
+  select coalesce(jsonb_agg(jsonb_build_object('id', c.id, 'member_name', c.member_name, 'case_date', c.case_date,
+           'ia_number', c.ia_number, 'nature', c.nature, 'punishment', c.punishment, 'status', c.status)
+         order by c.case_date desc nulls last), '[]'::jsonb)
+    into v_cases from public.ia_cases c where c.member_id = p_id;
+
+  select coalesce(jsonb_agg(jsonb_build_object('id', c.id, 'member_name', c.member_name, 'case_date', c.case_date,
+           'ia_number', c.ia_number, 'nature', c.nature) order by c.case_date desc nulls last), '[]'::jsonb)
+    into v_sugg from public.ia_cases c
+   where c.member_id is null and public.ia_name_match(c.member_name, v_p.full_name, v_p.preferred_name);
+
+  select coalesce(jsonb_agg(jsonb_build_object('id', c.id, 'member_name', c.member_name, 'case_date', c.case_date,
+           'ia_number', c.ia_number) order by c.member_name, c.case_date), '[]'::jsonb)
+    into v_unl from public.ia_cases c where c.member_id is null;
+
+  return jsonb_build_object('joined', v_p.created_at, 'votes', v_votes, 'cases', v_cases,
+                            'suggestions', v_sugg, 'unlinked', v_unl);
+end $$;
+
+-- Link (or unlink, with p_member null) an IA case to a member's account.
+create or replace function public.ia_link_member(p_case uuid, p_member uuid) returns void
+language plpgsql security definer set search_path = public as $$
+declare v_name text;
+begin
+  if not public.is_admin() then raise exception 'Only an administrator can link IA cases to members.'; end if;
+  if p_member is not null and not exists (select 1 from public.profiles where id = p_member) then raise exception 'Member not found.'; end if;
+  update public.ia_cases set member_id = p_member where id = p_case returning member_name into v_name;
+  if v_name is null then raise exception 'IA case not found.'; end if;
+  perform public.log_action(case when p_member is null then 'ia.unlinked' else 'ia.linked' end,
+    jsonb_build_object('case', p_case, 'case_member', v_name,
+                       'member', (select full_name from public.profiles where id = p_member)));
+end $$;
+
+revoke all on function public.member_record(uuid) from public, anon;
+revoke all on function public.ia_link_member(uuid, uuid) from public, anon;
+grant execute on function public.member_record(uuid) to authenticated;
+grant execute on function public.ia_link_member(uuid, uuid) to authenticated;
+
 -- Give every current board member/admin a directory listing they can edit.
 do $$ begin perform public.ensure_board_listing(id) from public.profiles where active and role in ('board','admin'); end $$;
 
