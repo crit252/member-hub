@@ -994,6 +994,24 @@ function boardInviteMessage(name, code) {
     `This code works once and is just for you.\n\n${S.me.full_name || ""}`;
   return { subject, body };
 }
+function emailInvite(i, email) {
+  const subject = `Your ${C.appName} invite`;
+  const body = inviteMessage(i);
+  const link = to => `mailto:${encodeURIComponent(to || "")}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+  modal(html`<h2>Email ${i.full_name ? i.full_name + "'s" : "this"} invite</h2>
+      <p class="small muted">Code <b>${i.code}</b> works once${i.role === "board" ? " and gives board access" : ""}.</p>
+      <label for="me2">Their email</label><input id="me2" type="email" value="${email || ""}" placeholder="name@example.com">
+      <a class="btn btn-primary btn-block" id="mail" style="margin-top:10px" href="${link(email)}">✉️ Open email</a>
+      <button class="btn btn-ghost btn-block" id="cp" style="margin-top:8px">Copy the invitation instead</button>
+      <p class="hint">If nothing opens, your device has no email app set up. Use "Copy the invitation" and paste it into Gmail or a text message.</p>
+      <button class="btn btn-ghost btn-block" data-close style="margin-top:8px">Done</button>`,
+    (m, close) => {
+      const inp = $("#me2", m), a = $("#mail", m);
+      inp.oninput = () => a.href = link(inp.value.trim());
+      a.onclick = () => toast("Your email app should open with the message ready. Press Send there.");
+      $("#cp", m).onclick = async () => { await navigator.clipboard.writeText(body); toast("Invitation copied"); };
+    });
+}
 function sendBoardInvite(name, email, code) {
   const { subject, body } = boardInviteMessage(name, code);
   const mailto = `mailto:${encodeURIComponent(email || "")}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
@@ -1896,7 +1914,14 @@ async function viewAdminInvites() {
   const list = invites.filter(i => inviteFilter === "unused" ? !i.used_by && !i.revoked : inviteFilter === "used" ? i.used_by : i.revoked);
   return {
     title: "Invite codes", back: true,
-    body: html`<div class="card"><h2>Create invite codes</h2>
+    body: html`<div class="card"><h2>Invite a member by email</h2>
+      <p class="small muted">Makes their personal invite code and opens your email with a ready-to-send message. You press Send.</p>
+      <form id="one"><label for="on">Name</label><input id="on" required maxlength="120" autocomplete="off" placeholder="Jane Smith">
+      <div class="row" style="gap:10px"><div style="width:34%"><label for="ob">Badge #</label><input id="ob" maxlength="20" autocomplete="off"></div>
+        <div class="grow"><label for="oe">Email</label><input id="oe" type="email" required autocomplete="off" placeholder="jane@example.com"></div></div>
+      ${isAdmin() ? html`<label class="check"><input type="checkbox" id="obrd"> Board member (give board access)</label>` : ""}
+      <button class="btn btn-primary btn-block" style="margin-top:8px">Create invite & open email</button></form></div>
+      <div class="card"><h2>Create invite codes</h2>
       <p class="small muted">Each code works <b>once</b>. Give one to each member by text, email, or on paper. Codes tied to a name fill in that member's name automatically.</p>
       <form id="f"><label for="ppl">Members (one per line: <i>Name, Badge #</i>)</label>
       <textarea id="ppl" placeholder="Jane Smith, 1234\nJohn Doe, 5678"></textarea>
@@ -1907,7 +1932,7 @@ async function viewAdminInvites() {
       <div id="made"></div>
       <div class="seg">${[["unused", "Unused"], ["used", "Used"], ["revoked", "Revoked"]].map(([k, l]) => html`<button data-f="${k}" class="${inviteFilter === k ? "on" : ""}">${l} (${invites.filter(i => k === "unused" ? !i.used_by && !i.revoked : k === "used" ? i.used_by : i.revoked).length})</button>`)}</div>
       ${list.length ? html`<div class="card"><table class="simple">${list.map(i => html`<tr><td><code class="code">${i.code}</code><div class="small muted">${i.full_name || "Unassigned"}${i.badge_number ? " · #" + i.badge_number : ""}${i.role !== "member" ? " · " + roleLabel(i.role) : ""}${i.used_at ? " · used " + ago(i.used_at) : ""}</div></td>
-          <td style="text-align:right;white-space:nowrap">${inviteFilter === "unused" ? html`<button class="btn btn-sm btn-ghost" data-share="${i.code}">Send</button> <button class="btn btn-sm btn-danger" data-rev="${i.code}">Revoke</button>` : ""}</td></tr>`)}</table>
+          <td style="text-align:right;white-space:nowrap">${inviteFilter === "unused" ? html`<button class="btn btn-sm btn-ghost" data-mail="${i.code}">Email</button> <button class="btn btn-sm btn-ghost" data-share="${i.code}">Share</button> <button class="btn btn-sm btn-danger" data-rev="${i.code}">Revoke</button>` : ""}</td></tr>`)}</table>
           ${inviteFilter === "unused" ? html`<button class="btn btn-ghost btn-block" id="csv" style="margin-top:12px">${I.download} Download unused codes (spreadsheet)</button>` : ""}</div>` : html`<div class="empty">None.</div>`}`,
     mount(root) {
       $$("[data-f]", root).forEach(b => b.onclick = () => { inviteFilter = b.dataset.f; render(); });
@@ -1917,6 +1942,16 @@ async function viewAdminInvites() {
         await navigator.clipboard.writeText(msg); toast("Invitation copied. Paste it into a text or email.");
       };
       $$("[data-share]", root).forEach(b => b.onclick = () => share(invites.find(i => i.code === b.dataset.share)));
+      $$("[data-mail]", root).forEach(b => b.onclick = () => emailInvite(invites.find(i => i.code === b.dataset.mail), ""));
+      $("#one", root).onsubmit = async e => {
+        e.preventDefault();
+        const role = $("#obrd", root)?.checked ? "board" : "member";
+        const person = { full_name: $("#on", root).value.trim(), badge_number: $("#ob", root).value.trim() || null, role };
+        const email = $("#oe", root).value.trim();
+        const [made] = await busy(e.submitter, () => api.admin.createInvites({ count: 0, people: [person] }));
+        inviteFilter = "unused"; await render();
+        emailInvite(made, email);
+      };
       $$("[data-rev]", root).forEach(b => b.onclick = async () => { if (await confirmBox("Revoke this code?", "It will no longer work for signing up.", "Revoke", true)) { await api.admin.revokeInvite(b.dataset.rev); render(); } });
       $("#csv", root)?.addEventListener("click", () => downloadCsv(list));
       $("#f", root).onsubmit = async e => {
