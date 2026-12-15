@@ -390,7 +390,6 @@ async function viewHome() {
         ${tileBtn("#/card", I.card, "Member card")}
         ${tileBtn("#/board", I.board, "Message the board", isBoard() ? needs.length : 0)}
         ${tileBtn("#/reps", I.reps, "Peer Support")}
-        ${tileBtn("#/resources", I.life, "Resources")}
         ${tileBtn("#/votes", I.vote, "Votes", S.counts.votes || waiting.length)}
       </div>
       ${nextEvent ? html`<a class="card tap row" href="#/events" style="gap:12px"><div class="datebox"><b>${new Date(nextEvent.starts_at).getDate()}</b><span>${new Date(nextEvent.starts_at).toLocaleDateString(undefined, { month: "short" })}</span></div>
@@ -918,7 +917,6 @@ function viewMore() {
         ${item("#/card", I.card, "My member card")}
         ${item("#/docs", I.doc, "Documents (contract, bylaws, minutes)")}
         ${item("#/events", I.cal, "Events")}
-        ${item("#/resources", I.life, "Resources")}
         ${item("#/reps", I.reps, "Peer Support")}
         ${item("#/directory", I.people, "Board directory")}
         ${item("#/notifications", I.bell, "Notifications")}
@@ -956,12 +954,15 @@ async function viewDocs() {
   const docs = await api.docs.list();
   const cats = [...new Set(docs.map(d => d.category))];
   return {
-    title: "Documents", back: true,
-    body: html`${isAdmin() ? html`<button class="btn btn-primary btn-block" id="add">+ Add document</button>` : ""}
+    title: "Contract & documents", back: true,
+    body: html`<div class="section-title" style="margin-top:4px"><h2>Union documents</h2></div>
+      <div class="card list">${LIB_ORDER.map(k => html`<a class="item" href="#/library/${k}"><div class="icon-bubble">${I.doc}</div><div class="grow"><b>${LIB_NAME[k]}</b><div class="small muted">${LIB_NOTE[k]}</div></div>${I.chev}</a>`)}</div>
+      ${docs.length || isAdmin() ? html`<div class="section-title"><h2>Other files</h2></div>` : ""}
+      ${isAdmin() ? html`<button class="btn btn-primary btn-block" id="add">+ Add document</button>` : ""}
       ${docs.length ? cats.map(c => html`<div class="section-title"><h2>${c}</h2></div><div class="card list">${docs.filter(d => d.category === c).map(d => html`
         <div class="item"><div class="icon-bubble">${I.doc}</div><button class="grow" data-open="${d.id}" style="all:unset;cursor:pointer;flex:1;font-weight:600">${d.title}</button>
         ${isAdmin() ? html`<button class="btn btn-sm btn-ghost" data-rm="${d.id}">Remove</button>` : I.chev}</div>`)}</div>`)
-        : html`<div class="empty">No documents yet.</div>`}`,
+        : isAdmin() ? html`<p class="small muted" style="margin:8px 2px">Upload extra files here, such as meeting minutes or signed letters.</p>` : ""}`,
     mount(root) {
       $$("[data-open]", root).forEach(b => b.onclick = async () => {
         const d = docs.find(x => x.id === b.dataset.open);
@@ -1347,9 +1348,7 @@ async function viewResources() {
   return {
     title: "Resources", back: true,
     body: html`<div class="card callout" style="padding:14px"><b>In crisis right now?</b> Call or text <a href="tel:988" style="color:var(--gold)"><b>988</b></a> any time, or 911 for an emergency.</div>
-      <div class="section-title"><h2>Union documents</h2></div>
-      <div class="card list">${LIB_ORDER.map(k => html`<a class="item" href="#/library/${k}"><div class="icon-bubble">${I.doc}</div><div class="grow"><b>${LIB_NAME[k]}</b><div class="small muted">${LIB_NOTE[k]}</div></div>${I.chev}</a>`)}</div>
-      ${isBoard() ? html`<button class="btn btn-primary btn-block" id="addR" style="margin-top:14px">+ Add a resource</button>` : ""}
+      ${isBoard() ? html`<button class="btn btn-primary btn-block" id="addR">+ Add a resource</button>` : ""}
       ${list.length ? cats.map(c => html`<div class="section-title"><h2>${c}</h2></div><div class="card list">${list.filter(r => r.category === c).map(r => html`<div class="item" style="flex-wrap:wrap">
           <div class="grow"><b>${r.name}</b>${r.note ? html`<div class="small muted">${r.note}</div>` : ""}</div>
           <div class="btn-row">${r.phone ? html`<a class="btn btn-sm btn-primary" href="${telHref(r.phone)}">${I.phone} ${r.phone}</a>` : ""}${r.url ? html`<a class="btn btn-sm btn-ghost" href="${r.url}" target="_blank" rel="noopener noreferrer">Open link</a>` : ""}
