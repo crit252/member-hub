@@ -368,16 +368,17 @@ async function viewHome() {
           ${needs.length ? html`${needs.slice(0, 5).map(t => html`<a class="item" href="#/board/${t.id}"><div class="icon-bubble">${I.board}</div><div class="grow"><b>${nameOf(t.member_id)}</b><div class="small muted">${t.subject} · ${ago(t.last_activity_at)}</div></div>${I.chev}</a>`)}
           ${needs.length > 5 ? html`<a class="item" href="#/board"><div class="grow small">See all ${needs.length} messages</div>${I.chev}</a>` : ""}` : ""}
         ${reqWaiting.length ? html`<a class="item" href="#/admin/requests"><div class="icon-bubble">${I.key}</div><div class="grow"><b>${reqWaiting.length} invite request${reqWaiting.length === 1 ? "" : "s"}</b><div class="small muted">Approve or decline</div></div>${I.chev}</a>` : ""}
-        ${pending.length ? html`<a class="item" href="#/admin/moderation"><div class="icon-bubble">${I.community}</div><div class="grow"><b>${pending.length} post${pending.length === 1 ? "" : "s"} to approve</b></div>${I.chev}</a>` : ""}</div>
-        ${joined.length ? html`<a class="item" href="#/admin/members"><div class="icon-bubble">${I.people}</div><div class="grow"><b>${joined.length} new member${joined.length === 1 ? "" : "s"} joined this week</b><div class="small muted">${joined.slice(0, 3).map(m => m.full_name).join(", ")}${joined.length > 3 ? "…" : ""}</div></div>${I.chev}</a>` : ""}
+        ${pending.length ? html`<a class="item" href="#/admin/moderation"><div class="icon-bubble">${I.community}</div><div class="grow"><b>${pending.length} post${pending.length === 1 ? "" : "s"} to approve</b></div>${I.chev}</a>` : ""}
+        ${joined.length ? html`<a class="item" href="#/admin/members"><div class="icon-bubble">${I.people}</div><div class="grow"><b>${joined.length} new member${joined.length === 1 ? "" : "s"} joined this week</b><div class="small muted">${joined.slice(0, 3).map(m => m.full_name).join(", ")}${joined.length > 3 ? "…" : ""}</div></div>${I.chev}</a>` : ""}</div>
         ${needCount ? "" : html`<p class="small muted" style="margin:6px 0 0">${I.check} No member messages or requests waiting.</p>`}</div>
         <div class="card"><div class="row" style="justify-content:space-between"><h2 style="margin:0">My IA interviews</h2><span class="badge ${myIA.length ? "b-gold" : "b-closed"}">${myIA.length}</span></div>
           ${myIA.length ? html`<div class="list needs-list">${myIA.map(c => html`<a class="item" href="#/discipline/${c.id}"><div class="icon-bubble">${I.lock}</div><div class="grow"><b>${iaWhen(c.interview_at)}</b><div class="small muted">${c.member_name || "Member"}${c.nature ? " · " + c.nature : ""}${c.interview_location ? " · " + c.interview_location : ""}</div></div>${I.chev}</a>`)}</div>`
             : html`<p class="small muted" style="margin:6px 0 0">You're not scheduled to represent anyone. When you accept an IA, it shows here.</p>`}</div>
+        <a class="btn btn-primary btn-block invite-cta" href="#/admin/invites">${I.key} Invite a member</a>
         <div class="tiles">
           ${tileBtn("#/ask", I.doc, "Ask the Contract")}
           ${tileBtn("#/discipline", I.lock, "Discipline")}
-          ${tileBtn("#/admin/members", I.key, "Member invites", reqWaiting.length)}
+          ${tileBtn("#/admin/members", I.people, "Members & requests", reqWaiting.length)}
           ${isAdmin() ? tileBtn("#/admin", I.gear, "Admin", pending.length) : ""}
         </div>
       </section>` : ""}
@@ -924,6 +925,7 @@ function viewMore() {
         ${item("#/notifications", I.bell, "Notifications")}
         ${isBoard() ? item("#/ask", I.doc, "Ask the contract (AI answers, board only)") : ""}
         ${isBoard() ? item("#/ask/log", I.people, "Questions asked in Ask the Contract") : ""}
+        ${isBoard() ? item("#/admin/invites", I.key, html`<b>Invite a member</b><div class="small muted">Text or email a one-time invite code</div>`) : ""}
         ${isBoard() && !isAdmin() ? item("#/admin/members", I.people, "Members & invite codes") : ""}
         ${isBoard() ? item("#/discipline", I.lock, html`Discipline (IA cases)<div class="small muted">Board only · confidential</div>`) : ""}
         ${item("#/about", I.shield, "How voting & privacy work")}
@@ -1985,7 +1987,7 @@ async function viewAdmin() {
     title: "Admin panel", back: true,
     body: html`<div class="card list">
         ${tile("#/admin/moderation", I.community, "Approve posts", pending.length ? `${pending.length} waiting for review` : "Nothing waiting")}
-        ${tile("#/admin/invites", I.key, "Invite codes", `${invites.filter(i => !i.used_by && !i.revoked).length} unused · ${invites.filter(i => i.used_by).length} used`)}
+        ${tile("#/admin/invites", I.key, "Invite a member", `${invites.filter(i => !i.used_by && !i.revoked).length} unused · ${invites.filter(i => i.used_by).length} used`)}
         ${tile("#/admin/members", I.people, "Members & roles", `${members.filter(m => m.active).length} active members`)}
         ${tile("#/votes/new", I.vote, "Create a vote", "Motions, bylaw changes, surveys")}
         ${tile("#/docs", I.doc, "Manage documents", "Upload contract, bylaws, minutes")}
@@ -2037,7 +2039,7 @@ async function viewAdminMembers() {
   return {
     title: isAdmin() ? "Members & roles" : "Members", back: true,
     body: html`<input id="q" type="search" placeholder="Search name, email, badge…" value="${memberQuery}">
-      <div class="btn-row" style="margin-top:10px">${isAdmin() ? "" : html`<a class="btn btn-ghost" href="#/admin/invites">${I.key} Invite codes</a>`}<a class="btn btn-ghost" href="#/admin/requests">Invite requests</a></div>
+      <div class="btn-row" style="margin-top:10px"><a class="btn btn-primary" href="#/admin/invites">${I.key} Invite a member</a><a class="btn btn-ghost" href="#/admin/requests">Invite requests</a></div>
       <p class="small muted" style="margin:10px 2px"><b>Member</b>: can read, vote, and post. <b>Board</b>: also posts announcements and answers Ask the Board. <b>Admin</b>: everything, including votes, invites, and approvals.</p>
       <div class="card list">${list.map(m => html`<button class="item" data-id="${m.id}"><div class="grow"><b>${m.full_name}</b>${m.active ? "" : html` <span class="badge b-rejected">Inactive</span>`}
         <div class="small muted">${m.title ? m.title + " · " : ""}${m.email || ""}${m.badge_number ? " · #" + m.badge_number : ""}</div>${m.seniority_check === "differs" ? html`<span class="badge b-pending">Seniority date differs from list</span>` : ""}</div><span class="badge ${m.role === "member" ? "b-closed" : "b-gold"}">${roleLabel(m.role)}</span></button>`)}</div>
@@ -2098,7 +2100,7 @@ async function viewAdminInvites() {
   const invites = await api.admin.invites();
   const list = invites.filter(i => inviteFilter === "unused" ? !i.used_by && !i.revoked : inviteFilter === "used" ? i.used_by : i.revoked);
   return {
-    title: "Invite codes", back: true,
+    title: "Invite a member", back: true,
     body: html`<div class="card"><h2>Invite a member</h2>
       <p class="small muted">Makes their personal invite code and opens a ready-to-send text message or email. You press Send.</p>
       <form id="one"><label for="on">Name</label><input id="on" required maxlength="120" autocomplete="off" placeholder="Jane Smith">
