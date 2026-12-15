@@ -460,7 +460,7 @@ async function viewHome() {
         ${pending.length ? html`<a class="item" href="#/admin/moderation"><div class="icon-bubble">${I.community}</div><div class="grow"><b>${pending.length} post${pending.length === 1 ? "" : "s"} to approve</b></div>${I.chev}</a>` : ""}
         ${joined.length ? html`<div class="item"><a class="grow" href="#/admin/members" style="display:flex;gap:12px;align-items:center;color:inherit;text-decoration:none"><div class="icon-bubble">${I.people}</div><div class="grow"><b>${joined.length} new member${joined.length === 1 ? "" : "s"} joined this week</b><div class="small muted">${joined.slice(0, 3).map(m => m.full_name).join(", ")}${joined.length > 3 ? "…" : ""}</div></div></a><button type="button" class="btn btn-sm btn-ghost" id="joinedOk" aria-label="Dismiss new member notice">Dismiss</button></div>` : ""}</div>
         ${needCount ? "" : html`<p class="small muted" style="margin:6px 0 0">${I.check} No member messages or requests waiting.</p>`}</div>`
-          : html`<div class="bz-clear" id="bz-needs">${I.check} <b>All clear.</b> No messages or requests waiting.</div>`}
+          : ""}
         ${myIA.length ? html`<div class="card"><div class="row" style="justify-content:space-between"><h2 style="margin:0">My IA interviews</h2><span class="badge b-gold">${myIA.length}</span></div>
           <div class="list needs-list">${myIA.map(c => html`<a class="item" href="#/discipline/${c.id}"><div class="icon-bubble">${I.lock}</div><div class="grow"><b>${iaWhen(c.interview_at)}</b><div class="small muted">${c.member_name || "Member"}${c.nature ? " · " + c.nature : ""}${c.interview_location ? " · " + c.interview_location : ""}</div></div>${I.chev}</a>`)}</div></div>` : ""}
         <div class="tiles bz-tiles ${isAdmin() ? "four" : ""}">
@@ -492,8 +492,6 @@ async function viewHome() {
           ${isBoard() ? html`<div class="btn-row" style="margin-top:10px"><button class="btn btn-sm btn-ghost" data-pin="${a.id}" data-v="${a.pinned ? "" : "1"}">${a.pinned ? "Unpin" : "Pin to top"}</button><button class="btn btn-sm btn-danger" data-del="${a.id}">Delete</button></div>` : ""}
         </article>`) : html`<div class="empty">No announcements yet.</div>`}`,
     mount(root) {
-      const clr = $(".board-zone .bz-clear", root);
-      if (clr) setTimeout(() => { if (!document.body.contains(clr)) return; clr.classList.add("bz-fade"); setTimeout(() => clr.remove(), 600); }, 30000);
       $$("[data-jump]", root).forEach(a => a.onclick = e => { e.preventDefault(); $("#bz-needs", root)?.scrollIntoView({ behavior: "smooth", block: "center" }); });
       $("#joinedOk", root)?.addEventListener("click", () => { localStorage.setItem(seenKey, Date.now()); toast("Dismissed"); render(); });
       $$("[data-can]", root).forEach(b => b.onclick = () => answerRep(b.dataset.can, true, b));
