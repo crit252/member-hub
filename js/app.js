@@ -1544,6 +1544,7 @@ async function viewCaseForm(id) {
   const reps = [...S.names.values()].filter(n => ["board", "admin"].includes(n.role)).sort((a, b) => a.full_name.localeCompare(b.full_name));
   if (!reps.some(r => r.id === S.me.id)) reps.unshift({ id: S.me.id, full_name: S.me.full_name });
   const other = c.rep_id && !reps.some(r => r.id === c.rep_id) ? false : !c.rep_id && c.rep_name;
+  if (!id) c.rep_id = S.me.id;
   const askSel = !c.rep_id && !c.rep_name;
   const members = [...S.names.values()].sort((a, b) => a.full_name.localeCompare(b.full_name));
   return {
@@ -1556,16 +1557,15 @@ async function viewCaseForm(id) {
       <div class="row" style="gap:10px"><div class="grow"><label for="civ">Interview date & time</label><input id="civ" type="datetime-local" value="${toLocalInput(c.interview_at)}"></div></div>
       <label for="cil">Interview location</label><input id="cil" value="${c.interview_location || ""}" placeholder="e.g. IA office, Main">
       <label for="ca">IA administrator</label><input id="ca" value="${c.ia_administrator || ""}" placeholder="e.g. Lt. Smith">
-      <label for="cr">Union rep (board member)</label><select id="cr"><option value="__ask" ${askSel ? "selected" : ""}>Not set yet: ask board members to cover</option>${reps.map(r => html`<option value="${r.id}" ${c.rep_id === r.id ? "selected" : ""}>${r.id === S.me.id ? r.full_name + " (me)" : r.full_name}</option>`)}
+      <label for="cr">Union rep (board member)</label><select id="cr"><option value="__ask" ${askSel ? "selected" : ""}>Ask board members to cover…</option>${reps.map(r => html`<option value="${r.id}" ${c.rep_id === r.id ? "selected" : ""}>${r.id === S.me.id ? r.full_name + " (me)" : r.full_name}</option>`)}
         <option value="" ${other ? "selected" : ""}>Someone else (type name)</option></select>
       <input id="crn" placeholder="Rep's name" value="${other ? c.rep_name : ""}" style="${other ? "" : "display:none"}">
       <div id="askBox" class="card" style="${askSel && c.coverage !== "requested" ? "" : "display:none"};margin-top:8px;background:var(--bg)">
-        <b class="small">Who should cover?</b>
-        <label class="check"><input type="radio" name="cwho" value="all" checked> Ask the whole board</label>
-        <label class="check"><input type="radio" name="cwho" value="some"> Ask specific board members</label>
-        <div id="cpick" style="display:none;margin-left:8px">${boardPeople().map(p => html`<label class="check"><input type="checkbox" value="${p.id}"> ${p.full_name}</label>`)}</div>
-        <label class="check"><input type="radio" name="cwho" value="none"> Don't ask anyone yet</label>
-        <p class="hint" style="margin:4px 0 0">Board members get a notification with the date, time and nature, not the member's name. The first to accept becomes the rep.</p></div>
+        <b class="small">Who should be asked? Pick one or more.</b>
+        <label class="check" style="font-weight:700"><input type="checkbox" id="call"> Entire board</label>
+        <div id="cpick" style="margin-left:8px">${boardPeople().map(p => html`<label class="check"><input type="checkbox" value="${p.id}"> ${p.full_name}${p.title ? " – " + p.title : ""}</label>`)}</div>
+        ${boardPeople().length ? "" : html`<p class="small muted">No other board members have joined the app yet.</p>`}
+        <p class="hint" style="margin:4px 0 0">Leave everyone unchecked to save the case without asking anyone yet. Board members get a notification with the date, time and nature, not the member's name. The first to accept becomes the rep.</p></div>
       <p class="hint">The union rep and administrators can edit this case later. Until a rep is assigned, you can too.</p>
       <label for="cn">Nature of complaint</label><input id="cn" value="${c.nature || ""}" placeholder="e.g. Use of force, tardiness, vehicle damage">
       <label for="cd2">Disposition</label><input id="cd2" value="${c.disposition || ""}" placeholder="e.g. Responsible, Not responsible, Unfounded, Exonerated">
@@ -1580,7 +1580,9 @@ async function viewCaseForm(id) {
       const cr = $("#cr", root), crn = $("#crn", root);
       const askBox = $("#askBox", root);
       cr.onchange = () => { crn.style.display = cr.value ? "none" : ""; if (!cr.value) crn.focus(); askBox.style.display = cr.value === "__ask" && c.coverage !== "requested" ? "" : "none"; };
-      $$("[name=cwho]", root).forEach(r => r.onchange = () => $("#cpick", root).style.display = $("[name=cwho]:checked", root).value === "some" ? "" : "none");
+      const picks = $$("#cpick input", root), all = $("#call", root);
+      all.onchange = () => picks.forEach(x => x.checked = all.checked);
+      picks.forEach(x => x.onchange = () => { all.checked = picks.length > 0 && picks.every(y => y.checked); });
       $("#cg", root).onchange = e => $("#gbox", root).style.display = e.target.checked ? "" : "none";
       $("#cf", root).onsubmit = async e => {
         e.preventDefault();
@@ -1592,9 +1594,10 @@ async function viewCaseForm(id) {
           interview_at: $("#civ", root).value ? new Date($("#civ", root).value).toISOString() : null, interview_location: $("#cil", root).value.trim() || null,
           nature: $("#cn", root).value.trim() || null, disposition: $("#cd2", root).value.trim() || null, punishment: $("#cp", root).value.trim() || null, narrative: $("#cx", root).value.trim() || null,
           status: $("#cs", root).value, grievance_filed: g, grievance_number: g ? $("#cgn", root).value.trim() || null : null, grievance_outcome: g ? $("#cgo", root).value.trim() || null : null };
-        const who = cr.value === "__ask" && askBox.style.display !== "none" ? $("[name=cwho]:checked", root).value : "none";
-        const users = who === "some" ? $$("#cpick input:checked", root).map(x => x.value) : null;
-        if (who === "some" && !users.length) return toast("Pick at least one board member, or choose another option.");
+        const asking = cr.value === "__ask" && askBox.style.display !== "none";
+        const chosen = asking ? picks.filter(x => x.checked).map(x => x.value) : [];
+        const who = !chosen.length ? "none" : chosen.length === picks.length ? "all" : "some";
+        const users = who === "some" ? chosen : null;
         const newId = await busy(e.submitter, () => api.discipline.save(id, f));
         if (who !== "none") { try { await askBoard(newId, users); } catch (err) { toast(err.message); } }
         else toast(id ? "Changes saved" : "Case saved");
