@@ -146,7 +146,7 @@ Free Supabase projects **pause after about a week with no activity**. That could
 
 **Board members and admins only.** To keep costs down, regular members don't see this tool. Their Ask tab goes straight to **Message the board**, and a board member looks up the answer. Board members type a question, like "Can I have a rep at an IA interview?", and get a plain-English answer drawn **only** from the FOPLC contract, the Kent County HR Manual, KCSO Policy & Procedure, the union By-Laws, and the seniority lists (Road Patrol, Sergeant, and Dispatch), with the exact language quoted and the section numbers to tap and read. Every quote is checked word-for-word against the documents before the answer is shown.
 
-> **This is the one part that isn't free.** The answers are written by Claude, made by Anthropic, which charges a small amount per question. With the default settings, expect roughly **10 to 25 cents per question**. You set a hard monthly limit, so the bill can never surprise you. Everything else in the app stays free.
+> **This is the one part that isn't free.** The answers are written by Claude, made by Anthropic, which charges a small amount per question. With the default model (Claude Sonnet 5.5), expect roughly **5 to 15 cents per question**; a couple of questions a week comes to about $1 a month. You set a hard monthly limit, so the bill can never surprise you. Everything else in the app stays free.
 
 **A. Create the Anthropic account (pays for the answers)**
 1. Go to **console.anthropic.com** and sign up with the **union email**.
@@ -179,8 +179,8 @@ Free Supabase projects **pause after about a week with no activity**. That could
 **Changing the cost** (optional): in Supabase **Edge Functions → Secrets**, add `ANSWER_MODEL`:
 | Value | Cost per question (rough) | Quality |
 |---|---|---|
-| *(not set)*, which is `claude-opus-5-5` | 10 to 25¢ | Best. Recommended for contract language |
-| `claude-sonnet-5-5` | about half | Very good |
+| *(not set)*, which is `claude-sonnet-5-5` | 5 to 15¢ | Very good. The default |
+| `claude-opus-5-5` | 10 to 40¢ | Best on tricky contract language |
 | `claude-haiku-5-5` | under 1¢ | Fine for simple look-ups, weaker on tricky interpretation |
 
 Check actual cost in the Anthropic console (**Usage**) after the first week and adjust.
@@ -313,7 +313,7 @@ Whoever holds the Supabase account login has deep technical access to the databa
 
 - **Supabase free:** up to 50,000 monthly users, 500 MB database (millions of messages), and 1 GB of documents. A union of a few hundred members will use a tiny fraction.
 - **GitHub Pages:** free for public repositories.
-- **Ask the Contract (optional, Step 10):** paid per question to Anthropic, about 10 to 25¢ each on the default model, capped by the monthly limit you set in the Anthropic console. The documents use about 3 MB of the 500 MB free database.
+- **Ask the Contract (optional, Step 10):** paid per question to Anthropic, about 5 to 15¢ each on the default model (Sonnet 5.5), capped by the monthly limit you set in the Anthropic console. The documents use about 3 MB of the 500 MB free database.
 - **Optional:** a custom web address like `app.foplc-unit.org` costs about $12/year. Add it under GitHub Settings → Pages → Custom domain.
 - **If you ever want App Store / Google Play listings:** Apple charges $99/year and Google $25 one time. The same app can be wrapped for the stores later (for example with PWABuilder.com).
 

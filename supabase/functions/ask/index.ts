@@ -21,7 +21,7 @@ const json = (body: unknown, status = 200) =>
 const URL_ = Deno.env.get("SUPABASE_URL")!;
 const ANON = Deno.env.get("SUPABASE_ANON_KEY")!;
 const SERVICE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
-const MODEL = Deno.env.get("ANSWER_MODEL") || "claude-opus-5-5";
+const MODEL = Deno.env.get("ANSWER_MODEL") || "claude-sonnet-5-5";
 // Server-side refusal fallback is available on these model families (not Haiku).
 const USE_FALLBACK = /^claude-(opus-5|sonnet-5-5|fable-5)/.test(MODEL);
 const MAX_ROUNDS = 6;
