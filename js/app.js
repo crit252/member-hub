@@ -122,6 +122,8 @@ async function boot() {
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
   const linkErr = /error_code=otp_expired|error=access_denied/.test(location.hash);
   const voteId = new URLSearchParams(location.search).get("vote");
+  const joinCode = (new URLSearchParams(location.search).get("join") || "").trim().toUpperCase();
+  if (/^[A-Z0-9-]{6,20}$/.test(joinCode)) S.joinCode = joinCode;
   S.session = await api.init(async (event, session) => {
     if (event === "PASSWORD_RECOVERY") { S.recovery = true; }
     const was = !!S.session; S.session = session;
@@ -129,6 +131,7 @@ async function boot() {
     if (!was || event === "SIGNED_IN" || event === "USER_UPDATED") { await loadMe(); render(); }
   });
   if (S.session) await loadMe();
+  if (S.joinCode && S.session) { S.joinCode = null; history.replaceState(null, "", location.pathname + location.hash); }
   // Arriving from an emailed voting link: open that vote.
   if (voteId && /^[0-9a-f-]{8,40}$/i.test(voteId)) history.replaceState(null, "", location.pathname + "#/votes/" + voteId);
   else if (linkErr) history.replaceState(null, "", location.pathname + "#/votes");
@@ -240,7 +243,17 @@ function renderAuth() {
   bindDemo();
   const panel = $("#panel");
   if (recovering) return showReset(panel);
+  if (S.joinCode) { const c = S.joinCode; S.joinCode = null; history.replaceState(null, "", location.pathname + location.hash); return acceptInvite(panel, c); }
   showSignIn(panel);
+}
+// Opened from an invite link: check the code and go straight to "Create your account".
+async function acceptInvite(panel, code) {
+  showJoin(panel, code);
+  try {
+    const r = await api.checkInvite(code);
+    if (r.valid) showJoinDetails(panel, code, r);
+    else $("#msg").innerHTML = rend(html`<div class="err">This invite link has already been used or is no longer valid. If you already joined, tap Sign in. Otherwise ask the board for a new invite.</div>`);
+  } catch (err) { $("#msg").innerHTML = rend(html`<div class="err">${err.message}</div>`); }
 }
 function authTabs(on) {
   return html`<div class="tabs"><button data-t="in" class="${on === "in" ? "on" : ""}">Sign in</button><button data-t="join" class="${on === "join" ? "on" : ""}">Join with invite code</button></div>`;
@@ -1008,8 +1021,9 @@ function boardInviteMessage(name, code) {
   const first = (name || "").trim().split(" ")[0] || "there";
   const subject = `Your ${C.appName} board member invite`;
   const body = `Hi ${first},\n\nYou've been added as a board member on the ${C.appName}, our union's member app.\n\n` +
-    `1. Open: ${appUrl()}\n2. Tap "Join with invite code" and enter your code: ${code}\n3. Create your password.\n` +
-    `4. Go to More → My profile and fill in your Board directory listing: your title, phone, contact email and a short note.\n\n` +
+    `1. Tap this link to accept: ${inviteLink(code)}\n2. Create your password.\n` +
+    `   (If the link doesn't open, go to ${appUrl()}, tap "Join with invite code" and enter: ${code})\n` +
+    `3. Go to More → My profile and fill in your Board directory listing: your title, phone, contact email and a short note.\n\n` +
     `Tip: add the app to your phone's home screen so you get vote alerts and member messages.\n\n` +
     `This code works once and is just for you.\n\n${S.me.full_name || ""}`;
   return { subject, body };
@@ -1020,12 +1034,13 @@ function emailInvite(i, email, phone) {
   const mail = to => `mailto:${encodeURIComponent(to || "")}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
   const sms = to => `sms:${String(to || "").replace(/[^\d+]/g, "")}?&body=${encodeURIComponent(body)}`;
   modal(html`<h2>Send ${i.full_name ? i.full_name + "'s" : "this"} invite</h2>
-      <p class="small muted">Code <b>${i.code}</b> works once${i.role === "board" ? " and gives board access" : ""}.</p>
+      <p class="small muted">Their personal link (code <b>${i.code}</b>) works once${i.role === "board" ? " and gives board access" : ""}. They tap it to accept.</p>
       <label for="mp2">Mobile number</label><input id="mp2" type="tel" value="${phone || ""}" placeholder="616-555-0100">
-      <a class="btn btn-primary btn-block" id="txt" style="margin-top:10px" href="${sms(phone)}">💬 Text the invite</a>
+      <a class="btn btn-primary btn-block" id="txt" style="margin-top:10px" href="${sms(phone)}">💬 Text the invite link</a>
       <label for="me2" style="margin-top:14px">Email</label><input id="me2" type="email" value="${email || ""}" placeholder="name@example.com">
-      <a class="btn btn-ghost btn-block" id="mail" style="margin-top:10px" href="${mail(email)}">✉️ Email the invite</a>
+      <a class="btn btn-ghost btn-block" id="mail" style="margin-top:10px" href="${mail(email)}">✉️ Email the invite link</a>
       <button class="btn btn-ghost btn-block" id="cp" style="margin-top:8px">Copy the invitation</button>
+      <button class="btn btn-ghost btn-block" id="cpl" style="margin-top:8px">Copy just the link</button>
       <p class="hint">Texting works from your phone. On a computer, use "Copy the invitation" and paste it into a text or email.</p>
       <button class="btn btn-ghost btn-block" data-close style="margin-top:8px">Done</button>`,
     (m, close) => {
@@ -1035,6 +1050,7 @@ function emailInvite(i, email, phone) {
       t.onclick = e => { if (!ip.value.trim()) { e.preventDefault(); ip.focus(); return toast("Enter their mobile number first."); } toast("Your messages app should open with the invite ready. Press Send there."); };
       a.onclick = () => toast("Your email app should open with the message ready. Press Send there.");
       $("#cp", m).onclick = async () => { await navigator.clipboard.writeText(body); toast("Invitation copied"); };
+      $("#cpl", m).onclick = async () => { await navigator.clipboard.writeText(inviteLink(i.code)); toast("Link copied"); };
     });
 }
 function sendBoardInvite(name, email, code) {
@@ -2105,9 +2121,10 @@ function deleteMemberDialog(m) {
     });
 }
 
-let inviteFilter = "unused";
+let inviteFilter = "unused", inviteMode = "link";
+const inviteLink = code => appUrl() + "?join=" + encodeURIComponent(code);
 function inviteMessage(i) {
-  return `You're invited to the ${C.appName}${i.full_name ? `, ${i.full_name.split(" ")[0]}` : ""}.\n\n1. Open: ${appUrl()}\n2. Tap "Join with invite code"\n3. Enter your code: ${i.code}\n\nThis code works once and is just for you. Please don't share it.`;
+  return `You're invited to the ${C.appName}${i.full_name ? `, ${i.full_name.split(" ")[0]}` : ""}.\n\nTap this link to accept and create your account:\n${inviteLink(i.code)}\n\nIf the link doesn't open, go to ${appUrl()}, tap "Join with invite code" and enter: ${i.code}\n\nThis invite works once and is just for you.`;
 }
 async function viewAdminInvites() {
   if (!isBoard()) return { title: "Invite codes", back: true, body: html`<div class="err">Board members only.</div>` };
@@ -2115,16 +2132,17 @@ async function viewAdminInvites() {
   const list = invites.filter(i => inviteFilter === "unused" ? !i.used_by && !i.revoked : inviteFilter === "used" ? i.used_by : i.revoked);
   return {
     title: "Invite a member", back: true,
-    body: html`<div class="card"><h2>Invite a member</h2>
-      <p class="small muted">Makes their personal invite code and opens a ready-to-send text message or email. You press Send.</p>
+    body: html`<div class="seg invite-mode"><button data-mode="link" class="${inviteMode === "link" ? "on" : ""}">💬 Send invite link</button><button data-mode="manual" class="${inviteMode === "manual" ? "on" : ""}">✍️ Add manually</button></div>
+      <div class="card" ${inviteMode === "link" ? "" : "hidden"}><h2>Send an invite link</h2>
+      <p class="small muted">Enter their name and mobile number. You get a text (or email) ready to send with their personal link. They tap it to accept and create their account, no code to type.</p>
       <form id="one"><label for="on">Name</label><input id="on" required maxlength="120" autocomplete="off" placeholder="Jane Smith">
       <div class="row" style="gap:10px"><div style="width:34%"><label for="ob">Badge #</label><input id="ob" maxlength="20" autocomplete="off"></div>
         <div class="grow"><label for="op">Mobile number</label><input id="op" type="tel" autocomplete="off" placeholder="616-555-0100"></div></div>
       <label for="oe">Email (optional)</label><input id="oe" type="email" autocomplete="off" placeholder="jane@example.com">
       ${isAdmin() ? html`<label class="check"><input type="checkbox" id="obrd"> Board member (give board access)</label>` : ""}
-      <button class="btn btn-primary btn-block" style="margin-top:8px">Create invite</button></form></div>
-      <div class="card"><h2>Create invite codes</h2>
-      <p class="small muted">Each code works <b>once</b>. Give one to each member by text, email, or on paper. Codes tied to a name fill in that member's name automatically.</p>
+      <button class="btn btn-primary btn-block" style="margin-top:8px">Create & send link</button></form></div>
+      <div class="card" ${inviteMode === "manual" ? "" : "hidden"}><h2>Add members manually</h2>
+      <p class="small muted">For several people at once, or to hand out codes on paper. Each code works <b>once</b>. Codes tied to a name fill in that member's name automatically. Use <b>Send</b> next to a code below to text its link later.</p>
       <form id="f"><label for="ppl">Members (one per line: <i>Name, Badge #</i>)</label>
       <textarea id="ppl" placeholder="Jane Smith, 1234\nJohn Doe, 5678"></textarea>
       <label for="n">…or this many blank codes</label><input id="n" type="number" min="0" max="1000" value="0">
@@ -2138,6 +2156,7 @@ async function viewAdminInvites() {
           ${inviteFilter === "unused" ? html`<button class="btn btn-ghost btn-block" id="csv" style="margin-top:12px">${I.download} Download unused codes (spreadsheet)</button>` : ""}</div>` : html`<div class="empty">None.</div>`}`,
     mount(root) {
       $$("[data-f]", root).forEach(b => b.onclick = () => { inviteFilter = b.dataset.f; render(); });
+      $$("[data-mode]", root).forEach(b => b.onclick = () => { inviteMode = b.dataset.mode; render(); });
       const share = async i => {
         const msg = inviteMessage(i);
         if (navigator.share) { try { await navigator.share({ text: msg }); return; } catch {} }
