@@ -18,7 +18,7 @@ const text = s => raw(esc(s || "").replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1
 
 // ---------- icons ----------
 const I = {
-  logo: raw(`<svg class="logo" viewBox="0 0 64 64" aria-hidden="true"><path d="M32 3 8 11v18c0 15 10.2 27.6 24 32 13.8-4.4 24-17 24-32V11L32 3z" fill="#c9a227"/><path d="M32 8 13 14.4V29c0 12.3 8.1 22.7 19 26.6 10.9-3.9 19-14.3 19-26.6V14.4L32 8z" fill="#0b2545"/><path d="m32 17 4.1 8.6 9.4 1.2-6.9 6.5 1.8 9.3L32 38.1l-8.4 4.5 1.8-9.3-6.9-6.5 9.4-1.2z" fill="#c9a227"/></svg>`),
+  logo: raw(`<img class="logo" src="icons/logo.png" alt="" width="64" height="64">`),
   home: raw(`<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>`),
   vote: raw(`<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 12 2 2 4-4"/><path d="M5 7V4a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3"/><rect x="3" y="7" width="18" height="14" rx="2"/></svg>`),
   board: raw(`<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 9h8M8 13h5"/></svg>`),
