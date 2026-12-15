@@ -368,7 +368,8 @@ async function viewHome() {
     isBoard() ? api.threads.list().catch(() => []) : [], isBoard() ? api.inviteRequests.list().catch(() => []) : [], isAdmin() ? api.posts.pending().catch(() => []) : []]);
   const [iaAsks, iaMine, iaSoon] = isBoard() ? await Promise.all([api.discipline.myRequests().catch(() => []), api.discipline.myUncovered().catch(() => []), api.discipline.upcoming().catch(() => [])]) : [[], [], []];
   const myIA = iaSoon.filter(c => c.rep_id === S.me.id && new Date(c.interview_at) >= new Date(Date.now() - 2 * 36e5));
-  const joined = isAdmin() ? (await api.admin.members().catch(() => [])).filter(m => m.id !== S.me.id && m.created_at && Date.now() - new Date(m.created_at) < 7 * 864e5) : [];
+  const seenKey = "joinedSeen:" + S.me.id, seenAt = +localStorage.getItem(seenKey) || 0;
+  const joined = isAdmin() ? (await api.admin.members().catch(() => [])).filter(m => m.id !== S.me.id && m.created_at && Date.now() - new Date(m.created_at) < 7 * 864e5 && new Date(m.created_at) > seenAt) : [];
   const iaNobody = iaMine.filter(c => !(c.ia_rep_requests || []).some(r => r.response === "pending"));
   const nextEvent = events.find(e => new Date(e.ends_at || e.starts_at) >= new Date(Date.now() - 36e5));
   const needs = threads.filter(t => t.awaiting_board && t.status === "open");
@@ -397,7 +398,7 @@ async function viewHome() {
           ${needs.length > 5 ? html`<a class="item" href="#/board"><div class="grow small">See all ${needs.length} messages</div>${I.chev}</a>` : ""}` : ""}
         ${reqWaiting.length ? html`<a class="item" href="#/admin/requests"><div class="icon-bubble">${I.key}</div><div class="grow"><b>${reqWaiting.length} invite request${reqWaiting.length === 1 ? "" : "s"}</b><div class="small muted">Approve or decline</div></div>${I.chev}</a>` : ""}
         ${pending.length ? html`<a class="item" href="#/admin/moderation"><div class="icon-bubble">${I.community}</div><div class="grow"><b>${pending.length} post${pending.length === 1 ? "" : "s"} to approve</b></div>${I.chev}</a>` : ""}
-        ${joined.length ? html`<a class="item" href="#/admin/members"><div class="icon-bubble">${I.people}</div><div class="grow"><b>${joined.length} new member${joined.length === 1 ? "" : "s"} joined this week</b><div class="small muted">${joined.slice(0, 3).map(m => m.full_name).join(", ")}${joined.length > 3 ? "…" : ""}</div></div>${I.chev}</a>` : ""}</div>
+        ${joined.length ? html`<div class="item"><a class="grow" href="#/admin/members" style="display:flex;gap:12px;align-items:center;color:inherit;text-decoration:none"><div class="icon-bubble">${I.people}</div><div class="grow"><b>${joined.length} new member${joined.length === 1 ? "" : "s"} joined this week</b><div class="small muted">${joined.slice(0, 3).map(m => m.full_name).join(", ")}${joined.length > 3 ? "…" : ""}</div></div></a><button type="button" class="btn btn-sm btn-ghost" id="joinedOk" aria-label="Dismiss new member notice">Dismiss</button></div>` : ""}</div>
         ${needCount ? "" : html`<p class="small muted" style="margin:6px 0 0">${I.check} No member messages or requests waiting.</p>`}</div>
         <div class="card"><div class="row" style="justify-content:space-between"><h2 style="margin:0">My IA interviews</h2><span class="badge ${myIA.length ? "b-gold" : "b-closed"}">${myIA.length}</span></div>
           ${myIA.length ? html`<div class="list needs-list">${myIA.map(c => html`<a class="item" href="#/discipline/${c.id}"><div class="icon-bubble">${I.lock}</div><div class="grow"><b>${iaWhen(c.interview_at)}</b><div class="small muted">${c.member_name || "Member"}${c.nature ? " · " + c.nature : ""}${c.interview_location ? " · " + c.interview_location : ""}</div></div>${I.chev}</a>`)}</div>`
@@ -432,6 +433,7 @@ async function viewHome() {
           ${isBoard() ? html`<div class="btn-row" style="margin-top:10px"><button class="btn btn-sm btn-ghost" data-pin="${a.id}" data-v="${a.pinned ? "" : "1"}">${a.pinned ? "Unpin" : "Pin to top"}</button><button class="btn btn-sm btn-danger" data-del="${a.id}">Delete</button></div>` : ""}
         </article>`) : html`<div class="empty">No announcements yet.</div>`}`,
     mount(root) {
+      $("#joinedOk", root)?.addEventListener("click", () => { localStorage.setItem(seenKey, Date.now()); toast("Dismissed"); render(); });
       $$("[data-can]", root).forEach(b => b.onclick = () => answerRep(b.dataset.can, true, b));
       $$("[data-cant]", root).forEach(b => b.onclick = () => answerRep(b.dataset.cant, false, b));
       $("#hideInst", root)?.addEventListener("click", () => { localStorage.setItem("hideInstall", "1"); render(); });
@@ -2111,17 +2113,20 @@ async function viewModeration() {
 let memberQuery = "";
 async function viewAdminMembers() {
   if (!isBoard()) return { title: "Members", back: true, body: html`<div class="err">Board members only.</div>` };
-  const members = await api.admin.members();
+  const [members, invites] = await Promise.all([api.admin.members(), api.admin.invites().catch(() => [])]);
   const q = memberQuery.toLowerCase();
   const list = members.filter(m => !q || [m.full_name, m.preferred_name, m.email, m.badge_number, m.title].join(" ").toLowerCase().includes(q));
+  const pending = invites.filter(i => !i.used_by && !i.revoked && (!i.expires_at || new Date(i.expires_at) > new Date()) && i.full_name
+    && (!q || [i.full_name, i.badge_number, i.email].join(" ").toLowerCase().includes(q)));
   return {
     title: isAdmin() ? "Members & roles" : "Members", back: true,
     body: html`<input id="q" type="search" placeholder="Search name, email, badge…" value="${memberQuery}">
       <div class="btn-row" style="margin-top:10px"><a class="btn btn-primary" href="#/admin/invites">${I.key} Invite a member</a><a class="btn btn-ghost" href="#/admin/requests">Invite requests</a></div>
       <p class="small muted" style="margin:10px 2px"><b>Member</b>: can read, vote, and post. <b>Board</b>: also posts announcements and answers Ask the Board. <b>Admin</b>: everything, including votes, invites, and approvals.</p>
-      <div class="card list">${list.map(m => html`<button class="item" data-id="${m.id}"><div class="grow"><b>${m.full_name}</b>${m.preferred_name ? html` <span class="muted">(${m.preferred_name})</span>` : ""}${m.active ? "" : html` <span class="badge b-rejected">Inactive</span>`}
-        <div class="small muted">${m.title ? m.title + " · " : ""}${m.email || ""}${m.badge_number ? " · #" + m.badge_number : ""}</div>${m.seniority_check === "differs" ? html`<span class="badge b-pending">Seniority date differs from list</span>` : ""}</div><span class="badge ${m.role === "member" ? "b-closed" : "b-gold"}">${roleLabel(m.role)}</span></button>`)}</div>
-      <p class="small muted center">${members.filter(m => m.active).length} active · ${members.filter(m => !m.active).length} inactive</p>`,
+      <div class="card list">${list.map(m => html`<button class="item" data-id="${m.id}"><div class="grow"><b>${m.full_name}</b>${m.preferred_name ? html` <span class="muted">(${m.preferred_name})</span>` : ""}
+        <div class="small muted">${m.title ? m.title + " · " : ""}${m.email || ""}${m.badge_number ? " · #" + m.badge_number : ""}</div>${m.seniority_check === "differs" ? html`<span class="badge b-pending">Seniority date differs from list</span>` : ""}</div><div class="badge-stack"><span class="badge ${m.active ? "b-open" : "b-rejected"}">${m.active ? "Active" : "Disabled"}</span><span class="badge ${m.role === "member" ? "b-closed" : "b-gold"}">${roleLabel(m.role)}</span></div></button>`)}
+        ${pending.map(i => html`<a class="item" href="#/admin/invites"><div class="grow"><b>${i.full_name}</b><div class="small muted">Invited ${fmtDay(i.created_at)}, hasn't joined yet${i.badge_number ? " · #" + i.badge_number : ""}</div></div><div class="badge-stack"><span class="badge b-pending">Pending</span><span class="badge ${i.role === "member" ? "b-closed" : "b-gold"}">${roleLabel(i.role)}</span></div></a>`)}</div>
+      <p class="small muted center">${members.filter(m => m.active).length} active · ${pending.length} pending · ${members.filter(m => !m.active).length} disabled</p>`,
     mount(root) {
       const q = $("#q", root); q.oninput = () => { memberQuery = q.value; clearTimeout(q._t); q._t = setTimeout(() => render().then(() => { const n = $("#q"); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }), 350); };
       $$("[data-id]", root).forEach(b => b.onclick = () => {
