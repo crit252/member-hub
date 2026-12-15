@@ -1698,6 +1698,135 @@ insert into public.guides(slug, title, summary, icon, body, sort_order) values (
 
 A serious or traumatic injury can also be a critical incident. The Peer Support Team and EAP are there for you. (KCSO 2.1.6)$g$, 5) on conflict (slug) do nothing;
 
+
+-- ---------------------------------------------------------------------
+-- 16. EDIT THE SENIORITY LISTS (board only)
+--     The lists live as text in doc_sections (what the board reads and
+--     Ask the Contract searches). Removing or adding a person rewrites that
+--     list's text with everyone renumbered, and keeps seniority_list (used
+--     by the sign-up seniority-date check) in step.
+-- ---------------------------------------------------------------------
+
+-- "Smith-Jones (Doe) II, Robert A." -> last names {Smith, Jones, SmithJones, Doe}, first name Robert
+create or replace function public.seniority_name_parts(p_raw text, out last_names text[], out first_name text)
+language plpgsql immutable as $$
+declare v_last text := split_part(coalesce(p_raw, ''), ',', 1);
+        v_first text := trim(substring(coalesce(p_raw, '') from position(',' in coalesce(p_raw, '')) + 1));
+        v_base text; v_par text[]; w text;
+begin
+  last_names := '{}';
+  select coalesce(array_agg(trim(m[1])), '{}') into v_par from regexp_matches(v_last, '\(([^)]*)\)', 'g') m;
+  v_base := trim(regexp_replace(regexp_replace(v_last, '\([^)]*\)', '', 'g'), '\m(jr|sr|ii|iii|iv)\.?\M', '', 'gi'));
+  v_base := trim(regexp_replace(v_base, '\s+', ' ', 'g'));
+  if v_base ~ '[- ]' then
+    foreach w in array regexp_split_to_array(v_base, '[- ]+') loop if w <> '' then last_names := last_names || w; end if; end loop;
+    last_names := last_names || regexp_replace(v_base, '[- ]+', '', 'g');
+  elsif v_base <> '' then last_names := array[v_base];
+  end if;
+  foreach w in array v_par loop if w <> '' then last_names := last_names || w; end if; end loop;
+  first_name := nullif(regexp_replace(split_part(v_first, ' ', 1), '[^A-Za-z''-]', '', 'g'), '');
+end $$;
+
+create or replace function public.seniority_edit(p_title text, p_action text, p_rank int, p_entry jsonb default null)
+returns int language plpgsql security definer set search_path = public as $$
+declare
+  sec record; v_ids int[] := '{}'; v_rows text[] := '{}'; v_head1 text; v_head2 text; v_cite text; v_chunk boolean;
+  v_line text; v_n int; v_pos int; v_new text; v_removed text; v_kind text; v_list text;
+  i int; k int; e int; v_body text; v_id int; v_name text; v_d jsonb := coalesce(p_entry, '{}'::jsonb);
+  np record; v_sd date; v_cd date; v_upd date;
+begin
+  if not public.is_board() then raise exception 'Only board members can edit the seniority lists.'; end if;
+  for sec in select id, citation, body from public.doc_sections where source = 'Seniority' and title = p_title order by id loop
+    v_ids := v_ids || sec.id;
+    if v_head1 is null then
+      v_head1 := split_part(sec.body, E'\n', 1); v_head2 := split_part(sec.body, E'\n', 2);
+      v_cite := sec.citation; v_chunk := sec.citation ~ '\(rows ';
+      if v_head2 ~ '^#: ' then v_head2 := null; end if;
+    end if;
+    foreach v_line in array string_to_array(sec.body, E'\n') loop
+      if v_line ~ '^#: \d+ \| ' then v_rows := v_rows || regexp_replace(v_line, '^#: \d+ \| ', ''); end if;
+    end loop;
+  end loop;
+  if v_head1 is null then raise exception 'That seniority list was not found.'; end if;
+  v_n := coalesce(array_length(v_rows, 1), 0);
+  v_kind := case when p_title like 'Road Patrol%' then 'road' when p_title like 'Sergeant%' then 'sgt'
+                 when p_title like 'Dispatch hire%' then 'hire' else 'class' end;
+  v_list := case v_kind when 'road' then 'Road Patrol' when 'sgt' then 'Sergeant' when 'hire' then 'Dispatch' end;
+
+  if p_action = 'remove' then
+    if p_rank is null or p_rank < 1 or p_rank > v_n then raise exception 'That position is not on the list.'; end if;
+    v_removed := v_rows[p_rank];
+    v_rows := v_rows[1:p_rank - 1] || v_rows[p_rank + 1:v_n];
+    v_pos := p_rank;
+  elsif p_action = 'add' then
+    v_name := trim(regexp_replace(coalesce(v_d->>'name', ''), '[|\r\n]+', ' ', 'g'));
+    if v_name !~ ',' or length(v_name) < 3 then raise exception 'Enter the name as Last, First (for example: Smith, Robert).'; end if;
+    -- dates arrive as YYYY-MM-DD from the form and are stored as MM/DD/YYYY like the rest of the list
+    if v_kind in ('road', 'sgt') and (nullif(v_d->>'union_date', '') is null or nullif(v_d->>'company_date', '') is null) then
+      raise exception 'Enter the union date and company date.'; end if;
+    if v_kind = 'sgt' and nullif(v_d->>'promotion_date', '') is null then raise exception 'Enter the promotion date.'; end if;
+    if v_kind = 'hire' and nullif(v_d->>'hire_date', '') is null then raise exception 'Enter the hire date.'; end if;
+    if v_kind = 'class' and nullif(v_d->>'seniority_date', '') is null then raise exception 'Enter the classification seniority date.'; end if;
+    v_new := case v_kind
+      when 'road' then concat_ws(' | ', 'Name: ' || v_name,
+        'Company Date: ' || to_char((v_d->>'company_date')::date, 'MM/DD/YYYY'), 'Union Date: ' || to_char((v_d->>'union_date')::date, 'MM/DD/YYYY'),
+        'Job Title: ' || nullif(trim(v_d->>'job_title'), ''), 'Division: ' || nullif(trim(v_d->>'division'), ''),
+        'Area: ' || nullif(trim(v_d->>'area'), ''), 'Letter: ' || nullif(trim(v_d->>'letter'), ''))
+      when 'sgt' then concat_ws(' | ', 'Name: ' || v_name,
+        'Promotion Date: ' || to_char((v_d->>'promotion_date')::date, 'MM/DD/YYYY'),
+        'Company Date: ' || to_char((v_d->>'company_date')::date, 'MM/DD/YYYY'), 'Union Date: ' || to_char((v_d->>'union_date')::date, 'MM/DD/YYYY'),
+        'Job Title: ' || nullif(trim(v_d->>'job_title'), ''), 'Area: ' || nullif(trim(v_d->>'area'), ''), 'Letter: ' || nullif(trim(v_d->>'letter'), ''))
+      when 'hire' then v_name || ' | hire date: ' || to_char((v_d->>'hire_date')::date, 'MM/DD/YYYY')
+      else v_name || ' | seniority date: ' || to_char((v_d->>'seniority_date')::date, 'MM/DD/YYYY') end;
+    v_new := regexp_replace(v_new, '[\r\n]+', ' ', 'g');
+    v_pos := least(greatest(coalesce(p_rank, v_n + 1), 1), v_n + 1);
+    v_rows := v_rows[1:v_pos - 1] || v_new || v_rows[v_pos:v_n];
+  else
+    raise exception 'Unknown action.';
+  end if;
+
+  -- Rewrite this list's text, renumbered. Long lists stay in sections of 15.
+  delete from public.doc_sections where source = 'Seniority' and title = p_title;
+  v_n := coalesce(array_length(v_rows, 1), 0);
+  i := 1; k := 0;
+  loop
+    e := case when v_chunk then least(i + 14, v_n) else v_n end;
+    v_body := v_head1 || coalesce(E'\n' || v_head2, '');
+    for j in i..e loop v_body := v_body || E'\n#: ' || j || ' | ' || v_rows[j]; end loop;
+    k := k + 1;
+    v_id := case when k <= array_length(v_ids, 1) then v_ids[k] else (select max(id) + 1 from public.doc_sections) end;
+    insert into public.doc_sections(id, source, citation, title, body)
+    values (v_id, 'Seniority',
+            case when v_chunk then regexp_replace(v_cite, ' \(rows [^)]*\)$', '') || ' (rows ' || i || '-' || greatest(e, i) || ')' else v_cite end,
+            p_title, v_body);
+    i := e + 1;
+    exit when i > v_n;
+  end loop;
+
+  -- Keep the sign-up seniority check in step.
+  if v_list is not null then
+    if p_action = 'remove' then
+      delete from public.seniority_list where list_name = v_list and rank = v_pos;
+      update public.seniority_list set rank = rank - 1 where list_name = v_list and rank > v_pos;
+    else
+      select max(list_updated) into v_upd from public.seniority_list where list_name = v_list;
+      update public.seniority_list set rank = rank + 1 where list_name = v_list and rank >= v_pos;
+      np := public.seniority_name_parts(v_name);
+      v_sd := case when v_kind = 'hire' then (v_d->>'hire_date')::date else (v_d->>'union_date')::date end;
+      v_cd := case when v_kind = 'hire' then null else (v_d->>'company_date')::date end;
+      insert into public.seniority_list(list_name, rank, raw_name, last_names, first_name, seniority_date, company_date, list_updated)
+      values (v_list, v_pos, v_name, np.last_names, np.first_name, v_sd, v_cd, v_upd);
+    end if;
+  end if;
+
+  perform public.log_action(case when p_action = 'remove' then 'seniority.removed' else 'seniority.added' end,
+    jsonb_build_object('list', p_title, 'position', v_pos,
+      'person', coalesce(v_name, regexp_replace(split_part(v_removed, ' | ', 1), '^Name: ', ''))));
+  return v_n;
+end $$;
+revoke execute on function public.seniority_edit(text, text, int, jsonb) from public, anon;
+grant execute on function public.seniority_edit(text, text, int, jsonb) to authenticated;
+
 -- Give every current board member/admin a directory listing they can edit.
 do $$ begin perform public.ensure_board_listing(id) from public.profiles where active and role in ('board','admin'); end $$;
 

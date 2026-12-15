@@ -1430,7 +1430,8 @@ function parseSeniority(sections) {
   const lists = new Map();
   for (const sec of sections) {
     const name = (sec.title || sec.citation).replace(/ seniority list/i, "").replace(/^Dispatch class seniority list: /i, "Dispatch: ").replace(/^Dispatch hire-date/i, "Dispatch (hire date)").replace(/^Dispatch class: /i, "Dispatch: ");
-    const L = lists.get(name) || { name, note: "", rows: [] };
+    const t = sec.title || sec.citation;
+    const L = lists.get(name) || { name, title: t, kind: /^Road/i.test(t) ? "road" : /^Sergeant/i.test(t) ? "sgt" : /^Dispatch hire/i.test(t) ? "hire" : "class", note: "", rows: [] };
     for (const line of (sec.body || "").split("\n")) {
       if (line.startsWith("#: ")) {
         const parts = line.slice(3).split(" | ");
@@ -1442,13 +1443,14 @@ function parseSeniority(sections) {
     }
     lists.set(name, L);
   }
-  return [...lists.values()].filter(l => l.rows.length);
+  return [...lists.values()];
 }
-let senList = 0;
+let senList = 0, senTitle = null;
 async function viewSeniorityLists() {
   const lists = parseSeniority(libCache.SeniorityFull ||= await api.library.full("Seniority"));
+  if (senTitle) { const i = lists.findIndex(l => l.title === senTitle); if (i >= 0) senList = i; }
   if (senList >= lists.length) senList = 0;
-  const L = lists[senList];
+  const L = lists[senList]; senTitle = L?.title || null;
   // Earliest 25-year retirement (CBA §12.6): company date, or for Dispatch the hire date (looked up by name on the hire-date list).
   const hireByName = new Map();
   for (const l of lists) for (const r of l.rows) if (r.f["hire date"]) hireByName.set(r.name.toLowerCase(), r.f["hire date"]);
@@ -1459,26 +1461,58 @@ async function viewSeniorityLists() {
     return { year: y + 25, post2015 };
   };
   const DATES = [["promotion date", "Promotion"], ["union date", "Union date"], ["company date", "Company date"], ["hire date", "Hire date"], ["seniority date", "Seniority date"]];
-  const row = r => { const ret = retire(r); return html`<div class="sen-row" data-q="${(r.name + " " + Object.values(r.f).join(" ") + (ret ? " retire " + ret.year : "")).toLowerCase()}"><div class="sen-rank">${r.rank}</div><div class="grow">
+  const row = r => { const ret = retire(r); return html`<div class="sen-row" data-rank="${r.rank}" data-q="${(r.name + " " + Object.values(r.f).join(" ") + (ret ? " retire " + ret.year : "")).toLowerCase()}"><div class="sen-rank">${r.rank}</div><div class="grow">
       <b>${r.name}</b>
       <div class="small">${DATES.filter(([k]) => r.f[k]).map(([k, l]) => html`<span class="sen-date">${l} <b>${r.f[k]}</b></span>`)}${ret ? (ret.year <= new Date().getFullYear() && !ret.post2015 ? html`<span class="sen-date sen-retire">Retire <b>eligible now</b> (${ret.year})</span>` : html`<span class="sen-date sen-retire">Retire <b>${ret.year}</b>${ret.post2015 ? " (and age 50)" : ""}</span>`) : ""}</div>
       ${["job title", "division", "area"].some(k => r.f[k]) || r.f.letter ? html`<div class="small muted">${[r.f["job title"], r.f.division, r.f.area, r.f.letter ? r.f.letter + " letter" : ""].filter(Boolean).join(" · ")}</div>` : ""}
-    </div></div>`; };
+    </div><button class="btn btn-sm btn-danger sen-del" data-del="${r.rank}" aria-label="Remove ${r.name}">Remove</button></div>`; };
   return {
     title: "Seniority lists", back: true,
     body: lists.length ? html`<div class="card"><label for="sl">List</label><select id="sl">${lists.map((l, i) => html`<option value="${i}" ${i === senList ? "selected" : ""}>${l.name} (${l.rows.length})</option>`)}</select>
         <input id="sq" type="search" placeholder="Find a name…" autocomplete="off" style="margin-top:10px">
         ${L.note ? html`<p class="small muted" style="margin:8px 0 0">${L.note}</p>` : ""}
         <p class="small muted" style="margin:8px 0 0"><b>Retire</b> = the year they reach 25 years of service, counted from the ${L.rows.some(r => r.f["company date"]) ? "company" : "hire"} date (CBA §12.6). Hired 2015 or later also need to be age 50. Estimate only: leaves, breaks in service or purchased time can change it. The pension plan has the official date.</p></div>
-      <div class="card list" id="sr" style="padding:0">${L.rows.map(row)}</div>
+      <button class="btn btn-primary btn-block" id="senAdd" style="margin-bottom:12px">+ Add a person to this list</button>
+      <div class="card list" id="sr" style="padding:0">${L.rows.length ? L.rows.map(row) : html`<div class="empty">No one is on this list.</div>`}</div>
       <p class="small muted" style="margin:12px 2px">If an entry looks wrong, tell the board so the list can be corrected.</p>`
       : html`<div class="empty">The seniority lists haven't been loaded yet.</div>`,
     mount(root) {
       const sl = $("#sl", root); if (!sl) return;
-      sl.onchange = () => { senList = +sl.value; render(); };
+      sl.onchange = () => { senList = +sl.value; senTitle = null; render(); };
       $("#sq", root).oninput = e => { const w = e.target.value.trim().toLowerCase(); $$(".sen-row", root).forEach(d => d.hidden = !!w && !d.dataset.q.includes(w)); };
+      const done = msg => { delete libCache.SeniorityFull; toast(msg); render(); };
+      $$("[data-del]", root).forEach(b => b.onclick = async () => {
+        const r = L.rows.find(x => String(x.rank) === b.dataset.del);
+        if (!await confirmBox(`Remove ${r.name}?`, `This takes ${r.name} (#${r.rank}) off the ${L.name} list. Everyone below moves up one spot. This can't be undone, but you can add them back.`, "Remove", true)) return;
+        await busy(b, () => api.seniority.edit(L.title, "remove", +r.rank));
+        done(`${r.name} removed from the ${L.name} list`);
+      });
+      $("#senAdd", root).onclick = () => senAddForm(L, done);
     }
   };
+}
+function senAddForm(L, done) {
+  const n = L.rows.length, today = new Date().toISOString().slice(0, 10);
+  const dt = (id, label, req = true) => html`<label for="${id}">${label}</label><input id="${id}" type="date" max="${today}" ${req ? "required" : ""}>`;
+  const tx = (id, label, ph = "") => html`<label for="${id}">${label} <span class="muted">(optional)</span></label><input id="${id}" maxlength="80" placeholder="${ph}">`;
+  modal(html`<h2>Add to the ${L.name} list</h2><form id="sa">
+      <label for="snm">Name</label><input id="snm" required maxlength="120" placeholder="Last, First (e.g. Smith, Robert A.)" autocomplete="off">
+      <label for="spos">Position on the list</label><input id="spos" type="number" min="1" max="${n + 1}" value="${n + 1}" required>
+      <div class="hint">${n + 1} adds them at the bottom. A lower number puts them there and moves everyone from that spot down one.</div>
+      ${L.kind === "sgt" ? dt("spd", "Promotion date") : ""}
+      ${L.kind === "road" || L.kind === "sgt" ? html`${dt("scd", "Company date")}${dt("sud", "Union date")}` : ""}
+      ${L.kind === "hire" ? dt("shd", "Hire date") : ""}
+      ${L.kind === "class" ? dt("ssd", "Classification seniority date") : ""}
+      ${L.kind === "road" || L.kind === "sgt" ? html`${tx("sjt", "Job title", L.kind === "sgt" ? "County Police Sergeant" : "County Patrol Officer")}${L.kind === "road" ? tx("sdv", "Division", "Road Patrol") : ""}${tx("sar", "Area", "Main")}${tx("slt", "Letter", "A")}` : ""}
+      <div class="btn-row" style="margin-top:12px"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary">Add to list</button></div></form>`,
+    (m, close) => $("#sa", m).onsubmit = async e => {
+      e.preventDefault();
+      const v = id => $("#" + id, m)?.value.trim() || null;
+      const entry = { name: v("snm"), promotion_date: v("spd"), company_date: v("scd"), union_date: v("sud"), hire_date: v("shd"), seniority_date: v("ssd"), job_title: v("sjt"), division: v("sdv"), area: v("sar"), letter: v("slt") };
+      if (!/,/.test(entry.name)) return toast("Enter the name as Last, First.");
+      await busy(e.submitter, () => api.seniority.edit(L.title, "add", +v("spos") || n + 1, entry));
+      close(); done(`${entry.name} added to the ${L.name} list`);
+    });
 }
 async function viewLibrary(src) {
   if (src === "Seniority" && !isBoard()) return { title: "Union documents", back: true, body: html`<div class="empty">This document isn't available.</div>` };

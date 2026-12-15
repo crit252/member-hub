@@ -183,6 +183,9 @@ export const api = {
     async remove(id) { check(await sb.from("guides").delete().eq("id", id)); }
   },
 
+  seniority: {
+    async edit(title, action, rank, entry) { return check(await sb.rpc("seniority_edit", { p_title: title, p_action: action, p_rank: rank ?? null, p_entry: entry || null })); }
+  },
   library: {
     async toc(source) {
       const out = [];

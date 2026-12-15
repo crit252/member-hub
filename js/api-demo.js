@@ -319,6 +319,30 @@ export const api = {
     async remove(id) { need(isAdmin(), "Only an administrator can delete a guide."); db.guides = db.guides.filter(g => g.id !== id); save(); }
   },
 
+  // DEMO: edits the sample list text the same way the database does (renumbered, header kept).
+  seniority: {
+    async edit(title, action, rank, e) {
+      need(isBoard(), "Only board members can edit the seniority lists.");
+      const secs = DEMO_LIB.Seniority.filter(s => s[1] === title); if (!secs.length) throw new Error("That seniority list was not found.");
+      const lines = secs[0][2].split("\n"), head = lines.filter(l => !l.startsWith("#: ")).slice(0, 2);
+      let rows = secs.flatMap(s => s[2].split("\n").filter(l => l.startsWith("#: ")).map(l => l.replace(/^#: \d+ \| /, "")));
+      const d = v => v ? v.slice(5, 7) + "/" + v.slice(8, 10) + "/" + v.slice(0, 4) : "";
+      if (action === "remove") rows.splice(rank - 1, 1);
+      else {
+        if (!/,/.test(e.name || "")) throw new Error("Enter the name as Last, First (for example: Smith, Robert).");
+        const kind = /^Road/.test(title) ? "road" : /^Sergeant/.test(title) ? "sgt" : /^Dispatch hire/.test(title) ? "hire" : "class";
+        const f = (k, v) => v ? `${k}: ${v}` : null;
+        const line = kind === "road" ? [f("Name", e.name), f("Company Date", d(e.company_date)), f("Union Date", d(e.union_date)), f("Job Title", e.job_title), f("Division", e.division), f("Area", e.area), f("Letter", e.letter)].filter(Boolean).join(" | ")
+          : kind === "sgt" ? [f("Name", e.name), f("Promotion Date", d(e.promotion_date)), f("Company Date", d(e.company_date)), f("Union Date", d(e.union_date)), f("Job Title", e.job_title), f("Area", e.area), f("Letter", e.letter)].filter(Boolean).join(" | ")
+          : kind === "hire" ? `${e.name} | hire date: ${d(e.hire_date)}` : `${e.name} | seniority date: ${d(e.seniority_date)}`;
+        const pos = Math.min(Math.max(rank || rows.length + 1, 1), rows.length + 1); rows.splice(pos - 1, 0, line);
+      }
+      const body = [...head, ...rows.map((r, i) => `#: ${i + 1} | ${r}`)].join("\n");
+      const at = DEMO_LIB.Seniority.findIndex(s => s[1] === title);
+      DEMO_LIB.Seniority = DEMO_LIB.Seniority.filter(s => s[1] !== title); DEMO_LIB.Seniority.splice(at, 0, [secs[0][0], title, body]);
+      log(action === "remove" ? "seniority.removed" : "seniority.added", { list: title }); return wait(rows.length);
+    }
+  },
   library: {
     async toc(source) { return wait(demoLibrary(source).map(({ id, citation, title, page }) => ({ id, citation, title, page }))); },
     async section(id) { return wait(Object.keys(DEMO_LIB).flatMap(demoLibrary).find(x => x.id === id)); },
