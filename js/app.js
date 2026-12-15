@@ -998,20 +998,25 @@ function boardInviteMessage(name, code) {
     `This code works once and is just for you.\n\n${S.me.full_name || ""}`;
   return { subject, body };
 }
-function emailInvite(i, email) {
+function emailInvite(i, email, phone) {
   const subject = `Your ${C.appName} invite`;
   const body = inviteMessage(i);
-  const link = to => `mailto:${encodeURIComponent(to || "")}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
-  modal(html`<h2>Email ${i.full_name ? i.full_name + "'s" : "this"} invite</h2>
+  const mail = to => `mailto:${encodeURIComponent(to || "")}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+  const sms = to => `sms:${String(to || "").replace(/[^\d+]/g, "")}?&body=${encodeURIComponent(body)}`;
+  modal(html`<h2>Send ${i.full_name ? i.full_name + "'s" : "this"} invite</h2>
       <p class="small muted">Code <b>${i.code}</b> works once${i.role === "board" ? " and gives board access" : ""}.</p>
-      <label for="me2">Their email</label><input id="me2" type="email" value="${email || ""}" placeholder="name@example.com">
-      <a class="btn btn-primary btn-block" id="mail" style="margin-top:10px" href="${link(email)}">✉️ Open email</a>
-      <button class="btn btn-ghost btn-block" id="cp" style="margin-top:8px">Copy the invitation instead</button>
-      <p class="hint">If nothing opens, your device has no email app set up. Use "Copy the invitation" and paste it into Gmail or a text message.</p>
+      <label for="mp2">Mobile number</label><input id="mp2" type="tel" value="${phone || ""}" placeholder="616-555-0100">
+      <a class="btn btn-primary btn-block" id="txt" style="margin-top:10px" href="${sms(phone)}">💬 Text the invite</a>
+      <label for="me2" style="margin-top:14px">Email</label><input id="me2" type="email" value="${email || ""}" placeholder="name@example.com">
+      <a class="btn btn-ghost btn-block" id="mail" style="margin-top:10px" href="${mail(email)}">✉️ Email the invite</a>
+      <button class="btn btn-ghost btn-block" id="cp" style="margin-top:8px">Copy the invitation</button>
+      <p class="hint">Texting works from your phone. On a computer, use "Copy the invitation" and paste it into a text or email.</p>
       <button class="btn btn-ghost btn-block" data-close style="margin-top:8px">Done</button>`,
     (m, close) => {
-      const inp = $("#me2", m), a = $("#mail", m);
-      inp.oninput = () => a.href = link(inp.value.trim());
+      const ip = $("#mp2", m), t = $("#txt", m), ie = $("#me2", m), a = $("#mail", m);
+      ip.oninput = () => t.href = sms(ip.value.trim());
+      ie.oninput = () => a.href = mail(ie.value.trim());
+      t.onclick = e => { if (!ip.value.trim()) { e.preventDefault(); ip.focus(); return toast("Enter their mobile number first."); } toast("Your messages app should open with the invite ready. Press Send there."); };
       a.onclick = () => toast("Your email app should open with the message ready. Press Send there.");
       $("#cp", m).onclick = async () => { await navigator.clipboard.writeText(body); toast("Invitation copied"); };
     });
@@ -1022,6 +1027,7 @@ function sendBoardInvite(name, email, code) {
   modal(html`<h2>Send ${name}'s invite</h2>
       <p class="small muted">Their personal code is <b>${code}</b>. It works once and signs them up as a board member. After joining, they fill in their own title, phone and contact info.</p>
       <a class="btn btn-primary btn-block" id="mail" href="${mailto}">✉️ Open email${email ? ` to ${email}` : ""}</a>
+      <a class="btn btn-ghost btn-block" style="margin-top:8px" href="sms:?&body=${encodeURIComponent(body)}">💬 Text it instead</a>
       ${navigator.share ? html`<button class="btn btn-ghost btn-block" id="shr" style="margin-top:8px">Share another way (text message…)</button>` : ""}
       <button class="btn btn-ghost btn-block" id="cpy" style="margin-top:8px">Copy the message</button>
       <button class="btn btn-ghost btn-block" data-close style="margin-top:8px">Done</button>`,
@@ -1521,6 +1527,7 @@ function sendMemberInvite(r, code) {
   const mailto = `mailto:${encodeURIComponent(r.email)}?subject=${encodeURIComponent(`Your ${C.appName} invite`)}&body=${encodeURIComponent(inviteMessage(i))}`;
   modal(html`<h2>Send ${r.full_name}'s invite</h2><p class="small muted">Their one-time code is <b>${code}</b>. Send it to the email they gave: ${r.email}</p>
     <a class="btn btn-primary btn-block" href="${mailto}">✉️ Open email to ${r.email}</a>
+    <a class="btn btn-ghost btn-block" style="margin-top:8px" href="sms:?&body=${encodeURIComponent(inviteMessage(i))}">💬 Text it instead</a>
     ${navigator.share ? html`<button class="btn btn-ghost btn-block" id="shr" style="margin-top:8px">Share another way (text message…)</button>` : ""}
     <button class="btn btn-ghost btn-block" id="cpy" style="margin-top:8px">Copy invitation</button>
     <button class="btn btn-ghost btn-block" data-close style="margin-top:8px">Done</button>`,
@@ -2000,13 +2007,14 @@ async function viewAdminInvites() {
   const list = invites.filter(i => inviteFilter === "unused" ? !i.used_by && !i.revoked : inviteFilter === "used" ? i.used_by : i.revoked);
   return {
     title: "Invite codes", back: true,
-    body: html`<div class="card"><h2>Invite a member by email</h2>
-      <p class="small muted">Makes their personal invite code and opens your email with a ready-to-send message. You press Send.</p>
+    body: html`<div class="card"><h2>Invite a member</h2>
+      <p class="small muted">Makes their personal invite code and opens a ready-to-send text message or email. You press Send.</p>
       <form id="one"><label for="on">Name</label><input id="on" required maxlength="120" autocomplete="off" placeholder="Jane Smith">
       <div class="row" style="gap:10px"><div style="width:34%"><label for="ob">Badge #</label><input id="ob" maxlength="20" autocomplete="off"></div>
-        <div class="grow"><label for="oe">Email</label><input id="oe" type="email" required autocomplete="off" placeholder="jane@example.com"></div></div>
+        <div class="grow"><label for="op">Mobile number</label><input id="op" type="tel" autocomplete="off" placeholder="616-555-0100"></div></div>
+      <label for="oe">Email (optional)</label><input id="oe" type="email" autocomplete="off" placeholder="jane@example.com">
       ${isAdmin() ? html`<label class="check"><input type="checkbox" id="obrd"> Board member (give board access)</label>` : ""}
-      <button class="btn btn-primary btn-block" style="margin-top:8px">Create invite & open email</button></form></div>
+      <button class="btn btn-primary btn-block" style="margin-top:8px">Create invite</button></form></div>
       <div class="card"><h2>Create invite codes</h2>
       <p class="small muted">Each code works <b>once</b>. Give one to each member by text, email, or on paper. Codes tied to a name fill in that member's name automatically.</p>
       <form id="f"><label for="ppl">Members (one per line: <i>Name, Badge #</i>)</label>
@@ -2018,7 +2026,7 @@ async function viewAdminInvites() {
       <div id="made"></div>
       <div class="seg">${[["unused", "Unused"], ["used", "Used"], ["revoked", "Revoked"]].map(([k, l]) => html`<button data-f="${k}" class="${inviteFilter === k ? "on" : ""}">${l} (${invites.filter(i => k === "unused" ? !i.used_by && !i.revoked : k === "used" ? i.used_by : i.revoked).length})</button>`)}</div>
       ${list.length ? html`<div class="card"><table class="simple">${list.map(i => html`<tr><td><code class="code">${i.code}</code><div class="small muted">${i.full_name || "Unassigned"}${i.badge_number ? " · #" + i.badge_number : ""}${i.role !== "member" ? " · " + roleLabel(i.role) : ""}${i.used_at ? " · used " + ago(i.used_at) : ""}</div></td>
-          <td style="text-align:right;white-space:nowrap">${inviteFilter === "unused" ? html`<button class="btn btn-sm btn-ghost" data-mail="${i.code}">Email</button> <button class="btn btn-sm btn-ghost" data-share="${i.code}">Share</button> <button class="btn btn-sm btn-danger" data-rev="${i.code}">Revoke</button>` : ""}</td></tr>`)}</table>
+          <td style="text-align:right;white-space:nowrap">${inviteFilter === "unused" ? html`<button class="btn btn-sm btn-ghost" data-mail="${i.code}">Send</button> <button class="btn btn-sm btn-danger" data-rev="${i.code}">Revoke</button>` : ""}</td></tr>`)}</table>
           ${inviteFilter === "unused" ? html`<button class="btn btn-ghost btn-block" id="csv" style="margin-top:12px">${I.download} Download unused codes (spreadsheet)</button>` : ""}</div>` : html`<div class="empty">None.</div>`}`,
     mount(root) {
       $$("[data-f]", root).forEach(b => b.onclick = () => { inviteFilter = b.dataset.f; render(); });
@@ -2028,15 +2036,16 @@ async function viewAdminInvites() {
         await navigator.clipboard.writeText(msg); toast("Invitation copied. Paste it into a text or email.");
       };
       $$("[data-share]", root).forEach(b => b.onclick = () => share(invites.find(i => i.code === b.dataset.share)));
-      $$("[data-mail]", root).forEach(b => b.onclick = () => emailInvite(invites.find(i => i.code === b.dataset.mail), ""));
+      $$("[data-mail]", root).forEach(b => b.onclick = () => emailInvite(invites.find(i => i.code === b.dataset.mail), "", ""));
       $("#one", root).onsubmit = async e => {
         e.preventDefault();
         const role = $("#obrd", root)?.checked ? "board" : "member";
         const person = { full_name: $("#on", root).value.trim(), badge_number: $("#ob", root).value.trim() || null, role };
-        const email = $("#oe", root).value.trim();
+        const email = $("#oe", root).value.trim(), phone = $("#op", root).value.trim();
+        if (!email && !phone) return toast("Enter a mobile number or an email.");
         const [made] = await busy(e.submitter, () => api.admin.createInvites({ count: 0, people: [person] }));
         inviteFilter = "unused"; await render();
-        emailInvite(made, email);
+        emailInvite(made, email, phone);
       };
       $$("[data-rev]", root).forEach(b => b.onclick = async () => { if (await confirmBox("Revoke this code?", "It will no longer work for signing up.", "Revoke", true)) { await api.admin.revokeInvite(b.dataset.rev); render(); } });
       $("#csv", root)?.addEventListener("click", () => downloadCsv(list));
