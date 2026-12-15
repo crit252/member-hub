@@ -338,6 +338,7 @@ async function viewHome() {
   const [anns, polls, events, threads, reqs, pending] = await Promise.all([api.announcements.list(), api.polls.list(), api.events.list().catch(() => []),
     isBoard() ? api.threads.list().catch(() => []) : [], isBoard() ? api.inviteRequests.list().catch(() => []) : [], isAdmin() ? api.posts.pending().catch(() => []) : []]);
   const [iaAsks, iaMine, iaSoon] = isBoard() ? await Promise.all([api.discipline.myRequests().catch(() => []), api.discipline.myUncovered().catch(() => []), api.discipline.upcoming().catch(() => [])]) : [[], [], []];
+  const myIA = iaSoon.filter(c => c.rep_id === S.me.id && new Date(c.interview_at) >= new Date(Date.now() - 2 * 36e5));
   const iaNobody = iaMine.filter(c => !(c.ia_rep_requests || []).some(r => r.response === "pending"));
   const nextEvent = events.find(e => new Date(e.ends_at || e.starts_at) >= new Date(Date.now() - 36e5));
   const needs = threads.filter(t => t.awaiting_board && t.status === "open");
@@ -355,7 +356,10 @@ async function viewHome() {
         <div class="btn-row" style="margin-top:12px"><a class="btn btn-sm btn-primary" href="#/install">Show me how</a><button class="btn btn-sm btn-ghost" id="hideInst">Not now</button></div></div>` : ""}
       ${isBoard() && !S.me.title ? html`<a class="card install tap" href="#/profile"><div class="row"><div class="icon-bubble">${I.user}</div><div class="grow"><b>Finish your Board directory listing</b><div class="small muted">Add your title, phone and contact info so members know how to reach you.</div></div></div></a>` : ""}
       ${pushOff ? html`<div class="card install"><div class="row"><div class="icon-bubble">${I.bell}</div><div class="grow"><b>Turn on notifications</b><div class="small muted">Get alerted when a vote opens or the board replies.</div></div><a class="btn btn-sm btn-primary" href="#/notifications">Turn on</a></div></div>` : ""}
-      ${isBoard() ? html`<div class="card needs"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Needs a response</h2><span class="badge ${needCount ? "b-rejected" : "b-open"}">${needCount || "All clear"}</span></div>
+      ${waiting.map(p => html`<div class="card callout"><div class="small" style="opacity:.8">VOTE OPEN · closes in ${until(p.closes_at)}</div><h2 style="margin:6px 0 12px">${p.title}</h2><a class="btn btn-sm" href="#/votes/${p.id}">Cast your secret ballot</a></div>`)}
+      ${isBoard() ? html`<section class="board-zone" aria-label="Board only">
+        <div class="board-zone-head">${I.lock}<b>Board only</b><span>Visible to board members and administrators</span></div>
+        <div class="card needs"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Needs a response</h2><span class="badge ${needCount ? "b-rejected" : "b-open"}">${needCount || "All clear"}</span></div>
         <div class="list needs-list">${iaAsks.map(r => html`<div class="item" style="flex-wrap:wrap"><div class="icon-bubble">${I.lock}</div><a class="grow" href="#/discipline/${r.case_id}" style="color:inherit;text-decoration:none"><b>IA needs a rep. Can you cover?</b><div class="small muted">${iaWhen(r.ia_cases?.interview_at)}${r.ia_cases?.nature ? " · " + r.ia_cases.nature : ""}</div></a>
             <div class="btn-row" style="width:100%;justify-content:flex-end"><button class="btn btn-sm btn-ghost" data-cant="${r.case_id}">Can't make it</button><button class="btn btn-sm btn-primary" data-can="${r.case_id}">${I.check} I can cover</button></div></div>`)}
           ${iaNobody.map(c => html`<a class="item" href="#/discipline/${c.id}"><div class="icon-bubble">${I.lock}</div><div class="grow"><b>No one asked can cover an IA</b><div class="small muted">${iaWhen(c.interview_at)} · Tap to ask more board members</div></div>${I.chev}</a>`)}
@@ -364,24 +368,27 @@ async function viewHome() {
         ${reqWaiting.length ? html`<a class="item" href="#/admin/requests"><div class="icon-bubble">${I.key}</div><div class="grow"><b>${reqWaiting.length} invite request${reqWaiting.length === 1 ? "" : "s"}</b><div class="small muted">Approve or decline</div></div>${I.chev}</a>` : ""}
         ${pending.length ? html`<a class="item" href="#/admin/moderation"><div class="icon-bubble">${I.community}</div><div class="grow"><b>${pending.length} post${pending.length === 1 ? "" : "s"} to approve</b></div>${I.chev}</a>` : ""}</div>
         ${needCount ? "" : html`<p class="small muted" style="margin:6px 0 0">${I.check} No member messages or requests waiting.</p>`}</div>
-      ${iaSoon.length ? html`<div class="card"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Upcoming IA interviews</h2><span class="badge b-closed">${I.lock} Board only</span></div>
-        <div class="list needs-list">${iaSoon.slice(0, 5).map(c => html`<a class="item" href="#/discipline/${c.id}"><div class="grow"><b>${iaWhen(c.interview_at)}</b><div class="small muted">${c.member_name}${c.nature ? " · " + c.nature : ""}</div></div>
-          <span class="badge ${c.rep_id || c.rep_name ? "b-open" : "b-rejected"}">${c.rep_name || "Needs a rep"}</span></a>`)}</div></div>` : ""}` : ""}
-      ${waiting.map(p => html`<div class="card callout"><div class="small" style="opacity:.8">VOTE OPEN · closes in ${until(p.closes_at)}</div><h2 style="margin:6px 0 12px">${p.title}</h2><a class="btn btn-sm" href="#/votes/${p.id}">Cast your secret ballot</a></div>`)}
+        <div class="card"><div class="row" style="justify-content:space-between"><h2 style="margin:0">My IA interviews</h2><span class="badge ${myIA.length ? "b-gold" : "b-closed"}">${myIA.length}</span></div>
+          ${myIA.length ? html`<div class="list needs-list">${myIA.map(c => html`<a class="item" href="#/discipline/${c.id}"><div class="icon-bubble">${I.lock}</div><div class="grow"><b>${iaWhen(c.interview_at)}</b><div class="small muted">${c.member_name || "Member"}${c.nature ? " · " + c.nature : ""}${c.interview_location ? " · " + c.interview_location : ""}</div></div>${I.chev}</a>`)}</div>`
+            : html`<p class="small muted" style="margin:6px 0 0">You're not scheduled to represent anyone. When you accept an IA, it shows here.</p>`}</div>
+        <div class="tiles">
+          ${tileBtn("#/ask", I.doc, "Ask the Contract")}
+          ${tileBtn("#/discipline", I.lock, "Discipline")}
+          ${tileBtn("#/admin/members", I.key, "Member invites", reqWaiting.length)}
+          ${isAdmin() ? tileBtn("#/admin", I.gear, "Admin", pending.length) : ""}
+        </div>
+      </section>` : ""}
+      <div class="section-title" style="margin-top:14px"><h2>Member services</h2></div>
       <div class="tiles">
         ${tileBtn("#/votes", I.vote, "Votes", S.counts.votes || waiting.length)}
-        ${tileBtn("#/board", I.board, isBoard() ? "Member messages" : "Message the board", isBoard() ? needs.length : 0)}
+        ${tileBtn("#/board", I.board, "Message the board", isBoard() ? needs.length : 0)}
         ${tileBtn("#/docs", I.doc, "Contract & documents")}
-        ${isBoard() ? tileBtn("#/ask", I.doc, "Ask the Contract") : ""}
         ${tileBtn("#/events", I.cal, "Events")}
         ${tileBtn("#/resources", I.life, "Resources")}
         ${tileBtn("#/reps", I.reps, "Peer Support")}
         ${tileBtn("#/directory", I.people, "Board directory")}
         ${tileBtn("#/community", I.community, "Community")}
         ${tileBtn("#/card", I.card, "Member card")}
-        ${isBoard() ? tileBtn("#/discipline", I.lock, "Discipline") : ""}
-        ${isBoard() ? tileBtn("#/admin/members", I.key, "Members & invites", reqWaiting.length) : ""}
-        ${isAdmin() ? tileBtn("#/admin", I.gear, "Admin", pending.length) : ""}
       </div>
       ${nextEvent ? html`<a class="card tap row" href="#/events" style="gap:12px"><div class="datebox"><b>${new Date(nextEvent.starts_at).getDate()}</b><span>${new Date(nextEvent.starts_at).toLocaleDateString(undefined, { month: "short" })}</span></div>
         <div class="grow"><div class="small muted">NEXT EVENT</div><b>${nextEvent.title}</b><div class="small muted">${eventWhen(nextEvent)}${nextEvent.location ? " · " + nextEvent.location : ""}</div></div>${I.chev}</a>` : ""}
@@ -561,32 +568,50 @@ async function viewNewPoll() {
 //  ASK THE BOARD
 // =====================================================================
 let threadFilter = "waiting";
+// Board members a member can write to directly (joined, with an app account).
+async function boardRecipients() {
+  const list = await api.board.list().catch(() => []);
+  return list.filter(b => b.profile_id && b.profile_id !== S.me.id && ["board", "admin"].includes(S.names.get(b.profile_id)?.role ?? "board"));
+}
+function toLabel(t) {
+  if (!t.to_user) return "To: entire board";
+  if (t.to_user === S.me.id) return "To: you";
+  const n = S.names.get(t.to_user);
+  return "To: " + (n?.full_name || nameOf(t.to_user)) + (n?.title ? " – " + n.title : "");
+}
 async function viewThreads() {
   const all = await api.threads.list();
   let list = all;
   if (isBoard()) list = threadFilter === "waiting" ? all.filter(t => t.awaiting_board && t.status === "open") : threadFilter === "mine" ? all.filter(t => t.member_id === S.me.id) : threadFilter === "closed" ? all.filter(t => t.status === "closed") : all;
   return {
     body: html`${isBoard() ? askSeg("board") : ""}
-      <div class="card"><div class="row"><div class="icon-bubble">${I.lock}</div><div class="grow"><b>Private line to the board</b><div class="small muted">Ask a question or raise a concern. Only board members can read your messages. Other members can't see them.</div></div></div>
+      <div class="card"><div class="row"><div class="icon-bubble">${I.lock}</div><div class="grow"><b>Private line to the board</b><div class="small muted">Ask a question or raise a concern. Send it to the whole board, or to one board member by name. Other members can't see your messages.</div></div></div>
       <button class="btn btn-primary btn-block" style="margin-top:12px" id="newT">+ New message to the board</button></div>
       ${isBoard() ? html`<div class="seg">${[["waiting", "Needs reply"], ["all", "All"], ["mine", "My own"], ["closed", "Closed"]].map(([k, l]) => html`<button data-f="${k}" class="${threadFilter === k ? "on" : ""}">${l}</button>`)}</div>` : html`<div class="section-title"><h2>Your conversations</h2></div>`}
       ${list.length ? html`<div class="card list">${list.map(t => html`<a class="item" href="#/board/${t.id}">
           <div class="grow"><div style="font-weight:700">${t.subject}</div>
-          <div class="small muted">${isBoard() ? html`${nameOf(t.member_id)} · ` : ""}${ago(t.last_activity_at)}</div></div>
+          <div class="small muted">${isBoard() ? html`${nameOf(t.member_id)} · ` : ""}${toLabel(t)} · ${ago(t.last_activity_at)}</div></div>
+          ${isBoard() && t.to_user === S.me.id ? html`<span class="badge b-gold">To you</span>` : ""}
           ${t.status === "closed" ? html`<span class="badge b-closed">Closed</span>` : t.awaiting_board ? html`<span class="badge b-pending">${isBoard() ? "Needs reply" : "Sent"}</span>` : html`<span class="badge b-open">${isBoard() ? "Answered" : "New reply"}</span>`}${I.chev}</a>`)}</div>`
         : html`<div class="empty">${isBoard() && threadFilter === "waiting" ? "All caught up. No messages waiting." : "No conversations yet."}</div>`}`,
     mount(root) {
       bindSeg(root);
       $$("[data-f]", root).forEach(b => b.onclick = () => { threadFilter = b.dataset.f; render(); });
-      $("#newT", root).onclick = () => modal(html`<h2>Message the board</h2><p class="small muted">Only board members will see this.</p><form id="f">
+      $("#newT", root).onclick = async () => { const people = await boardRecipients(); modal(html`<h2>Message the board</h2><form id="f">
+          <label for="to">Send to</label><select id="to"><option value="">Entire board</option>${people.map(b => html`<option value="${b.profile_id}">${b.name}${b.title ? " – " + b.title : ""}</option>`)}</select>
+          <p class="small muted" id="toHint" style="margin:6px 0 0">Every board member will see this.</p>
           <label for="s">Subject</label><input id="s" maxlength="200" required placeholder="e.g. Question about shift bid">
           <label for="b">Message</label><textarea id="b" required></textarea>
           <div class="btn-row" style="margin-top:12px"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary">Send</button></div></form>`,
-        (m, close) => $("#f", m).onsubmit = async e => {
-          e.preventDefault();
-          const id = await busy(e.submitter, () => api.threads.create($("#s", m).value.trim(), $("#b", m).value.trim()));
-          api.push.notify("board_message", id); close(); toast("Sent to the board"); location.hash = "#/board/" + id;
-        });
+        (m, close) => {
+          const to = $("#to", m);
+          to.onchange = () => { $("#toHint", m).textContent = to.value ? `Only ${to.selectedOptions[0].textContent.split(" – ")[0]} will see this.` : "Every board member will see this."; };
+          $("#f", m).onsubmit = async e => {
+            e.preventDefault();
+            const id = await busy(e.submitter, () => api.threads.create($("#s", m).value.trim(), $("#b", m).value.trim(), to.value || null));
+            api.push.notify("board_message", id); close(); toast(to.value ? "Sent to " + to.selectedOptions[0].textContent.split(" – ")[0] : "Sent to the board"); location.hash = "#/board/" + id;
+          };
+        }); };
     }
   };
 }
@@ -596,7 +621,7 @@ async function viewThread(id) {
   const boardTag = sid => ["board", "admin"].includes(S.names.get(sid)?.role) ? html` <span class="badge b-gold" style="font-size:.6rem">${S.names.get(sid)?.title || "Board"}</span>` : "";
   return {
     title: t.subject, back: true,
-    body: html`<div class="meta">${t.status === "closed" ? html`<span class="badge b-closed">Closed</span>` : html`<span class="badge b-open">Open</span>`}${isBoard() ? html`<span>Started by <b>${nameOf(t.member_id)}</b></span>` : html`<span>${I.lock} Private: you and the board</span>`}</div>
+    body: html`<div class="meta">${t.status === "closed" ? html`<span class="badge b-closed">Closed</span>` : html`<span class="badge b-open">Open</span>`}${isBoard() ? html`<span>Started by <b>${nameOf(t.member_id)}</b></span>` : ""}<span>${I.lock} ${toLabel(t)}</span></div>
       <div class="chat">${messages.map(m => html`<div class="bubble ${m.sender_id === S.me.id ? "mine" : ""}"><div class="who">${m.sender_id === S.me.id ? "You" : nameOf(m.sender_id)}${m.sender_id === S.me.id ? "" : boardTag(m.sender_id)}</div>${text(m.body)}<div class="when">${fmtDate(m.created_at)}</div></div>`)}</div>
       ${t.status === "open" ? html`<form class="composer" id="rf"><textarea id="rb" placeholder="Write a reply…" required></textarea><button class="btn btn-primary btn-sm" style="min-height:44px">Send</button></form>` : html`<p class="center muted small">This conversation is closed.</p>`}
       <div class="center" style="margin-top:14px"><button class="btn btn-sm btn-ghost" id="st">${t.status === "open" ? "Mark as resolved / close" : "Reopen conversation"}</button></div>`,
@@ -1010,7 +1035,7 @@ async function viewDirectory() {
     body: html`${isAdmin() ? html`<button class="btn btn-primary btn-block" id="inv">+ Invite a board member</button>
         <button class="btn btn-ghost btn-block btn-sm" id="add" style="margin-top:6px">Add a listing without an app account</button>` : ""}
       ${isBoard() && !mine ? html`<a class="card tap" href="#/profile"><b>Add yourself to the directory →</b><div class="small muted">Fill in your title, phone and contact info.</div></a>` : ""}
-      <p class="small muted" style="margin:12px 2px">For private questions, use <a href="#/board">Message the board</a>. Every board member sees it, so you'll get a faster answer.</p>
+      <p class="small muted" style="margin:12px 2px">For private questions, use <a href="#/board">Message the board</a>. You can send it to the whole board or to one board member.</p>
       ${list.map(b => html`<div class="card"><div class="row"><div class="icon-bubble" style="font-weight:800">${initials(b.name)}</div>
         <div class="grow"><b>${b.name}</b>${b.invite_code ? html` <span class="badge b-pending">Invited</span>` : ""}
           <div class="small muted">${b.invite_code ? "Hasn't joined yet" : b.title || "Board member"}</div>

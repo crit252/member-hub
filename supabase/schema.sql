@@ -109,6 +109,7 @@ create table if not exists public.threads (
   last_activity_at     timestamptz not null default now(),
   awaiting_board       boolean not null default true
 );
+alter table public.threads add column if not exists to_user uuid references public.profiles(id) on delete set null;
 
 create table if not exists public.thread_messages (
   id          uuid primary key default gen_random_uuid(),
@@ -633,15 +634,32 @@ create policy "polls read"  on public.polls for select using (public.is_member()
 create policy "voters read own" on public.poll_voters for select using (user_id = auth.uid());
 -- (no policy on poll_tallies: results come only from list_polls(), and only after closing)
 
--- threads / messages: the member who started it + board/admin
-create policy "threads read"   on public.threads for select using (member_id = auth.uid() or public.is_board());
-create policy "threads insert" on public.threads for insert with check (member_id = auth.uid() and public.is_member());
-create policy "threads update" on public.threads for update using (member_id = auth.uid() or public.is_board());
+-- threads / messages: the member who started it + the board.
+-- A message sent to one board member is private to that person. If that person
+-- is no longer on the board (or is inactive), it falls back to the whole board.
+create or replace function public.board_can_see(p_to uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select public.is_board() and (p_to is null or p_to = auth.uid()
+    or not exists (select 1 from public.profiles p where p.id = p_to and p.active and p.role in ('board','admin')));
+$$;
+revoke all on function public.board_can_see(uuid) from public, anon;
+grant execute on function public.board_can_see(uuid) to authenticated;
+create or replace function public.is_board_recipient(p_to uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select p_to is null or exists (select 1 from public.profiles p where p.id = p_to and p.active and p.role in ('board','admin'));
+$$;
+revoke all on function public.is_board_recipient(uuid) from public, anon;
+grant execute on function public.is_board_recipient(uuid) to authenticated;
+
+create policy "threads read"   on public.threads for select using (member_id = auth.uid() or public.board_can_see(to_user));
+create policy "threads insert" on public.threads for insert with check (
+  member_id = auth.uid() and public.is_member() and (to_user is null or (to_user <> auth.uid() and public.is_board_recipient(to_user))));
+create policy "threads update" on public.threads for update using (member_id = auth.uid() or public.board_can_see(to_user));
 create policy "msgs read" on public.thread_messages for select using (
-  exists (select 1 from public.threads t where t.id = thread_id and (t.member_id = auth.uid() or public.is_board())));
+  exists (select 1 from public.threads t where t.id = thread_id and (t.member_id = auth.uid() or public.board_can_see(t.to_user))));
 create policy "msgs insert" on public.thread_messages for insert with check (
   sender_id = auth.uid() and public.is_member() and
-  exists (select 1 from public.threads t where t.id = thread_id and (t.member_id = auth.uid() or public.is_board())));
+  exists (select 1 from public.threads t where t.id = thread_id and (t.member_id = auth.uid() or public.board_can_see(t.to_user))));
 
 -- community posts: approved posts for everyone; your own pending posts; admins see all
 create policy "posts read" on public.posts for select using (
@@ -1476,6 +1494,17 @@ begin
 end $$;
 revoke all on function public.my_seniority(date, boolean) from public, anon;
 grant execute on function public.my_seniority(date, boolean) to authenticated;
+
+-- A message's recipient is fixed once sent.
+create or replace function public.thread_lock_to() returns trigger
+language plpgsql as $$
+begin
+  if new.to_user is distinct from old.to_user and old.to_user is not null then new.to_user := old.to_user; end if;
+  if new.member_id is distinct from old.member_id then new.member_id := old.member_id; end if;
+  return new;
+end $$;
+drop trigger if exists thread_lock_to on public.threads;
+create trigger thread_lock_to before update on public.threads for each row execute function public.thread_lock_to();
 
 -- Give every current board member/admin a directory listing they can edit.
 do $$ begin perform public.ensure_board_listing(id) from public.profiles where active and role in ('board','admin'); end $$;

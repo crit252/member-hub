@@ -228,3 +228,12 @@ img.logo { object-fit: contain; filter: drop-shadow(0 1px 2px rgba(0,0,0,.35)); 
 
 .avatar { flex: none; border-radius: 50%; object-fit: cover; background: var(--line); }
 .avatar-i { display: grid; place-items: center; background: var(--navy); color: var(--gold); font-weight: 800; }
+
+/* Board-only section on Home */
+.board-zone { margin: 16px 0 8px; padding: 0 12px 10px; border: 2px solid var(--gold); border-radius: 18px; background: color-mix(in srgb, var(--gold) 7%, var(--bg)); }
+.board-zone-head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; margin: 0 -12px 12px; padding: 10px 14px; border-radius: 15px 15px 0 0; background: var(--navy, #0b2545); color: #fff; }
+.board-zone-head svg { width: 18px; height: 18px; color: var(--gold); }
+.board-zone-head b { letter-spacing: .04em; text-transform: uppercase; font-size: 13px; color: var(--gold); }
+.board-zone-head span { font-size: 12px; opacity: .85; }
+.board-zone .card { margin-bottom: 10px; }
+.board-zone .tiles { margin: 4px 0 2px; }

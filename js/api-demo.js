@@ -53,8 +53,8 @@ function seed() {
     board: [
       { id: uuid(), profile_id: USERS.board, name: "Jordan Lee", title: "President", email: "president@example.org", phone: "(555) 010-1000", note: "Days, Main. Text anytime.", sort_order: 1 },
       { id: uuid(), name: "Pat Quinn", title: "Vice President", email: "vp@example.org", phone: "(555) 010-1001", sort_order: 2 },
-      { id: uuid(), name: "Alex Rivera", title: "Secretary", email: "secretary@example.org", phone: "", sort_order: 3 },
-      { id: uuid(), name: "Drew Patel", title: "Chief Steward", email: "", phone: "(555) 010-1003", sort_order: 4 }
+      { id: uuid(), profile_id: USERS.admin, name: "Alex Rivera", title: "Secretary", email: "secretary@example.org", phone: "", sort_order: 3 },
+      { id: uuid(), profile_id: "u6", name: "Drew Patel", title: "Chief Steward", email: "", phone: "(555) 010-1003", sort_order: 4 }
     ],
     invites: [
       { code: code(), full_name: "Jamie Fox", badge_number: "2231", role: "member", created_at: hrs(-10), used_by: null, revoked: false },
@@ -71,6 +71,14 @@ function seed() {
 
 let db = load();
 function load() { try { return JSON.parse(localStorage.getItem(KEY)) || seed(); } catch { return seed(); } }
+// A message sent to one board member is private to them (falls back to the whole board if they've left it).
+function canSeeThread(t) {
+  if (t.member_id === db.me) return true;
+  if (!isBoard()) return false;
+  if (!t.to_user || t.to_user === db.me) return true;
+  const r = db.profiles.find(p => p.id === t.to_user);
+  return !r || !r.active || !["board", "admin"].includes(r.role);
+}
 function save() { localStorage.setItem(KEY, JSON.stringify(db)); }
 const wait = (v) => new Promise(r => setTimeout(() => r(structuredClone(v)), 120));
 const me = () => db.profiles.find(p => p.id === db.me);
@@ -217,12 +225,12 @@ export const api = {
   },
 
   threads: {
-    async list() { return wait(db.threads.filter(t => isBoard() || t.member_id === db.me).sort((a, b) => b.last_activity_at.localeCompare(a.last_activity_at))); },
-    async create(subject, body) {
-      const id = uuid(); db.threads.push({ id, member_id: db.me, subject, status: "open", created_at: now(), last_activity_at: now(), awaiting_board: true });
+    async list() { return wait(db.threads.filter(canSeeThread).sort((a, b) => b.last_activity_at.localeCompare(a.last_activity_at))); },
+    async create(subject, body, to) {
+      const id = uuid(); db.threads.push({ id, member_id: db.me, to_user: to || null, subject, status: "open", created_at: now(), last_activity_at: now(), awaiting_board: true });
       db.messages.push({ id: uuid(), thread_id: id, sender_id: db.me, body, created_at: now() }); save(); return id;
     },
-    async get(id) { const thread = db.threads.find(t => t.id === id && (isBoard() || t.member_id === db.me)); return wait({ thread, messages: thread ? db.messages.filter(m => m.thread_id === id) : [] }); },
+    async get(id) { const thread = db.threads.find(t => t.id === id && canSeeThread(t)); return wait({ thread, messages: thread ? db.messages.filter(m => m.thread_id === id) : [] }); },
     async reply(id, body) { const t = db.threads.find(x => x.id === id); db.messages.push({ id: uuid(), thread_id: id, sender_id: db.me, body, created_at: now() }); t.last_activity_at = now(); t.awaiting_board = t.member_id === db.me; save(); },
     async setStatus(id, s) { db.threads.find(t => t.id === id).status = s; save(); }
   },
