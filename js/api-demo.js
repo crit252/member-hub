@@ -164,6 +164,13 @@ export const api = {
     const i = db.invites.find(x => x.code === c.trim().toUpperCase() && !x.used_by && !x.revoked);
     return i ? { valid: true, full_name: i.full_name, badge_number: i.badge_number } : { valid: c.trim().toUpperCase() === "DEMO-DEMO-DEMO" ? true : false };
   },
+  // DEMO: 01/09/2012 "matches the list"; any other date "differs".
+  async checkSeniority(code, name, date) { return date === "2012-01-09" ? "matched" : "differs"; },
+  async mySeniority(date, keep) {
+    const st = date === "2012-01-09" ? "matched" : "differs";
+    if (keep) { const me = db.profiles.find(p => p.id === db.me); Object.assign(me, { seniority_date: date, seniority_check: st, seniority_list_date: st === "matched" ? date : "2012-01-09", seniority_list_name: "Road Patrol" }); save(); }
+    return st;
+  },
   async signUp() { db.signedIn = true; db.me = USERS.member; save(); onChangeCb("SIGNED_IN", {}); return { needsConfirm: false }; },
   async resetPassword() { await wait(); },
   async updatePassword() { await wait(); },

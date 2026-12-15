@@ -30,6 +30,10 @@ create table if not exists public.profiles (
   active        boolean not null default true,
   created_at    timestamptz not null default now()
 );
+alter table public.profiles add column if not exists seniority_date date;
+alter table public.profiles add column if not exists seniority_check text;
+alter table public.profiles add column if not exists seniority_list_date date;
+alter table public.profiles add column if not exists seniority_list_name text;
 
 create table if not exists public.invite_codes (
   code          text primary key,
@@ -263,6 +267,12 @@ begin
           inv.role);
 
   update public.invite_codes set used_by = new.id, used_at = now() where code = inv.code;
+  begin
+    if nullif(new.raw_user_meta_data->>'seniority_date', '') is not null then
+      perform public.store_seniority(new.id, (new.raw_user_meta_data->>'seniority_date')::date);
+    end if;
+  exception when others then null;  -- a bad date never blocks joining
+  end;
   if inv.role in ('board','admin') then
     update public.board_directory d set profile_id = new.id, invite_code = null,
            name = (select full_name from public.profiles where id = new.id)
@@ -411,6 +421,8 @@ begin
   if current_user in ('authenticated','anon') then
     new.role := old.role; new.active := old.active; new.badge_number := old.badge_number;
     new.email := old.email; new.id := old.id; new.created_at := old.created_at; new.title := old.title;
+    new.seniority_date := old.seniority_date; new.seniority_check := old.seniority_check;
+    new.seniority_list_date := old.seniority_list_date; new.seniority_list_name := old.seniority_list_name;
   end if;
   return new;
 end $$;
@@ -1374,6 +1386,96 @@ revoke all on function public.request_rep(uuid, uuid[]) from public, anon;
 revoke all on function public.respond_rep_request(uuid, boolean) from public, anon;
 grant execute on function public.request_rep(uuid, uuid[]) to authenticated;
 grant execute on function public.respond_rep_request(uuid, boolean) to authenticated;
+
+-- =====================================================================
+-- 14. SENIORITY DATES
+--     The seniority lists are loaded privately (board can read them). Members
+--     enter their own seniority date; it is compared with the list without
+--     ever showing the list's date to the member.
+-- =====================================================================
+create table if not exists public.seniority_list (
+  id             bigint generated always as identity primary key,
+  list_name      text not null,
+  rank           int,
+  raw_name       text not null,
+  last_names     text[] not null,
+  first_name     text,
+  seniority_date date,
+  company_date   date,
+  list_updated   date
+);
+alter table public.seniority_list enable row level security;
+drop policy if exists "seniority list read" on public.seniority_list;
+create policy "seniority list read" on public.seniority_list for select using (public.is_board());
+
+create or replace function public.norm_name(t text) returns text
+language sql immutable as $$ select lower(regexp_replace(coalesce(t, ''), '[^A-Za-z]', '', 'g')) $$;
+
+-- Find a person on the seniority lists and compare a date. Internal: returns the list's date too.
+create or replace function public.seniority_lookup(p_name text, p_date date) returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare
+  toks text[]; v_first text; v_lasts text[]; r record; best record; v_exact boolean := false;
+begin
+  select array_agg(t order by i) into toks
+    from (select public.norm_name(x) t, i from unnest(regexp_split_to_array(trim(coalesce(p_name, '')), '[\s,]+')) with ordinality u(x, i)) z
+   where t <> '' and t not in ('jr','sr','ii','iii','iv');
+  if coalesce(array_length(toks, 1), 0) < 2 then return jsonb_build_object('status', 'not_on_list'); end if;
+  v_first := toks[1]; v_lasts := toks[2:array_length(toks, 1)];
+  for r in
+    select s.*, public.norm_name(s.first_name) = v_first as exact_first
+      from public.seniority_list s
+     where exists (select 1 from unnest(s.last_names) l where public.norm_name(l) = any(v_lasts))
+       and (public.norm_name(s.first_name) = v_first or left(public.norm_name(s.first_name), 1) = left(v_first, 1))
+     order by (s.seniority_date = p_date) desc nulls last, (public.norm_name(s.first_name) = v_first) desc,
+              case s.list_name when 'Road Patrol' then 1 when 'Sergeant' then 2 else 3 end
+  loop
+    best := r; exit;
+  end loop;
+  if best is null then return jsonb_build_object('status', 'not_on_list'); end if;
+  return jsonb_build_object('status', case when best.seniority_date = p_date then 'matched' else 'differs' end,
+                            'list', best.list_name, 'list_date', best.seniority_date);
+end $$;
+revoke all on function public.seniority_lookup(text, date) from public, anon, authenticated;
+
+-- Save a member's seniority date with the comparison result.
+create or replace function public.store_seniority(p_id uuid, p_date date) returns text
+language plpgsql security definer set search_path = public as $$
+declare v jsonb;
+begin
+  v := public.seniority_lookup((select full_name from public.profiles where id = p_id), p_date);
+  update public.profiles set seniority_date = p_date, seniority_check = v->>'status',
+         seniority_list_date = (v->>'list_date')::date, seniority_list_name = v->>'list'
+   where id = p_id;
+  return v->>'status';
+end $$;
+revoke all on function public.store_seniority(uuid, date) from public, anon, authenticated;
+
+-- Before signing up: compare the date with the list (needs a valid, unused invite code).
+-- Returns only matched / differs / not_on_list, never the list's date.
+create or replace function public.check_seniority(p_code text, p_name text, p_date date) returns text
+language plpgsql stable security definer set search_path = public as $$
+declare inv public.invite_codes%rowtype;
+begin
+  select * into inv from public.invite_codes
+   where code = upper(trim(coalesce(p_code, ''))) and used_by is null and not revoked and (expires_at is null or expires_at > now());
+  if not found then raise exception 'INVALID_INVITE: This invite code is not valid or has already been used.'; end if;
+  return public.seniority_lookup(coalesce(nullif(inv.full_name, ''), p_name), p_date)->>'status';
+end $$;
+revoke all on function public.check_seniority(text, text, date) from public;
+grant execute on function public.check_seniority(text, text, date) to anon, authenticated;
+
+-- Signed-in members: check (p_save false) or save (p_save true) their own date.
+create or replace function public.my_seniority(p_date date, p_save boolean default false) returns text
+language plpgsql security definer set search_path = public as $$
+begin
+  if not public.is_member() then raise exception 'Members only.'; end if;
+  if p_date is null or p_date < date '1960-01-01' or p_date > current_date then raise exception 'Please enter a valid date.'; end if;
+  if not p_save then return public.seniority_lookup((select full_name from public.profiles where id = auth.uid()), p_date)->>'status'; end if;
+  return public.store_seniority(auth.uid(), p_date);
+end $$;
+revoke all on function public.my_seniority(date, boolean) from public, anon;
+grant execute on function public.my_seniority(date, boolean) to authenticated;
 
 -- Give every current board member/admin a directory listing they can edit.
 do $$ begin perform public.ensure_board_listing(id) from public.profiles where active and role in ('board','admin'); end $$;

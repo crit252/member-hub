@@ -52,6 +52,14 @@ const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 const fmtDate = d => new Date(d).toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 const fmtDay = d => new Date(d).toLocaleDateString(undefined, { month: "long", day: "numeric", year: "numeric" });
+const fmtDate0 = d => { if (!d) return ""; const [y, m, day] = String(d).slice(0, 10).split("-").map(Number); return new Date(y, m - 1, day).toLocaleDateString(undefined, { month: "long", day: "numeric", year: "numeric" }); };
+const SEN_HINT = "Your union date from the seniority list (deputies and sergeants), or your hire date (dispatch).";
+async function confirmSeniority(status) {
+  if (status !== "differs") return true;
+  return confirmBox("Please double-check your seniority date",
+    "The date you entered doesn't match the union's seniority list. Check it, then tap Change it to fix it. If you're sure your date is right, tap Yes, it's correct. The board will be able to see that it differs from the list.",
+    "Yes, it's correct", false, "Change it");
+}
 function ago(d) {
   const s = (Date.now() - new Date(d)) / 1000;
   if (s < 60) return "just now"; if (s < 3600) return Math.floor(s / 60) + "m ago"; if (s < 86400) return Math.floor(s / 3600) + "h ago";
@@ -71,9 +79,9 @@ function modal(content, mount) {
   const f = w.querySelector("input,textarea,select"); f && setTimeout(() => f.focus(), 50);
   return close;
 }
-function confirmBox(title, msg, ok = "Confirm", danger = false) {
+function confirmBox(title, msg, ok = "Confirm", danger = false, cancel = "Cancel") {
   return new Promise(res => {
-    modal(html`<h2>${title}</h2><p class="muted">${msg}</p><div class="btn-row" style="margin-top:16px"><button class="btn btn-ghost" data-close>Cancel</button><button class="btn ${danger ? "btn-danger" : "btn-primary"}" id="ok">${ok}</button></div>`,
+    modal(html`<h2>${title}</h2><p class="muted">${msg}</p><div class="btn-row" style="margin-top:16px"><button class="btn btn-ghost" data-close>${cancel}</button><button class="btn ${danger ? "btn-danger" : "btn-primary"}" id="ok">${ok}</button></div>`,
       (m, close) => { $("#ok", m).onclick = () => { close(); res(true); }; m.parentElement.addEventListener("click", e => { if (e.target === m.parentElement || e.target.closest("[data-close]")) res(false); }); });
   });
 }
@@ -293,6 +301,8 @@ function showJoinDetails(panel, code, inv) {
     <form id="f">
       <label for="nm">Full name</label><input id="nm" autocomplete="name" value="${inv.full_name || ""}" ${inv.full_name ? "readonly" : ""} required>
       <label for="bd">Badge / employee # <span class="muted">(optional)</span></label><input id="bd" value="${inv.badge_number || ""}" ${inv.badge_number ? "readonly" : ""}>
+      <label for="sd">Seniority date</label><input id="sd" type="date" required max="${new Date().toISOString().slice(0, 10)}">
+      <div class="hint">${SEN_HINT}</div>
       <label for="em">Email</label><input id="em" type="email" autocomplete="email" required>
       <div class="hint">Use a personal email, not a work email.</div>
       <label for="p1">Create password</label><input id="p1" type="password" minlength="8" autocomplete="new-password" required>
@@ -306,7 +316,10 @@ function showJoinDetails(panel, code, inv) {
     e.preventDefault();
     if ($("#p1").value !== $("#p2").value) return $("#msg").innerHTML = rend(html`<div class="err">Passwords don't match.</div>`);
     try {
-      const r = await busy(e.submitter, () => api.signUp({ code, email: $("#em").value, password: $("#p1").value, full_name: $("#nm").value.trim(), badge_number: $("#bd").value.trim() }));
+      const sd = $("#sd").value;
+      const st = await busy(e.submitter, () => api.checkSeniority(code, $("#nm").value.trim(), sd));
+      if (!await confirmSeniority(st)) { $("#sd").focus(); return; }
+      const r = await busy(e.submitter, () => api.signUp({ code, email: $("#em").value, password: $("#p1").value, full_name: $("#nm").value.trim(), badge_number: $("#bd").value.trim(), seniority_date: sd }));
       if (r.needsConfirm) panel.innerHTML = rend(html`<h2>Check your email</h2><p>We sent a confirmation link to <b>${$("#em").value}</b>. Tap it to finish, then sign in.</p>`);
     } catch (err) { $("#msg").innerHTML = rend(html`<div class="err">${err.message}</div>`); }
   };
@@ -904,7 +917,7 @@ function viewCard() {
     title: "Member card", back: true,
     body: html`<div class="idcard"><div class="row">${I.logo}<div><div style="font-weight:800">${C.shortName}</div><div class="small" style="opacity:.8">${C.unitName}</div></div></div>
       <div class="name">${S.me.full_name}</div><div style="opacity:.85">${S.me.title || roleLabel(S.me.role)}</div>
-      <div class="grid"><div>Badge / ID<b>${S.me.badge_number || "—"}</b></div><div>Member since<b>${fmtDay(S.me.created_at)}</b></div></div>
+      <div class="grid"><div>Badge / ID<b>${S.me.badge_number || "—"}</b></div><div>Seniority date<b>${S.me.seniority_date ? fmtDate0(S.me.seniority_date) : html`<a href="#/profile" style="color:inherit">Add yours</a>`}</b></div></div>
       <div class="live"><span class="pulse"></span><span>Active member · <span id="clock"></span></span></div></div>
       <p class="hint center" style="margin-top:12px">The live clock shows this is the real app, not a screenshot.</p>`,
     mount(root) { const c = $("#clock", root); const tick = () => { if (!document.body.contains(c)) return clearInterval(t); c.textContent = new Date().toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", second: "2-digit" }); }; const t = setInterval(tick, 1000); tick(); }
@@ -1062,10 +1075,20 @@ function viewProfile() {
         <label>Email</label><input value="${S.me.email || ""}" disabled><div class="hint">To change your email or badge number, contact an administrator.</div>
         <button class="btn btn-primary btn-block" style="margin-top:14px">Save</button></form>
       ${isBoard() ? html`<form class="card" id="lf"><h2>My Board directory listing</h2><p class="small muted">Members see this in the Board directory.</p><div id="lfx" class="small muted">Loading…</div></form>` : ""}
+      <form class="card" id="sf"><h2>Seniority date</h2><p class="small muted">${SEN_HINT} It shows on your member card.</p>
+        <input id="sdv" type="date" required value="${S.me.seniority_date || ""}" max="${new Date().toISOString().slice(0, 10)}">
+        ${S.me.seniority_check === "differs" ? html`<p class="small" style="color:var(--amber)">This date differs from the seniority list. The board can see this.</p>` : ""}
+        <button class="btn btn-ghost btn-block" style="margin-top:12px">Save seniority date</button></form>
       <form class="card" id="pw"><h2>Change password</h2><label for="p1">New password</label><input id="p1" type="password" minlength="8" autocomplete="new-password" required>
         <button class="btn btn-ghost btn-block" style="margin-top:14px">Update password</button></form>`,
     mount(root) {
       $("#pf", root).onsubmit = async e => { e.preventDefault(); await busy(e.submitter, () => api.updateMe({ full_name: $("#n", root).value.trim(), phone: $("#ph", root).value.trim() })); await loadMe(); toast("Saved"); };
+      $("#sf", root).onsubmit = async e => {
+        e.preventDefault(); const d = $("#sdv", root).value;
+        const st = await busy(e.submitter, () => api.mySeniority(d, false));
+        if (!await confirmSeniority(st)) return;
+        await busy(e.submitter, () => api.mySeniority(d, true)); await loadMe(); toast("Seniority date saved"); render();
+      };
       $("#pw", root).onsubmit = async e => { e.preventDefault(); await busy(e.submitter, () => api.updatePassword($("#p1", root).value)); $("#p1", root).value = ""; toast("Password updated"); };
       if (isBoard()) api.board.list().then(list => {
         const l = list.find(b => b.profile_id === S.me.id) || {}; const lf = $("#lf", root); if (!lf) return;
@@ -1786,13 +1809,13 @@ async function viewAdminMembers() {
       <div class="btn-row" style="margin-top:10px">${isAdmin() ? "" : html`<a class="btn btn-ghost" href="#/admin/invites">${I.key} Invite codes</a>`}<a class="btn btn-ghost" href="#/admin/requests">Invite requests</a></div>
       <p class="small muted" style="margin:10px 2px"><b>Member</b>: can read, vote, and post. <b>Board</b>: also posts announcements and answers Ask the Board. <b>Admin</b>: everything, including votes, invites, and approvals.</p>
       <div class="card list">${list.map(m => html`<button class="item" data-id="${m.id}"><div class="grow"><b>${m.full_name}</b>${m.active ? "" : html` <span class="badge b-rejected">Inactive</span>`}
-        <div class="small muted">${m.title ? m.title + " · " : ""}${m.email || ""}${m.badge_number ? " · #" + m.badge_number : ""}</div></div><span class="badge ${m.role === "member" ? "b-closed" : "b-gold"}">${roleLabel(m.role)}</span></button>`)}</div>
+        <div class="small muted">${m.title ? m.title + " · " : ""}${m.email || ""}${m.badge_number ? " · #" + m.badge_number : ""}</div>${m.seniority_check === "differs" ? html`<span class="badge b-pending">Seniority date differs from list</span>` : ""}</div><span class="badge ${m.role === "member" ? "b-closed" : "b-gold"}">${roleLabel(m.role)}</span></button>`)}</div>
       <p class="small muted center">${members.filter(m => m.active).length} active · ${members.filter(m => !m.active).length} inactive</p>`,
     mount(root) {
       const q = $("#q", root); q.oninput = () => { memberQuery = q.value; clearTimeout(q._t); q._t = setTimeout(() => render().then(() => { const n = $("#q"); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }), 350); };
       $$("[data-id]", root).forEach(b => b.onclick = () => {
         const m = members.find(x => x.id === b.dataset.id);
-        modal(html`<h2>${m.full_name}</h2><p class="small muted">${m.email || ""}${m.phone ? " · " + m.phone : ""}${m.badge_number ? " · #" + m.badge_number : ""}<br>Joined ${fmtDay(m.created_at)}</p>
+        modal(html`<h2>${m.full_name}</h2><p class="small muted">${m.email || ""}${m.phone ? " · " + m.phone : ""}${m.badge_number ? " · #" + m.badge_number : ""}<br>Joined ${fmtDay(m.created_at)}<br>Seniority date: <b>${m.seniority_date ? fmtDate0(m.seniority_date) : "not entered"}</b>${m.seniority_check === "matched" ? html` <span class="badge b-open">Matches ${m.seniority_list_name || "list"}</span>` : m.seniority_check === "differs" ? html` <span class="badge b-pending">${m.seniority_list_name || "List"} says ${fmtDate0(m.seniority_list_date)}</span>` : m.seniority_date ? html` <span class="badge b-closed">Not found on lists</span>` : ""}</p>
           ${isAdmin() ? html`<form id="f"><label for="r">Role</label><select id="r">${["member", "board", "admin"].map(r => html`<option value="${r}" ${m.role === r ? "selected" : ""}>${roleLabel(r)}</option>`)}</select>
           <label for="t">Title <span class="muted">(optional)</span></label><input id="t" value="${m.title || ""}" placeholder="e.g. Steward, Treasurer">
           <label class="check"><input type="checkbox" id="a" ${m.active ? "checked" : ""}> Active member (can sign in and vote)</label>

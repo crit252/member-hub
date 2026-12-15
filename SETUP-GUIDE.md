@@ -253,7 +253,25 @@ Admins: **Admin panel → Members & roles**. Board members: **More → Members &
 - **Home** shows big buttons for every part of the app. Board members and admins also see a **Needs a response** box at the top, listing member messages waiting on the board, invite requests and (for admins) posts to approve. It says "All clear" when nothing is waiting.
 - **Events** (More → Events): board members and admins tap **+ Add an event**, with date, time, location and details. Leave **Send a notification to members** checked to alert everyone's phone. Members see the list and can tap **Add to my calendar**.
 - **Resources** (More → Resources): board members add phone numbers and links, grouped by category (for example EAP, peer support, critical incident line, FOP Legal Defense Plan, benefits, County HR). Members tap to call. Check every number before posting it.
-- **Reps & Peer Support** (More → Reps & Peer Support): board members list stewards and peer-support members with photo, job title, assignment, phone, email, a "Get to know me" bio, outside interests and an **On call now** switch. Members tap a person to read their bio, then call, text or email; they can't change anything. Photos are stored privately and only signed-in members can see them. The 2027 CISM Peer Support Team (37 people) is already loaded; when the team changes, edit or delete a listing, or add a new one with **+ Add a rep or peer supporter**.
+- **Peer Support** (More → Peer Support): board members tap **+ Add a peer support member** to add someone with photo, job title, assignment, phone, email, a "Get to know me" bio, outside interests and an **On call now** switch. Members tap a person to read their bio, then call, text or email; they can't change anything. Photos are stored privately and only signed-in members can see them. The 2027 CISM Peer Support Team (37 people) is already loaded; when the team changes, edit or delete a listing, or add a new one with **+ Add a rep or peer supporter**.
+
+### Seniority dates
+
+New members enter their **seniority date** when they sign up: the Union Date from the Road Patrol or Sergeant seniority list, or the hire date for Dispatch. The app quietly compares it with the union's seniority lists. If it doesn't match, the member is asked to double-check before joining. They can still keep their date, and the board sees it flagged.
+
+- The date shows on the member's card as **Seniority date**. Members who joined earlier add it under **More → My profile**.
+- In **Members & roles**, a member whose date differs shows **Seniority date differs from list**. Tap them to see both dates.
+- Members never see the list's dates through this check. The full lists are visible to board members only.
+- When a new seniority list comes out, send it to Claude to reload it.
+
+### IA rep coverage
+
+When IA calls about a new interview, open **Discipline → + New IA case**. Enter the member's name, the **interview date & time**, location and nature. Leave **Union rep** on **Not set yet: ask board members to cover**, then choose **Ask the whole board** or **Ask specific board members**.
+
+- Those board members get a phone notification with the date, time and nature (never the member's name) and a **Can you cover?** item on Home. The first to tap **I can cover** becomes the rep, and everyone asked is told it's covered.
+- If everyone you asked says they can't, you're notified. Open the case and tap **Ask more board members** (or the whole board).
+- Scheduled interviews show for board members only, in **Events** (marked Board only) and under **Upcoming IA interviews** on Home.
+- Whoever entered the case can keep editing it until a rep is assigned. After that, the rep and administrators can edit it.
 
 ### Invite requests
 

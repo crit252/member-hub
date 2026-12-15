@@ -55,10 +55,12 @@ export const api = {
   async signIn(email, password) { check(await sb.auth.signInWithPassword({ email: email.trim(), password })); },
   async signOut() { await sb.auth.signOut(); },
   async checkInvite(code) { return check(await sb.rpc("check_invite", { p_code: code })); },
-  async signUp({ code, email, password, full_name, badge_number }) {
+  async checkSeniority(code, name, date) { return check(await sb.rpc("check_seniority", { p_code: code, p_name: name, p_date: date })); },
+  async mySeniority(date, save) { return check(await sb.rpc("my_seniority", { p_date: date, p_save: !!save })); },
+  async signUp({ code, email, password, full_name, badge_number, seniority_date }) {
     const data = check(await sb.auth.signUp({
       email: email.trim(), password,
-      options: { data: { invite_code: code.trim().toUpperCase(), full_name, badge_number },
+      options: { data: { invite_code: code.trim().toUpperCase(), full_name, badge_number, seniority_date },
                  emailRedirectTo: location.origin + location.pathname }
     }));
     return { needsConfirm: !data.session };
