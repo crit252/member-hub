@@ -956,7 +956,7 @@ async function viewDocs() {
   return {
     title: "Contract & documents", back: true,
     body: html`<div class="section-title" style="margin-top:4px"><h2>Union documents</h2></div>
-      <div class="card list">${LIB_ORDER.map(k => html`<a class="item" href="#/library/${k}"><div class="icon-bubble">${I.doc}</div><div class="grow"><b>${LIB_NAME[k]}</b><div class="small muted">${LIB_NOTE[k]}</div></div>${I.chev}</a>`)}</div>
+      <div class="card list">${LIB_ORDER.filter(k => k !== "Seniority" || isBoard()).map(k => html`<a class="item" href="#/library/${k}"><div class="icon-bubble">${I.doc}</div><div class="grow"><b>${LIB_NAME[k]}</b>${k === "Seniority" ? html` <span class="badge b-gold">Board only</span>` : ""}<div class="small muted">${LIB_NOTE[k]}</div></div>${I.chev}</a>`)}</div>
       ${docs.length || isAdmin() ? html`<div class="section-title"><h2>Other files</h2></div>` : ""}
       ${isAdmin() ? html`<button class="btn btn-primary btn-block" id="add">+ Add document</button>` : ""}
       ${docs.length ? cats.map(c => html`<div class="section-title"><h2>${c}</h2></div><div class="card list">${docs.filter(d => d.category === c).map(d => html`
@@ -1312,6 +1312,7 @@ const LIB_NAME = { CBA: "FOPLC contract (CBA)", HR: "Kent County HR Manual", Byl
 const LIB_NOTE = { CBA: "Our collective bargaining agreement", HR: "County personnel rules and benefits", Bylaws: "How the union runs: officers, elections, dues", Seniority: "Road Patrol, Sergeant and Dispatch", KCSO: "Sheriff's Office policy manual" };
 const libCache = {};
 async function viewLibrary(src) {
+  if (src === "Seniority" && !isBoard()) return { title: "Union documents", back: true, body: html`<div class="empty">This document isn't available.</div>` };
   const toc = libCache[src] ||= await api.library.toc(src);
   return {
     title: LIB_NAME[src], back: true,
