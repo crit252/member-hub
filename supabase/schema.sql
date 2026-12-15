@@ -1,0 +1,694 @@
+-- =====================================================================
+--  UNION MEMBER APP — DATABASE SETUP
+--  Paste this whole file into Supabase → SQL Editor → "Run".
+--  Safe to run more than once.
+--
+--  What this creates:
+--    • Member profiles with roles: member, board, admin
+--    • Invite-code sign-up (only people with a valid code can join)
+--    • Announcements (board/admin post, everyone reads)
+--    • Secret-ballot voting (one vote per member, votes never linked to people)
+--    • "Ask the Board" private conversations
+--    • Community board (member posts appear only after admin approval)
+--    • Documents library, board directory, push-notification subscriptions
+--    • Audit log of every admin action
+--    • Ask the Contract: AI answers from the CBA, HR Manual, KCSO policy, bylaws and seniority lists
+-- =====================================================================
+
+-- ---------------------------------------------------------------------
+-- 1. TABLES
+-- ---------------------------------------------------------------------
+
+create table if not exists public.profiles (
+  id            uuid primary key references auth.users(id) on delete cascade,
+  full_name     text not null default '',
+  badge_number  text,
+  email         text,
+  phone         text,
+  role          text not null default 'member' check (role in ('member','board','admin')),
+  title         text,                       -- e.g. "President", "Steward"
+  active        boolean not null default true,
+  created_at    timestamptz not null default now()
+);
+
+create table if not exists public.invite_codes (
+  code          text primary key,
+  full_name     text,
+  badge_number  text,
+  role          text not null default 'member' check (role in ('member','board','admin')),
+  created_by    uuid references public.profiles(id) on delete set null,
+  created_at    timestamptz not null default now(),
+  expires_at    timestamptz,
+  used_by       uuid references public.profiles(id) on delete set null,
+  used_at       timestamptz,
+  revoked       boolean not null default false
+);
+
+create table if not exists public.announcements (
+  id          uuid primary key default gen_random_uuid(),
+  title       text not null check (char_length(title) between 1 and 200),
+  body        text not null check (char_length(body) between 1 and 20000),
+  pinned      boolean not null default false,
+  author_id   uuid references public.profiles(id) on delete set null default auth.uid(),
+  created_at  timestamptz not null default now()
+);
+
+create table if not exists public.polls (
+  id               uuid primary key default gen_random_uuid(),
+  title            text not null check (char_length(title) between 1 and 300),
+  description      text not null default '',
+  options          text[] not null check (array_length(options,1) between 2 and 10),
+  opens_at         timestamptz not null default now(),
+  closes_at        timestamptz not null,
+  closed_early_at  timestamptz,
+  created_by       uuid references public.profiles(id) on delete set null,
+  created_at       timestamptz not null default now(),
+  check (closes_at > opens_at)
+);
+
+-- WHO voted (one row per member per poll). Never stores the choice.
+create table if not exists public.poll_voters (
+  poll_id   uuid not null references public.polls(id) on delete cascade,
+  -- "restrict": a member who has voted can't be deleted (deactivate them instead),
+  -- so past turnout numbers always match the ballots counted.
+  user_id   uuid not null references public.profiles(id) on delete restrict,
+  receipt   text not null,
+  primary key (poll_id, user_id)
+);
+
+-- HOW MANY votes each option got. Never stores who.
+create table if not exists public.poll_tallies (
+  poll_id       uuid not null references public.polls(id) on delete cascade,
+  option_index  int  not null,
+  votes         int  not null default 0,
+  primary key (poll_id, option_index)
+);
+
+create table if not exists public.threads (
+  id                   uuid primary key default gen_random_uuid(),
+  member_id            uuid not null references public.profiles(id) on delete cascade default auth.uid(),
+  subject              text not null check (char_length(subject) between 1 and 200),
+  status               text not null default 'open' check (status in ('open','closed')),
+  created_at           timestamptz not null default now(),
+  last_activity_at     timestamptz not null default now(),
+  awaiting_board       boolean not null default true
+);
+
+create table if not exists public.thread_messages (
+  id          uuid primary key default gen_random_uuid(),
+  thread_id   uuid not null references public.threads(id) on delete cascade,
+  sender_id   uuid references public.profiles(id) on delete set null default auth.uid(),
+  body        text not null check (char_length(body) between 1 and 10000),
+  created_at  timestamptz not null default now()
+);
+
+create table if not exists public.posts (
+  id             uuid primary key default gen_random_uuid(),
+  author_id      uuid references public.profiles(id) on delete cascade default auth.uid(),
+  parent_id      uuid references public.posts(id) on delete cascade,
+  title          text,
+  body           text not null check (char_length(body) between 1 and 10000),
+  status         text not null default 'pending' check (status in ('pending','approved','rejected')),
+  reject_reason  text,
+  reviewed_by    uuid references public.profiles(id) on delete set null,
+  reviewed_at    timestamptz,
+  created_at     timestamptz not null default now()
+);
+
+create table if not exists public.documents (
+  id          uuid primary key default gen_random_uuid(),
+  title       text not null,
+  category    text not null default 'General',
+  file_path   text,     -- path inside the "documents" storage bucket
+  url         text,     -- or an outside link
+  created_by  uuid references public.profiles(id) on delete set null default auth.uid(),
+  created_at  timestamptz not null default now(),
+  check (file_path is not null or url is not null)
+);
+
+create table if not exists public.board_directory (
+  id          uuid primary key default gen_random_uuid(),
+  name        text not null,
+  title       text not null,
+  email       text,
+  phone       text,
+  sort_order  int not null default 100
+);
+
+create table if not exists public.push_subscriptions (
+  id          uuid primary key default gen_random_uuid(),
+  user_id     uuid not null references public.profiles(id) on delete cascade default auth.uid(),
+  endpoint    text not null unique,
+  p256dh      text not null,
+  auth        text not null,
+  created_at  timestamptz not null default now()
+);
+
+create table if not exists public.audit_log (
+  id        bigserial primary key,
+  at        timestamptz not null default now(),
+  actor_id  uuid references public.profiles(id) on delete set null,
+  action    text not null,
+  details   jsonb not null default '{}'::jsonb
+);
+
+create index if not exists posts_status_idx      on public.posts(status, created_at desc);
+create index if not exists posts_parent_idx      on public.posts(parent_id);
+create index if not exists msgs_thread_idx       on public.thread_messages(thread_id, created_at);
+create index if not exists threads_member_idx    on public.threads(member_id);
+create index if not exists audit_at_idx          on public.audit_log(at desc);
+
+-- ---------------------------------------------------------------------
+-- 2. HELPER FUNCTIONS (who is the current user?)
+-- ---------------------------------------------------------------------
+
+create or replace function public.my_role() returns text
+language sql stable security definer set search_path = public as $$
+  select role from public.profiles where id = auth.uid() and active
+$$;
+
+create or replace function public.is_member() returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.profiles where id = auth.uid() and active)
+$$;
+
+create or replace function public.is_board() returns boolean
+language sql stable security definer set search_path = public as $$
+  select coalesce(public.my_role() in ('board','admin'), false)
+$$;
+
+create or replace function public.is_admin() returns boolean
+language sql stable security definer set search_path = public as $$
+  select coalesce(public.my_role() = 'admin', false)
+$$;
+
+create or replace function public.log_action(p_action text, p_details jsonb default '{}'::jsonb)
+returns void language sql security definer set search_path = public as $$
+  insert into public.audit_log(actor_id, action, details) values (auth.uid(), p_action, coalesce(p_details,'{}'::jsonb));
+$$;
+revoke execute on function public.log_action(text, jsonb) from public, anon, authenticated;
+
+-- Random, easy-to-read code like "K7QM-2XPA-9DHT" (no 0/O/1/I confusion)
+create or replace function public.random_code(p_len int default 12) returns text
+language plpgsql volatile set search_path = public as $$
+declare
+  alphabet constant text := 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  b bytea := uuid_send(gen_random_uuid()) || uuid_send(gen_random_uuid());
+  v_out text := '';
+  i int;
+begin
+  -- use only fully-random bytes of each UUIDv4 (skip version/variant bytes 6 and 8)
+  for i in 0 .. p_len - 1 loop
+    v_out := v_out || substr(alphabet, (get_byte(b, (array[0,1,2,3,4,5,7,9,10,11,12,13,14,15,16,17,18,19,20,21,23,25,26,27])[i+1]) % 32) + 1, 1);
+    if i % 4 = 3 and i < p_len - 1 then v_out := v_out || '-'; end if;
+  end loop;
+  return v_out;
+end $$;
+
+-- ---------------------------------------------------------------------
+-- 3. SIGN-UP WITH INVITE CODE
+-- ---------------------------------------------------------------------
+
+-- Lets the sign-up screen check a code before creating the account.
+create or replace function public.check_invite(p_code text) returns jsonb
+language sql stable security definer set search_path = public as $$
+  select case when c.code is null then jsonb_build_object('valid', false)
+              else jsonb_build_object('valid', true, 'full_name', c.full_name, 'badge_number', c.badge_number) end
+  from (select 1) x
+  left join public.invite_codes c
+    on c.code = upper(trim(p_code)) and c.used_by is null and not c.revoked
+   and (c.expires_at is null or c.expires_at > now())
+$$;
+grant execute on function public.check_invite(text) to anon, authenticated;
+
+-- Runs automatically whenever a new login is created. No valid code = no account.
+create or replace function public.handle_new_user() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare
+  v_code text := upper(trim(coalesce(new.raw_user_meta_data->>'invite_code', '')));
+  inv public.invite_codes%rowtype;
+begin
+  select * into inv from public.invite_codes
+   where code = v_code and used_by is null and not revoked
+     and (expires_at is null or expires_at > now())
+   for update;
+  if not found then
+    raise exception 'INVALID_INVITE: This invite code is not valid or has already been used.';
+  end if;
+
+  insert into public.profiles(id, full_name, badge_number, email, role)
+  values (new.id,
+          coalesce(nullif(inv.full_name,''), nullif(new.raw_user_meta_data->>'full_name',''), split_part(new.email,'@',1)),
+          coalesce(nullif(inv.badge_number,''), nullif(new.raw_user_meta_data->>'badge_number','')),
+          new.email,
+          inv.role);
+
+  update public.invite_codes set used_by = new.id, used_at = now() where code = inv.code;
+  insert into public.audit_log(actor_id, action, details)
+  values (new.id, 'member.joined', jsonb_build_object('code', inv.code, 'role', inv.role));
+  return new;
+end $$;
+
+drop trigger if exists on_auth_user_created on auth.users;
+create trigger on_auth_user_created after insert on auth.users
+  for each row execute function public.handle_new_user();
+
+-- Admin: create invite codes. p_people = [{"full_name":"..","badge_number":"..","role":"member"}, ...]
+-- or pass p_count to make that many blank codes.
+create or replace function public.create_invites(p_count int default 0, p_people jsonb default '[]'::jsonb, p_days_valid int default null)
+returns setof public.invite_codes
+language plpgsql security definer set search_path = public as $$
+declare
+  person jsonb;
+  i int;
+  v_exp timestamptz := case when p_days_valid is null then null else now() + make_interval(days => p_days_valid) end;
+begin
+  if not public.is_admin() then raise exception 'Only an administrator can create invite codes.'; end if;
+  if coalesce(p_count,0) + jsonb_array_length(coalesce(p_people,'[]'::jsonb)) > 1000 then
+    raise exception 'Please create 1000 codes or fewer at a time.';
+  end if;
+  for person in select * from jsonb_array_elements(coalesce(p_people,'[]'::jsonb)) loop
+    return query insert into public.invite_codes(code, full_name, badge_number, role, created_by, expires_at)
+      values (public.random_code(), nullif(trim(person->>'full_name'),''), nullif(trim(person->>'badge_number'),''),
+              coalesce(nullif(person->>'role',''),'member'), auth.uid(), v_exp)
+      returning *;
+  end loop;
+  for i in 1 .. coalesce(p_count,0) loop
+    return query insert into public.invite_codes(code, created_by, expires_at)
+      values (public.random_code(), auth.uid(), v_exp) returning *;
+  end loop;
+  perform public.log_action('invites.created', jsonb_build_object('count', coalesce(p_count,0) + jsonb_array_length(coalesce(p_people,'[]'::jsonb))));
+end $$;
+
+create or replace function public.revoke_invite(p_code text) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if not public.is_admin() then raise exception 'Only an administrator can revoke invite codes.'; end if;
+  update public.invite_codes set revoked = true where code = p_code and used_by is null;
+  perform public.log_action('invites.revoked', jsonb_build_object('code', p_code));
+end $$;
+
+-- Admin: change a member's role, title, or deactivate them.
+create or replace function public.update_member(p_id uuid, p_role text, p_active boolean, p_title text default null)
+returns void language plpgsql security definer set search_path = public as $$
+declare old public.profiles%rowtype;
+begin
+  if not public.is_admin() then raise exception 'Only an administrator can change members.'; end if;
+  select * into old from public.profiles where id = p_id;
+  if not found then raise exception 'Member not found.'; end if;
+  if old.role = 'admin' and (p_role <> 'admin' or not p_active)
+     and (select count(*) from public.profiles where role = 'admin' and active) <= 1 then
+    raise exception 'You cannot remove the last administrator.';
+  end if;
+  update public.profiles set role = p_role, active = p_active, title = nullif(trim(p_title),'') where id = p_id;
+  perform public.log_action('member.updated', jsonb_build_object(
+    'member', old.full_name, 'role', old.role || ' → ' || p_role, 'active', old.active || ' → ' || p_active));
+end $$;
+
+-- Stop members from changing their own role/active/badge directly.
+-- (runs as the caller, so admin functions above are allowed through)
+create or replace function public.protect_profile_fields() returns trigger
+language plpgsql set search_path = public as $$
+begin
+  if current_user in ('authenticated','anon') then
+    new.role := old.role; new.active := old.active; new.badge_number := old.badge_number;
+    new.email := old.email; new.id := old.id; new.created_at := old.created_at; new.title := old.title;
+  end if;
+  return new;
+end $$;
+drop trigger if exists protect_profile on public.profiles;
+create trigger protect_profile before update on public.profiles
+  for each row execute function public.protect_profile_fields();
+
+-- Names everyone can see (no emails, phones, or badge numbers).
+create or replace view public.member_directory as
+  select id, full_name, role, title from public.profiles
+  where active and public.is_member();
+
+-- ---------------------------------------------------------------------
+-- 4. SECRET-BALLOT VOTING
+--    • A member's choice is added to a running count. It is never saved
+--      next to their name. The voter list only says THAT they voted.
+--    • Nobody (admins included) can see results until voting closes.
+--    • A motion cannot be edited after it is published.
+-- ---------------------------------------------------------------------
+
+create or replace function public.create_poll(p_title text, p_description text, p_options text[], p_opens_at timestamptz, p_closes_at timestamptz)
+returns uuid language plpgsql security definer set search_path = public as $$
+declare v_id uuid; i int;
+begin
+  if not public.is_admin() then raise exception 'Only an administrator can create a vote.'; end if;
+  if p_closes_at <= coalesce(p_opens_at, now()) then raise exception 'Closing time must be after opening time.'; end if;
+  insert into public.polls(title, description, options, opens_at, closes_at, created_by)
+  values (trim(p_title), coalesce(p_description,''), p_options, coalesce(p_opens_at, now()), p_closes_at, auth.uid())
+  returning id into v_id;
+  for i in 0 .. array_length(p_options,1) - 1 loop
+    insert into public.poll_tallies(poll_id, option_index, votes) values (v_id, i, 0);
+  end loop;
+  perform public.log_action('poll.created', jsonb_build_object('poll', p_title, 'options', p_options, 'closes_at', p_closes_at));
+  return v_id;
+end $$;
+
+create or replace function public.close_poll(p_id uuid) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if not public.is_admin() then raise exception 'Only an administrator can close a vote.'; end if;
+  update public.polls set closed_early_at = now() where id = p_id and closed_early_at is null and closes_at > now();
+  perform public.log_action('poll.closed_early', jsonb_build_object('poll', (select title from public.polls where id = p_id)));
+end $$;
+
+create or replace function public.delete_poll(p_id uuid) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if not public.is_admin() then raise exception 'Only an administrator can delete a vote.'; end if;
+  if exists (select 1 from public.poll_voters where poll_id = p_id) then
+    raise exception 'This vote already has ballots cast and cannot be deleted. You can close it instead.';
+  end if;
+  perform public.log_action('poll.deleted', jsonb_build_object('poll', (select title from public.polls where id = p_id)));
+  delete from public.polls where id = p_id;
+end $$;
+
+create or replace function public.cast_vote(p_poll uuid, p_option int) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare p public.polls%rowtype; v_receipt text := public.random_code(8);
+begin
+  if not public.is_member() then raise exception 'Only active members can vote.'; end if;
+  select * into p from public.polls where id = p_poll;
+  if not found then raise exception 'Vote not found.'; end if;
+  if now() < p.opens_at then raise exception 'Voting has not opened yet.'; end if;
+  if now() >= p.closes_at or p.closed_early_at is not null then raise exception 'Voting is closed.'; end if;
+  if p_option < 0 or p_option >= array_length(p.options,1) then raise exception 'Invalid choice.'; end if;
+
+  begin
+    insert into public.poll_voters(poll_id, user_id, receipt) values (p_poll, auth.uid(), v_receipt);
+  exception when unique_violation then
+    raise exception 'You have already voted on this.';
+  end;
+  update public.poll_tallies set votes = votes + 1 where poll_id = p_poll and option_index = p_option;
+  return jsonb_build_object('receipt', v_receipt);
+end $$;
+
+-- Everything the Votes screen needs, in one call.
+create or replace function public.list_polls() returns jsonb
+language sql stable security definer set search_path = public as $$
+  select case when not public.is_member() then '[]'::jsonb else coalesce(jsonb_agg(row_to_json(x) order by x.sort_key, x.closes_at desc), '[]'::jsonb) end
+  from (
+    select p.id, p.title, p.description, p.options, p.opens_at, p.closes_at, p.closed_early_at,
+           s.status,
+           case s.status when 'open' then 0 when 'upcoming' then 1 else 2 end as sort_key,
+           (select count(*) from public.poll_voters v where v.poll_id = p.id) as turnout,
+           (select count(*) from public.profiles where active) as eligible,
+           (select receipt from public.poll_voters v where v.poll_id = p.id and v.user_id = auth.uid()) as my_receipt,
+           case when s.status = 'closed'
+                then (select jsonb_agg(t.votes order by t.option_index) from public.poll_tallies t where t.poll_id = p.id)
+           end as results
+    from public.polls p
+    cross join lateral (select case when p.closed_early_at is not null or now() >= p.closes_at then 'closed'
+                                    when now() < p.opens_at then 'upcoming' else 'open' end as status) s
+  ) x
+$$;
+
+-- Admin: list of members who have voted (a "sign-in sheet"; choices are not stored).
+create or replace function public.poll_voter_list(p_id uuid) returns table(full_name text, badge_number text)
+language sql stable security definer set search_path = public as $$
+  select pr.full_name, pr.badge_number from public.poll_voters v join public.profiles pr on pr.id = v.user_id
+  where v.poll_id = p_id and public.is_admin() order by pr.full_name
+$$;
+
+-- ---------------------------------------------------------------------
+-- 5. ASK THE BOARD + COMMUNITY MODERATION
+-- ---------------------------------------------------------------------
+
+create or replace function public.on_thread_message() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  update public.threads
+     set last_activity_at = now(),
+         awaiting_board = (new.sender_id = member_id)
+   where id = new.thread_id;
+  return new;
+end $$;
+drop trigger if exists thread_message_activity on public.thread_messages;
+create trigger thread_message_activity after insert on public.thread_messages
+  for each row execute function public.on_thread_message();
+
+-- New community posts start as "pending" unless written by an admin.
+create or replace function public.on_new_post() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  new.author_id := auth.uid();
+  if public.is_admin() then
+    new.status := 'approved'; new.reviewed_by := auth.uid(); new.reviewed_at := now();
+  else
+    new.status := 'pending'; new.reviewed_by := null; new.reviewed_at := null; new.reject_reason := null;
+  end if;
+  return new;
+end $$;
+drop trigger if exists new_post on public.posts;
+create trigger new_post before insert on public.posts
+  for each row execute function public.on_new_post();
+
+create or replace function public.moderate_post(p_id uuid, p_approve boolean, p_reason text default null)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if not public.is_admin() then raise exception 'Only an administrator can approve posts.'; end if;
+  update public.posts set status = case when p_approve then 'approved' else 'rejected' end,
+         reject_reason = case when p_approve then null else nullif(trim(p_reason),'') end,
+         reviewed_by = auth.uid(), reviewed_at = now()
+   where id = p_id;
+  perform public.log_action(case when p_approve then 'post.approved' else 'post.rejected' end,
+    jsonb_build_object('post', left((select coalesce(title, body) from public.posts where id = p_id), 80), 'reason', p_reason));
+end $$;
+
+-- Keepalive used by the scheduled GitHub ping so the free database never sleeps.
+create or replace function public.ping() returns int language sql stable as $$ select 1 $$;
+grant execute on function public.ping() to anon, authenticated;
+
+-- Log announcements in the audit trail.
+create or replace function public.audit_announcement() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if tg_op = 'INSERT' then perform public.log_action('announcement.posted', jsonb_build_object('title', new.title));
+  elsif tg_op = 'DELETE' then perform public.log_action('announcement.deleted', jsonb_build_object('title', old.title));
+  end if;
+  return coalesce(new, old);
+end $$;
+drop trigger if exists audit_announcements on public.announcements;
+create trigger audit_announcements after insert or delete on public.announcements
+  for each row execute function public.audit_announcement();
+
+-- ---------------------------------------------------------------------
+-- 6. ROW-LEVEL SECURITY (who can read/write each table)
+-- ---------------------------------------------------------------------
+
+alter table public.profiles           enable row level security;
+alter table public.invite_codes       enable row level security;
+alter table public.announcements      enable row level security;
+alter table public.polls              enable row level security;
+alter table public.poll_voters        enable row level security;
+alter table public.poll_tallies       enable row level security;
+alter table public.threads            enable row level security;
+alter table public.thread_messages    enable row level security;
+alter table public.posts              enable row level security;
+alter table public.documents          enable row level security;
+alter table public.board_directory    enable row level security;
+alter table public.push_subscriptions enable row level security;
+alter table public.audit_log          enable row level security;
+
+do $$ declare r record; begin
+  for r in select policyname, tablename from pg_policies where schemaname = 'public' loop
+    execute format('drop policy %I on public.%I', r.policyname, r.tablename);
+  end loop;
+end $$;
+
+-- profiles: see yourself; board/admin see everyone. Edit own name/phone.
+create policy "profiles read"   on public.profiles for select using (id = auth.uid() or public.is_board());
+create policy "profiles update" on public.profiles for update using (id = auth.uid()) with check (id = auth.uid());
+
+-- invite codes: admins only (codes are created through create_invites)
+create policy "invites read" on public.invite_codes for select using (public.is_admin());
+
+-- announcements
+create policy "ann read"   on public.announcements for select using (public.is_member());
+create policy "ann insert" on public.announcements for insert with check (public.is_board());
+create policy "ann update" on public.announcements for update using (public.is_board());
+create policy "ann delete" on public.announcements for delete using (public.is_board());
+
+-- polls: read only. All changes go through the functions above.
+create policy "polls read"  on public.polls for select using (public.is_member());
+create policy "voters read own" on public.poll_voters for select using (user_id = auth.uid());
+-- (no policy on poll_tallies: results come only from list_polls(), and only after closing)
+
+-- threads / messages: the member who started it + board/admin
+create policy "threads read"   on public.threads for select using (member_id = auth.uid() or public.is_board());
+create policy "threads insert" on public.threads for insert with check (member_id = auth.uid() and public.is_member());
+create policy "threads update" on public.threads for update using (member_id = auth.uid() or public.is_board());
+create policy "msgs read" on public.thread_messages for select using (
+  exists (select 1 from public.threads t where t.id = thread_id and (t.member_id = auth.uid() or public.is_board())));
+create policy "msgs insert" on public.thread_messages for insert with check (
+  sender_id = auth.uid() and public.is_member() and
+  exists (select 1 from public.threads t where t.id = thread_id and (t.member_id = auth.uid() or public.is_board())));
+
+-- community posts: approved posts for everyone; your own pending posts; admins see all
+create policy "posts read" on public.posts for select using (
+  public.is_member() and (status = 'approved' or author_id = auth.uid() or public.is_admin()));
+create policy "posts insert" on public.posts for insert with check (public.is_member());
+create policy "posts delete" on public.posts for delete using (author_id = auth.uid() or public.is_admin());
+
+-- documents & directory
+create policy "docs read"   on public.documents for select using (public.is_member());
+create policy "docs write"  on public.documents for all using (public.is_admin()) with check (public.is_admin());
+create policy "dir read"    on public.board_directory for select using (public.is_member());
+create policy "dir write"   on public.board_directory for all using (public.is_admin()) with check (public.is_admin());
+
+-- push subscriptions: your own only
+create policy "push own" on public.push_subscriptions for all using (user_id = auth.uid()) with check (user_id = auth.uid());
+
+-- audit log: admin read only, nobody can edit or delete
+create policy "audit read" on public.audit_log for select using (public.is_admin());
+
+-- ---------------------------------------------------------------------
+-- 7. FILE STORAGE FOR DOCUMENTS (contract, bylaws, minutes...)
+-- ---------------------------------------------------------------------
+insert into storage.buckets (id, name, public) values ('documents', 'documents', false)
+on conflict (id) do nothing;
+
+drop policy if exists "union docs read"   on storage.objects;
+drop policy if exists "union docs write"  on storage.objects;
+drop policy if exists "union docs delete" on storage.objects;
+create policy "union docs read"   on storage.objects for select using (bucket_id = 'documents' and public.is_member());
+create policy "union docs write"  on storage.objects for insert with check (bucket_id = 'documents' and public.is_admin());
+create policy "union docs delete" on storage.objects for delete using (bucket_id = 'documents' and public.is_admin());
+
+-- ---------------------------------------------------------------------
+-- 8. ASK THE CONTRACT (AI answers from the CBA, HR Manual, KCSO policy, bylaws, seniority lists)
+--    Document text lives here, behind member sign-in — never on GitHub.
+--    Load it in the app: More → Admin panel → Ask the Contract setup.
+-- ---------------------------------------------------------------------
+create table if not exists public.doc_sections (
+  id        int primary key,
+  source    text not null,
+  citation  text not null,
+  title     text not null default '',
+  body      text not null,
+  page      text,
+  norm      text generated always as (regexp_replace(lower(body), '[^a-z0-9]+', '', 'g')) stored,
+  fts       tsvector generated always as (
+              setweight(to_tsvector('english', citation || ' ' || title), 'A') ||
+              setweight(to_tsvector('english', body), 'B')) stored
+);
+create index if not exists doc_sections_fts_idx on public.doc_sections using gin (fts);
+create index if not exists doc_sections_src_idx on public.doc_sections (source, citation);
+alter table public.doc_sections drop constraint if exists doc_sections_source_check;
+alter table public.doc_sections add constraint doc_sections_source_check
+  check (source in ('CBA','HR','KCSO','Bylaws','Seniority'));
+
+-- Every question asked. Members see their own; board members see all (members are told this).
+create table if not exists public.ask_log (
+  id             uuid primary key default gen_random_uuid(),
+  user_id        uuid references public.profiles(id) on delete set null,
+  thread_id      uuid,
+  question       text not null,
+  answer         text,
+  sources        jsonb not null default '[]'::jsonb,
+  quotes_total   int not null default 0,
+  quotes_ok      int not null default 0,
+  model          text,
+  input_tokens   int,
+  output_tokens  int,
+  error          text,
+  created_at     timestamptz not null default now()
+);
+create index if not exists ask_log_user_idx on public.ask_log (user_id, created_at desc);
+create index if not exists ask_log_at_idx   on public.ask_log (created_at desc);
+
+create table if not exists public.app_settings (
+  key    text primary key,
+  value  jsonb not null
+);
+insert into public.app_settings(key, value) values ('ask_daily_limit', '20'::jsonb), ('ask_enabled', 'true'::jsonb)
+on conflict (key) do nothing;
+
+-- Keyword search (any word can match; best matches first).
+create or replace function public.search_sections(p_query text, p_source text default 'all', p_limit int default 8)
+returns table(id int, source text, citation text, title text, snippet text, rank real)
+language sql stable set search_path = public as $$
+  with q as (
+    select to_tsquery('english', string_agg(quote_literal(lex) || ':*', ' | ')) as tq
+    from unnest(tsvector_to_array(to_tsvector('english', coalesce(p_query, '')))) lex
+  )
+  select d.id, d.source, d.citation, d.title, left(d.body, 260), ts_rank(d.fts, q.tq, 1)
+  from public.doc_sections d, q
+  where q.tq is not null and d.fts @@ q.tq
+    and (coalesce(p_source, 'all') = 'all' or d.source = p_source)
+  order by 6 desc
+  limit least(greatest(coalesce(p_limit, 8), 1), 25)
+$$;
+grant execute on function public.search_sections(text, text, int) to authenticated;
+
+-- Is this quoted text really in the documents, word for word? (ignores spacing/punctuation)
+create or replace function public.quote_found(p_text text) returns boolean
+language sql stable set search_path = public as $$
+  select case when length(regexp_replace(lower(p_text), '[^a-z0-9]+', '', 'g')) < 12 then null
+    else exists (select 1 from public.doc_sections
+                 where norm like '%' || regexp_replace(lower(p_text), '[^a-z0-9]+', '', 'g') || '%') end
+$$;
+
+-- Admin: load or replace the document text (the app sends it in batches).
+create or replace function public.load_doc_sections(p_rows jsonb, p_reset boolean default false)
+returns int language plpgsql security definer set search_path = public as $$
+declare n int;
+begin
+  if not public.is_admin() then raise exception 'Only an administrator can load documents.'; end if;
+  if p_reset then
+    delete from public.doc_sections;
+    perform public.log_action('ask.documents_replaced', '{}'::jsonb);
+  end if;
+  insert into public.doc_sections(id, source, citation, title, body, page)
+  select r.id, r.s, r.r, coalesce(r.t, ''), r.x, nullif(r.p::text, '')
+  from jsonb_to_recordset(p_rows) as r(id int, s text, r text, t text, x text, p text)
+  where r.s in ('CBA','HR','KCSO','Bylaws','Seniority') and coalesce(r.x, '') <> ''
+  on conflict (id) do update set source = excluded.source, citation = excluded.citation,
+    title = excluded.title, body = excluded.body, page = excluded.page;
+  get diagnostics n = row_count;
+  return n;
+end $$;
+
+create or replace function public.doc_counts() returns jsonb
+language sql stable security definer set search_path = public as $$
+  select coalesce(jsonb_object_agg(source, n), '{}'::jsonb)
+  from (select source, count(*) n from public.doc_sections group by source) x
+  where public.is_member()
+$$;
+
+create or replace function public.set_setting(p_key text, p_value jsonb) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if not public.is_admin() then raise exception 'Only an administrator can change settings.'; end if;
+  insert into public.app_settings(key, value) values (p_key, p_value)
+  on conflict (key) do update set value = excluded.value;
+  perform public.log_action('setting.changed', jsonb_build_object('setting', p_key, 'value', p_value));
+end $$;
+
+alter table public.doc_sections enable row level security;
+alter table public.ask_log      enable row level security;
+alter table public.app_settings enable row level security;
+-- Ask the Contract is for board members and admins only (each answer costs money).
+create policy "sections read" on public.doc_sections for select using (public.is_board());
+create policy "ask read"      on public.ask_log for select using (user_id = auth.uid() or public.is_board());
+create policy "settings read" on public.app_settings for select using (public.is_member());
+-- (ask_log rows are written only by the "ask" server function)
+
+-- ---------------------------------------------------------------------
+-- 9. YOUR FIRST ADMIN INVITE CODE
+--    The result box below the editor will show it. Use it to create
+--    your own account in the app — you will be the administrator.
+-- ---------------------------------------------------------------------
+insert into public.invite_codes(code, role, full_name)
+select public.random_code(), 'admin', null
+where not exists (select 1 from public.profiles where role = 'admin')
+  and not exists (select 1 from public.invite_codes where role = 'admin' and used_by is null and not revoked);
+
+select code as "YOUR ADMIN INVITE CODE — copy this" from public.invite_codes
+where role = 'admin' and used_by is null and not revoked
+order by created_at desc limit 1;

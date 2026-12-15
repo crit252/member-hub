@@ -1,0 +1,180 @@
+// Live backend: talks to your Supabase project.
+const C = window.APP_CONFIG;
+const sb = window.supabase.createClient(C.supabaseUrl, C.supabaseAnonKey, {
+  auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
+});
+
+function check({ data, error }) {
+  if (error) throw new Error(friendly(error.message || String(error)));
+  return data;
+}
+function friendly(msg) {
+  if (/Database error saving new user|INVALID_INVITE/i.test(msg)) return "That invite code isn't valid or has already been used.";
+  if (/Invalid login credentials/i.test(msg)) return "Email or password is incorrect.";
+  if (/User already registered/i.test(msg)) return "An account with this email already exists. Try signing in or resetting your password.";
+  if (/Password should be at least/i.test(msg)) return "Password must be at least 8 characters.";
+  if (/rate limit/i.test(msg)) return "Too many attempts. Please wait a few minutes and try again.";
+  if (/Failed to fetch|NetworkError/i.test(msg)) return "Can't reach the server. Check your internet connection.";
+  return msg.replace(/^.*?ERROR:\s*/, "");
+}
+
+let uid = null;
+
+export const api = {
+  mode: "live",
+
+  async init(onChange) {
+    const { data } = await sb.auth.getSession();
+    uid = data.session?.user?.id || null;
+    sb.auth.onAuthStateChange((event, session) => {
+      uid = session?.user?.id || null;
+      onChange(event, session);
+    });
+    return data.session;
+  },
+  async signIn(email, password) { check(await sb.auth.signInWithPassword({ email: email.trim(), password })); },
+  async signOut() { await sb.auth.signOut(); },
+  async checkInvite(code) { return check(await sb.rpc("check_invite", { p_code: code })); },
+  async signUp({ code, email, password, full_name, badge_number }) {
+    const data = check(await sb.auth.signUp({
+      email: email.trim(), password,
+      options: { data: { invite_code: code.trim().toUpperCase(), full_name, badge_number },
+                 emailRedirectTo: location.origin + location.pathname }
+    }));
+    return { needsConfirm: !data.session };
+  },
+  async resetPassword(email) {
+    check(await sb.auth.resetPasswordForEmail(email.trim(), { redirectTo: location.origin + location.pathname }));
+  },
+  async updatePassword(password) { check(await sb.auth.updateUser({ password })); },
+
+  async me() {
+    return check(await sb.from("profiles").select("*").eq("id", uid).maybeSingle());
+  },
+  async updateMe(fields) {
+    check(await sb.from("profiles").update({ full_name: fields.full_name, phone: fields.phone }).eq("id", uid));
+  },
+  async directoryNames() { return check(await sb.from("member_directory").select("*")); },
+
+  announcements: {
+    async list() { return check(await sb.from("announcements").select("*").order("pinned", { ascending: false }).order("created_at", { ascending: false }).limit(100)); },
+    async create(a) { return check(await sb.from("announcements").insert({ title: a.title, body: a.body, pinned: !!a.pinned }).select().single()); },
+    async remove(id) { check(await sb.from("announcements").delete().eq("id", id)); },
+    async setPinned(id, pinned) { check(await sb.from("announcements").update({ pinned }).eq("id", id)); }
+  },
+
+  polls: {
+    async list() { return check(await sb.rpc("list_polls")); },
+    async create(p) {
+      return check(await sb.rpc("create_poll", { p_title: p.title, p_description: p.description, p_options: p.options, p_opens_at: p.opens_at, p_closes_at: p.closes_at }));
+    },
+    async vote(id, option) { return check(await sb.rpc("cast_vote", { p_poll: id, p_option: option })); },
+    async close(id) { check(await sb.rpc("close_poll", { p_id: id })); },
+    async remove(id) { check(await sb.rpc("delete_poll", { p_id: id })); },
+    async voters(id) { return check(await sb.rpc("poll_voter_list", { p_id: id })); }
+  },
+
+  threads: {
+    async list() { return check(await sb.from("threads").select("*").order("last_activity_at", { ascending: false })); },
+    async create(subject, body) {
+      const t = check(await sb.from("threads").insert({ subject, member_id: uid }).select().single());
+      check(await sb.from("thread_messages").insert({ thread_id: t.id, body, sender_id: uid }));
+      return t.id;
+    },
+    async get(id) {
+      const thread = check(await sb.from("threads").select("*").eq("id", id).maybeSingle());
+      const messages = check(await sb.from("thread_messages").select("*").eq("thread_id", id).order("created_at"));
+      return { thread, messages };
+    },
+    async reply(id, body) { check(await sb.from("thread_messages").insert({ thread_id: id, body, sender_id: uid })); },
+    async setStatus(id, status) { check(await sb.from("threads").update({ status }).eq("id", id)); }
+  },
+
+  posts: {
+    async list() { return check(await sb.from("posts").select("*").order("created_at", { ascending: false }).limit(500)); },
+    async create(p) { return check(await sb.from("posts").insert({ title: p.title || null, body: p.body, parent_id: p.parent_id || null }).select().single()); },
+    async remove(id) { check(await sb.from("posts").delete().eq("id", id)); },
+    async pending() { return check(await sb.from("posts").select("*").eq("status", "pending").order("created_at")); },
+    async moderate(id, approve, reason) { check(await sb.rpc("moderate_post", { p_id: id, p_approve: approve, p_reason: reason || null })); }
+  },
+
+  docs: {
+    async list() { return check(await sb.from("documents").select("*").order("category").order("title")); },
+    async add({ title, category, file, url }) {
+      let file_path = null;
+      if (file) {
+        const safe = file.name.replace(/[^\w.\-]+/g, "_");
+        file_path = `${Date.now()}_${safe}`;
+        check(await sb.storage.from("documents").upload(file_path, file, { contentType: file.type || "application/pdf" }));
+      }
+      check(await sb.from("documents").insert({ title, category: category || "General", file_path, url: url || null }));
+    },
+    async remove(doc) {
+      if (doc.file_path) await sb.storage.from("documents").remove([doc.file_path]);
+      check(await sb.from("documents").delete().eq("id", doc.id));
+    },
+    async open(doc) {
+      if (doc.url) return doc.url;
+      const d = check(await sb.storage.from("documents").createSignedUrl(doc.file_path, 60 * 10));
+      return d.signedUrl;
+    }
+  },
+
+  board: {
+    async list() { return check(await sb.from("board_directory").select("*").order("sort_order").order("name")); },
+    async save(e) {
+      const row = { name: e.name, title: e.title, email: e.email || null, phone: e.phone || null, sort_order: Number(e.sort_order) || 100 };
+      if (e.id) check(await sb.from("board_directory").update(row).eq("id", e.id));
+      else check(await sb.from("board_directory").insert(row));
+    },
+    async remove(id) { check(await sb.from("board_directory").delete().eq("id", id)); }
+  },
+
+  admin: {
+    async members() { return check(await sb.from("profiles").select("*").order("full_name")); },
+    async updateMember(id, role, active, title) { check(await sb.rpc("update_member", { p_id: id, p_role: role, p_active: active, p_title: title || null })); },
+    async invites() { return check(await sb.from("invite_codes").select("*").order("created_at", { ascending: false }).limit(2000)); },
+    async createInvites({ count, people, days }) {
+      return check(await sb.rpc("create_invites", { p_count: count || 0, p_people: people || [], p_days_valid: days || null }));
+    },
+    async revokeInvite(code) { check(await sb.rpc("revoke_invite", { p_code: code })); },
+    async audit() { return check(await sb.from("audit_log").select("*").order("at", { ascending: false }).limit(300)); }
+  },
+
+  ask: {
+    async ask(question, thread_id, history) {
+      const { data, error } = await sb.functions.invoke("ask", { body: { question, thread_id, history } });
+      if (error) {
+        let msg = error.message, extra = {};
+        try { const j = await error.context.json(); msg = j.error || msg; extra = j; } catch {}
+        const e = new Error(friendly(msg)); Object.assign(e, extra); throw e;
+      }
+      return data;
+    },
+    async mine() { return check(await sb.from("ask_log").select("id, thread_id, question, created_at").eq("user_id", uid).is("error", null).order("created_at", { ascending: false }).limit(150)); },
+    async all() { return check(await sb.from("ask_log").select("id, thread_id, user_id, question, answer, sources, quotes_total, quotes_ok, created_at").order("created_at", { ascending: false }).limit(500)); },
+    async thread(thread_id) { return check(await sb.from("ask_log").select("*").eq("thread_id", thread_id).order("created_at")); },
+    async section(citation) {
+      const rows = check(await sb.from("doc_sections").select("id, citation, title, body, page").like("citation", citation.replace(/[%_]/g, "") + "%").order("id").limit(40));
+      return rows.filter(r => r.citation.replace(/ \(part \d+\/\d+\)$/, "") === citation);
+    },
+    async search(q) { return check(await sb.rpc("search_sections", { p_query: q, p_source: "all", p_limit: 10 })); },
+    async counts() { return check(await sb.rpc("doc_counts")); },
+    async load(rows, reset) { return check(await sb.rpc("load_doc_sections", { p_rows: rows, p_reset: reset })); },
+    async settings() { const rows = check(await sb.from("app_settings").select("key, value")); return Object.fromEntries(rows.map(r => [r.key, r.value])); },
+    async setSetting(key, value) { check(await sb.rpc("set_setting", { p_key: key, p_value: value })); }
+  },
+
+  push: {
+    async saveSubscription(sub) {
+      const j = sub.toJSON();
+      check(await sb.from("push_subscriptions").upsert({ user_id: uid, endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth }, { onConflict: "endpoint" }));
+    },
+    async removeSubscription(endpoint) { await sb.from("push_subscriptions").delete().eq("endpoint", endpoint); },
+    // Ask the server to send a push. The server writes the message text itself.
+    async notify(type, id) {
+      if (!C.vapidPublicKey) return;
+      try { await sb.functions.invoke("notify", { body: { type, id } }); } catch (e) { console.warn("notify failed", e); }
+    }
+  }
+};

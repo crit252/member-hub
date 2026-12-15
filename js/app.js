@@ -1,0 +1,1145 @@
+// =====================================================================
+//  Union Member App — all screens
+// =====================================================================
+const C = window.APP_CONFIG;
+const DEMO = !C.supabaseUrl || !C.supabaseAnonKey;
+const { api } = await import(DEMO ? "./api-demo.js" : "./api-supabase.js");
+
+// ---------- tiny safe-HTML templating ----------
+class Raw { constructor(s) { this.s = s; } toString() { return this.s; } }
+const raw = s => new Raw(s);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const rend = v => v == null || v === false ? "" : v instanceof Raw ? v.s : Array.isArray(v) ? v.map(rend).join("") : esc(v);
+function html(strings, ...vals) { let o = ""; strings.forEach((s, i) => { o += s; if (i < vals.length) o += rend(vals[i]); }); return raw(o); }
+// user text with line breaks only (safe inside a clickable card)
+const plain = s => raw(esc(s || "").replace(/\n/g, "<br>"));
+// user text → escaped, with line breaks and clickable links
+const text = s => raw(esc(s || "").replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener noreferrer">$1</a>').replace(/\n/g, "<br>"));
+
+// ---------- icons ----------
+const I = {
+  logo: raw(`<svg class="logo" viewBox="0 0 64 64" aria-hidden="true"><path d="M32 3 8 11v18c0 15 10.2 27.6 24 32 13.8-4.4 24-17 24-32V11L32 3z" fill="#c9a227"/><path d="M32 8 13 14.4V29c0 12.3 8.1 22.7 19 26.6 10.9-3.9 19-14.3 19-26.6V14.4L32 8z" fill="#0b2545"/><path d="m32 17 4.1 8.6 9.4 1.2-6.9 6.5 1.8 9.3L32 38.1l-8.4 4.5 1.8-9.3-6.9-6.5 9.4-1.2z" fill="#c9a227"/></svg>`),
+  home: raw(`<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>`),
+  vote: raw(`<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 12 2 2 4-4"/><path d="M5 7V4a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3"/><rect x="3" y="7" width="18" height="14" rx="2"/></svg>`),
+  board: raw(`<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 9h8M8 13h5"/></svg>`),
+  community: raw(`<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.5 3.4-5.5 6.5-5.5s5.7 2 6.5 5.5"/><circle cx="17" cy="9" r="2.5"/><path d="M16 14.6c2.6-.3 4.8 1.4 5.5 4.4"/></svg>`),
+  more: raw(`<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg>`),
+  lock: raw(`<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>`),
+  shield: raw(`<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5z"/><path d="m9 12 2 2 4-4"/></svg>`),
+  check: raw(`<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>`),
+  back: raw(`<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>`),
+  chev: raw(`<svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m9 6 6 6-6 6"/></svg>`),
+  card: raw(`<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="5" width="20" height="14" rx="2"/><circle cx="8" cy="12" r="2.5"/><path d="M13 10h6M13 14h4"/></svg>`),
+  doc: raw(`<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h6"/></svg>`),
+  people: raw(`<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6"/></svg>`),
+  bell: raw(`<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>`),
+  info: raw(`<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>`),
+  gear: raw(`<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>`),
+  user: raw(`<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>`),
+  key: raw(`<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="7.5" cy="15.5" r="4.5"/><path d="m10.7 12.3 9.3-9.3M17 6l3 3M15 8l2 2"/></svg>`),
+  out: raw(`<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg>`),
+  phone: raw(`<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z"/></svg>`),
+  mail: raw(`<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-10 6L2 7"/></svg>`),
+  download: raw(`<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>`)
+};
+
+// ---------- helpers ----------
+const $ = (sel, root = document) => root.querySelector(sel);
+const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
+const fmtDate = d => new Date(d).toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+const fmtDay = d => new Date(d).toLocaleDateString(undefined, { month: "long", day: "numeric", year: "numeric" });
+function ago(d) {
+  const s = (Date.now() - new Date(d)) / 1000;
+  if (s < 60) return "just now"; if (s < 3600) return Math.floor(s / 60) + "m ago"; if (s < 86400) return Math.floor(s / 3600) + "h ago";
+  if (s < 86400 * 7) return Math.floor(s / 86400) + "d ago"; return new Date(d).toLocaleDateString();
+}
+function until(d) {
+  const s = (new Date(d) - Date.now()) / 1000; if (s <= 0) return "now";
+  if (s < 3600) return Math.ceil(s / 60) + " min"; if (s < 86400) return Math.round(s / 3600) + " hours"; return Math.round(s / 86400) + " days";
+}
+function toast(msg, ms = 2800) { $$(".toast").forEach(x => x.remove()); const t = document.createElement("div"); t.className = "toast"; t.textContent = msg; document.body.appendChild(t); setTimeout(() => t.remove(), ms); }
+function modal(content, mount) {
+  const w = document.createElement("div"); w.className = "modal-wrap";
+  w.innerHTML = `<div class="modal" role="dialog" aria-modal="true">${rend(content)}</div>`;
+  const close = () => w.remove();
+  w.addEventListener("click", e => { if (e.target === w || e.target.closest("[data-close]")) close(); });
+  document.body.appendChild(w); mount && mount(w.firstElementChild, close);
+  const f = w.querySelector("input,textarea,select"); f && setTimeout(() => f.focus(), 50);
+  return close;
+}
+function confirmBox(title, msg, ok = "Confirm", danger = false) {
+  return new Promise(res => {
+    modal(html`<h2>${title}</h2><p class="muted">${msg}</p><div class="btn-row" style="margin-top:16px"><button class="btn btn-ghost" data-close>Cancel</button><button class="btn ${danger ? "btn-danger" : "btn-primary"}" id="ok">${ok}</button></div>`,
+      (m, close) => { $("#ok", m).onclick = () => { close(); res(true); }; m.parentElement.addEventListener("click", e => { if (e.target === m.parentElement || e.target.closest("[data-close]")) res(false); }); });
+  });
+}
+async function busy(btn, fn) {
+  const label = btn.innerHTML; btn.disabled = true; btn.innerHTML = "Please wait…";
+  try { return await fn(); } catch (e) { toast(e.message || "Something went wrong"); throw e; } finally { btn.disabled = false; btn.innerHTML = label; }
+}
+const roleLabel = r => ({ member: "Member", board: "Board", admin: "Admin" }[r] || r);
+const isStandalone = () => matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+const appUrl = () => location.origin + location.pathname;
+
+// ---------- state ----------
+const S = { session: null, me: null, names: new Map(), recovery: false, counts: { votes: 0, board: 0, mod: 0 } };
+const isBoard = () => ["board", "admin"].includes(S.me?.role);
+const isAdmin = () => S.me?.role === "admin";
+const nameOf = id => S.names.get(id)?.full_name || (id === S.me?.id ? S.me.full_name : "Former member");
+let deferredInstall = null;
+addEventListener("beforeinstallprompt", e => { e.preventDefault(); deferredInstall = e; });
+
+// =====================================================================
+//  SHELL
+// =====================================================================
+const app = document.getElementById("app");
+document.title = C.appName;
+
+async function boot() {
+  if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+  S.session = await api.init(async (event, session) => {
+    if (event === "PASSWORD_RECOVERY") { S.recovery = true; }
+    const was = !!S.session; S.session = session;
+    if (!session) { S.me = null; render(); return; }
+    if (!was || event === "SIGNED_IN" || event === "USER_UPDATED") { await loadMe(); render(); }
+  });
+  if (S.session) await loadMe();
+  addEventListener("hashchange", render);
+  render();
+}
+
+async function loadMe() {
+  try {
+    S.me = await api.me();
+    if (S.me?.active) {
+      (await api.directoryNames()).forEach(n => S.names.set(n.id, n));
+      resubscribePush();
+    }
+  } catch (e) { console.error(e); S.me = null; }
+}
+
+async function refreshCounts() {
+  try {
+    const polls = await api.polls.list();
+    S.counts.votes = polls.filter(p => p.status === "open" && !p.my_receipt).length;
+    if (isBoard()) S.counts.board = (await api.threads.list()).filter(t => t.awaiting_board && t.status === "open").length;
+    if (isAdmin()) S.counts.mod = (await api.posts.pending()).length;
+    paintTabs();
+  } catch {}
+}
+
+function demoBar() {
+  if (!DEMO) return "";
+  return html`<div class="demo-bar"><b>DEMO MODE</b> — sample data only.
+    ${S.session ? html`View as <select id="demoRole"><option value="member">Member</option><option value="board">Board member</option><option value="admin">Administrator</option></select>` : ""}
+    <button id="demoReset">Reset demo</button></div>`;
+}
+
+const ROUTES = [
+  [/^#?\/?$/, () => viewHome()], [/^#\/home$/, () => viewHome()],
+  [/^#\/votes$/, () => viewVotes()], [/^#\/votes\/new$/, () => viewNewPoll()], [/^#\/votes\/(.+)$/, m => viewPoll(m[1])],
+  [/^#\/ask$/, () => viewAsk()], [/^#\/ask\/log$/, () => viewAskLog()], [/^#\/ask\/t\/(.+)$/, m => viewAsk(m[1])], [/^#\/admin\/ask$/, () => viewAskSetup()],
+  [/^#\/board$/, () => viewThreads()], [/^#\/board\/(.+)$/, m => viewThread(m[1])],
+  [/^#\/community$/, () => viewCommunity()], [/^#\/community\/(.+)$/, m => viewPost(m[1])],
+  [/^#\/more$/, () => viewMore()], [/^#\/card$/, () => viewCard()], [/^#\/docs$/, () => viewDocs()], [/^#\/directory$/, () => viewDirectory()],
+  [/^#\/notifications$/, () => viewNotifications()], [/^#\/about$/, () => viewAbout()], [/^#\/profile$/, () => viewProfile()], [/^#\/install$/, () => viewInstall()],
+  [/^#\/admin$/, () => viewAdmin()], [/^#\/admin\/members$/, () => viewAdminMembers()], [/^#\/admin\/invites$/, () => viewAdminInvites()],
+  [/^#\/admin\/moderation$/, () => viewModeration()], [/^#\/admin\/audit$/, () => viewAudit()], [/^#\/admin\/push$/, () => viewPushSetup()]
+];
+const TAB_OF = h => h.startsWith("#/votes") ? "votes" : (h.startsWith("#/board") || h.startsWith("#/ask")) ? "ask" : h.startsWith("#/community") ? "community" : (h === "" || h === "#/" || h.startsWith("#/home")) ? "home" : "more";
+
+let renderSeq = 0;
+async function render() {
+  const seq = ++renderSeq;
+  $$(".modal-wrap").forEach(m => m.remove());
+  if (!S.session || S.recovery) return renderAuth();
+  if (!S.me || !S.me.active) return renderInactive();
+  const h = location.hash || "#/home";
+  const route = ROUTES.find(([re]) => re.test(h));
+  const tab = TAB_OF(h);
+  app.innerHTML = rend(html`${demoBar()}<header class="topbar" id="top"></header><main id="view"><div class="spinner"></div></main>
+    <nav class="tabbar" id="tabs" aria-label="Main">
+      <a href="#/home" data-tab="home">${I.home}Home</a><a href="#/votes" data-tab="votes">${I.vote}Votes</a>
+      <a href="${isBoard() ? "#/ask" : "#/board"}" data-tab="ask">${I.board}Ask</a><a href="#/community" data-tab="community">${I.community}Community</a>
+      <a href="#/more" data-tab="more">${I.more}More</a></nav>`);
+  $$("#tabs a").forEach(a => a.classList.toggle("active", a.dataset.tab === tab));
+  bindDemo(); paintTabs();
+  let v;
+  try { v = await (route ? route[1](h.match(route[0])) : viewHome()); }
+  catch (e) { console.error(e); v = { title: "Error", back: true, body: html`<div class="err">${e.message || "Something went wrong."}</div>` }; }
+  if (seq !== renderSeq) return;
+  $("#top").innerHTML = rend(v.back
+    ? html`<button class="back" id="backBtn" aria-label="Back">${I.back}</button><div class="grow"><div class="t1">${v.title}</div></div>`
+    : html`${I.logo}<div class="grow"><div class="t1">${C.appName}</div><div class="t2">${C.unitName}</div></div>`);
+  $("#backBtn")?.addEventListener("click", () => history.length > 1 ? history.back() : (location.hash = "#/home"));
+  const main = $("#view"); main.innerHTML = rend(v.body); v.mount && v.mount(main);
+  window.scrollTo(0, 0);
+  refreshCounts();
+}
+function paintTabs() {
+  const set = (tab, n) => { const a = $(`#tabs a[data-tab="${tab}"]`); if (!a) return; a.querySelector(".pip")?.remove(); if (n > 0) a.insertAdjacentHTML("beforeend", `<span class="pip">${n}</span>`); };
+  set("votes", S.counts.votes); set("ask", S.counts.board); set("more", S.counts.mod);
+}
+function bindDemo() {
+  if (!DEMO) return;
+  const sel = $("#demoRole"); if (sel) { sel.value = api.demoRole(); sel.onchange = async () => { api.demoSwitch(sel.value); await loadMe(); S.counts = { votes: 0, board: 0, mod: 0 }; render(); }; }
+  const r = $("#demoReset"); if (r) r.onclick = () => { api.demoReset(); location.hash = "#/home"; location.reload(); };
+}
+
+// =====================================================================
+//  SIGN IN / JOIN
+// =====================================================================
+function renderAuth() {
+  const recovering = S.recovery;
+  app.innerHTML = rend(html`${demoBar()}<div class="auth">
+    <div class="brand">${I.logo}<h1>${C.appName}</h1><p>${C.unitName}</p></div>
+    <div class="panel" id="panel"></div>
+    <div class="trust"><span>${I.lock} Members only</span><span>${I.shield} Secret ballot voting</span><span>${I.check} No ads, no tracking</span></div>
+  </div>`);
+  bindDemo();
+  const panel = $("#panel");
+  if (recovering) return showReset(panel);
+  showSignIn(panel);
+}
+function authTabs(on) {
+  return html`<div class="tabs"><button data-t="in" class="${on === "in" ? "on" : ""}">Sign in</button><button data-t="join" class="${on === "join" ? "on" : ""}">Join with invite code</button></div>`;
+}
+function wireTabs(panel) { $$(".tabs button", panel).forEach(b => b.onclick = () => b.dataset.t === "in" ? showSignIn(panel) : showJoin(panel)); }
+
+function showSignIn(panel) {
+  panel.innerHTML = rend(html`${authTabs("in")}
+    <form id="f"><label for="em">Email</label><input id="em" type="email" autocomplete="email" required>
+    <label for="pw">Password</label><input id="pw" type="password" autocomplete="current-password" required>
+    <div id="msg"></div>
+    <button class="btn btn-primary btn-block" style="margin-top:16px">Sign in</button></form>
+    <p class="center small" style="margin-top:14px"><a href="#" id="forgot">Forgot password?</a></p>
+    ${DEMO ? html`<div class="note">Demo: type any email and password.</div>` : ""}
+    ${C.supportEmail ? html`<p class="center small muted">Locked out? Email <a href="mailto:${C.supportEmail}">${C.supportEmail}</a></p>` : ""}`);
+  wireTabs(panel);
+  $("#f", panel).onsubmit = async e => {
+    e.preventDefault(); const btn = e.submitter || $("button.btn", panel);
+    try { await busy(btn, () => api.signIn($("#em").value, $("#pw").value)); } catch (err) { $("#msg").innerHTML = rend(html`<div class="err">${err.message}</div>`); }
+  };
+  $("#forgot", panel).onclick = e => { e.preventDefault(); showForgot(panel); };
+}
+function showForgot(panel) {
+  panel.innerHTML = rend(html`<h2>Reset your password</h2><p class="muted small">We'll email you a link to set a new password.</p>
+    <form id="f"><label for="em">Email</label><input id="em" type="email" required><div id="msg"></div>
+    <button class="btn btn-primary btn-block" style="margin-top:16px">Send reset link</button></form>
+    <p class="center small" style="margin-top:14px"><a href="#" id="bk">Back to sign in</a></p>`);
+  $("#bk", panel).onclick = e => { e.preventDefault(); showSignIn(panel); };
+  $("#f", panel).onsubmit = async e => {
+    e.preventDefault();
+    try { await busy(e.submitter, () => api.resetPassword($("#em").value)); $("#msg").innerHTML = rend(html`<div class="ok">If that email has an account, a reset link is on its way. Check your inbox (and spam folder).</div>`); }
+    catch (err) { $("#msg").innerHTML = rend(html`<div class="err">${err.message}</div>`); }
+  };
+}
+function showReset(panel) {
+  panel.innerHTML = rend(html`<h2>Choose a new password</h2>
+    <form id="f"><label for="p1">New password</label><input id="p1" type="password" minlength="8" autocomplete="new-password" required>
+    <label for="p2">Confirm new password</label><input id="p2" type="password" minlength="8" autocomplete="new-password" required>
+    <div id="msg"></div><button class="btn btn-primary btn-block" style="margin-top:16px">Save password</button></form>`);
+  $("#f", panel).onsubmit = async e => {
+    e.preventDefault();
+    if ($("#p1").value !== $("#p2").value) return $("#msg").innerHTML = rend(html`<div class="err">Passwords don't match.</div>`);
+    try { await busy(e.submitter, () => api.updatePassword($("#p1").value)); S.recovery = false; toast("Password updated"); location.hash = "#/home"; await loadMe(); render(); }
+    catch (err) { $("#msg").innerHTML = rend(html`<div class="err">${err.message}</div>`); }
+  };
+}
+function showJoin(panel, prefill = "") {
+  panel.innerHTML = rend(html`${authTabs("join")}
+    <p class="small muted" style="margin-top:8px">The board gives each member a one-time invite code. It confirms you're a member.</p>
+    <form id="f"><label for="code">Invite code</label>
+    <input id="code" autocomplete="one-time-code" autocapitalize="characters" placeholder="XXXX-XXXX-XXXX" value="${prefill}" required style="text-transform:uppercase;letter-spacing:.08em;font-weight:700">
+    <div id="msg"></div><button class="btn btn-primary btn-block" style="margin-top:16px">Continue</button></form>
+    ${DEMO ? html`<div class="note">Demo: use code <b>DEMO-DEMO-DEMO</b></div>` : ""}`);
+  wireTabs(panel);
+  $("#f", panel).onsubmit = async e => {
+    e.preventDefault(); const code = $("#code").value.trim().toUpperCase();
+    try {
+      const r = await busy(e.submitter, () => api.checkInvite(code));
+      if (!r.valid) return $("#msg").innerHTML = rend(html`<div class="err">That code isn't valid or has already been used. Check for typos, or ask the board for a new one.</div>`);
+      showJoinDetails(panel, code, r);
+    } catch (err) { $("#msg").innerHTML = rend(html`<div class="err">${err.message}</div>`); }
+  };
+}
+function showJoinDetails(panel, code, inv) {
+  panel.innerHTML = rend(html`<h2>Create your account</h2><div class="ok">${I.check} Invite code accepted</div>
+    <form id="f">
+      <label for="nm">Full name</label><input id="nm" autocomplete="name" value="${inv.full_name || ""}" ${inv.full_name ? "readonly" : ""} required>
+      <label for="bd">Badge / employee # <span class="muted">(optional)</span></label><input id="bd" value="${inv.badge_number || ""}" ${inv.badge_number ? "readonly" : ""}>
+      <label for="em">Email</label><input id="em" type="email" autocomplete="email" required>
+      <div class="hint">Use a personal email, not a work email.</div>
+      <label for="p1">Create password</label><input id="p1" type="password" minlength="8" autocomplete="new-password" required>
+      <div class="hint">At least 8 characters.</div>
+      <label for="p2">Confirm password</label><input id="p2" type="password" minlength="8" autocomplete="new-password" required>
+      <label class="check"><input type="checkbox" id="ag" required> I am a member of ${C.shortName} and will keep union business in this app confidential.</label>
+      <div id="msg"></div><button class="btn btn-primary btn-block" style="margin-top:8px">Create account</button>
+    </form><p class="center small" style="margin-top:14px"><a href="#" id="bk">Use a different code</a></p>`);
+  $("#bk", panel).onclick = e => { e.preventDefault(); showJoin(panel); };
+  $("#f", panel).onsubmit = async e => {
+    e.preventDefault();
+    if ($("#p1").value !== $("#p2").value) return $("#msg").innerHTML = rend(html`<div class="err">Passwords don't match.</div>`);
+    try {
+      const r = await busy(e.submitter, () => api.signUp({ code, email: $("#em").value, password: $("#p1").value, full_name: $("#nm").value.trim(), badge_number: $("#bd").value.trim() }));
+      if (r.needsConfirm) panel.innerHTML = rend(html`<h2>Check your email</h2><p>We sent a confirmation link to <b>${$("#em").value}</b>. Tap it to finish, then sign in.</p>`);
+    } catch (err) { $("#msg").innerHTML = rend(html`<div class="err">${err.message}</div>`); }
+  };
+}
+function renderInactive() {
+  app.innerHTML = rend(html`<div class="auth"><div class="brand">${I.logo}<h1>${C.appName}</h1></div>
+    <div class="panel"><h2>Access paused</h2><p class="muted">Your member access is currently inactive. If you think this is a mistake, please contact a board member${C.supportEmail ? html` at <a href="mailto:${C.supportEmail}">${C.supportEmail}</a>` : ""}.</p>
+    <button class="btn btn-ghost btn-block" id="so">Sign out</button></div></div>`);
+  $("#so").onclick = () => api.signOut();
+}
+
+// =====================================================================
+//  HOME
+// =====================================================================
+async function viewHome() {
+  const [anns, polls] = await Promise.all([api.announcements.list(), api.polls.list()]);
+  const waiting = polls.filter(p => p.status === "open" && !p.my_receipt);
+  const hour = new Date().getHours();
+  const greet = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
+  const showInstall = !isStandalone() && !localStorage.getItem("hideInstall");
+  const pushOff = C.vapidPublicKey && "PushManager" in window && Notification.permission === "default" && isStandalone();
+  return {
+    body: html`
+      <h1 style="margin-top:4px">${greet}, ${(S.me.full_name || "").split(" ")[0]}</h1>
+      ${showInstall ? html`<div class="card install"><div class="row"><div class="icon-bubble">${I.download}</div><div class="grow"><b>Add this app to your home screen</b><div class="small muted">One tap to open, and you'll get vote alerts.</div></div></div>
+        <div class="btn-row" style="margin-top:12px"><a class="btn btn-sm btn-primary" href="#/install">Show me how</a><button class="btn btn-sm btn-ghost" id="hideInst">Not now</button></div></div>` : ""}
+      ${pushOff ? html`<div class="card install"><div class="row"><div class="icon-bubble">${I.bell}</div><div class="grow"><b>Turn on notifications</b><div class="small muted">Get alerted when a vote opens or the board replies.</div></div><a class="btn btn-sm btn-primary" href="#/notifications">Turn on</a></div></div>` : ""}
+      ${waiting.map(p => html`<div class="card callout"><div class="small" style="opacity:.8">VOTE OPEN · closes in ${until(p.closes_at)}</div><h2 style="margin:6px 0 12px">${p.title}</h2><a class="btn btn-sm" href="#/votes/${p.id}">Cast your secret ballot</a></div>`)}
+      <div class="section-title"><h2>Announcements</h2>${isBoard() ? html`<button class="btn btn-sm btn-primary" id="newAnn">+ New</button>` : ""}</div>
+      ${anns.length ? anns.map(a => html`
+        <article class="card ${a.pinned ? "pinned" : ""}" data-ann="${a.id}">
+          <div class="meta">${a.pinned ? html`<span class="badge b-gold">Pinned</span>` : ""}<span>${nameOf(a.author_id)}</span><span>·</span><span>${ago(a.created_at)}</span></div>
+          <h2>${a.title}</h2><div class="body clamp">${text(a.body)}</div>
+          ${isBoard() ? html`<div class="btn-row" style="margin-top:10px"><button class="btn btn-sm btn-ghost" data-pin="${a.id}" data-v="${a.pinned ? "" : "1"}">${a.pinned ? "Unpin" : "Pin to top"}</button><button class="btn btn-sm btn-danger" data-del="${a.id}">Delete</button></div>` : ""}
+        </article>`) : html`<div class="empty">No announcements yet.</div>`}`,
+    mount(root) {
+      $("#hideInst", root)?.addEventListener("click", () => { localStorage.setItem("hideInstall", "1"); render(); });
+      $$(".body.clamp", root).forEach(b => b.addEventListener("click", () => b.classList.toggle("clamp")));
+      $("#newAnn", root)?.addEventListener("click", newAnnouncement);
+      $$("[data-pin]", root).forEach(b => b.onclick = async () => { await api.announcements.setPinned(b.dataset.pin, !!b.dataset.v); render(); });
+      $$("[data-del]", root).forEach(b => b.onclick = async () => { if (await confirmBox("Delete announcement?", "This removes it for everyone.", "Delete", true)) { await api.announcements.remove(b.dataset.del); render(); } });
+    }
+  };
+}
+function newAnnouncement() {
+  modal(html`<h2>New announcement</h2><form id="f">
+    <label for="t">Title</label><input id="t" maxlength="200" required>
+    <label for="b">Message</label><textarea id="b" required></textarea>
+    <label class="check"><input type="checkbox" id="pin"> Pin to top</label>
+    ${C.vapidPublicKey ? html`<label class="check"><input type="checkbox" id="push" checked> Send a push notification to all members</label>` : ""}
+    <div class="btn-row"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary">Post</button></div></form>`,
+    (m, close) => $("#f", m).onsubmit = async e => {
+      e.preventDefault();
+      const a = await busy(e.submitter, () => api.announcements.create({ title: $("#t", m).value.trim(), body: $("#b", m).value.trim(), pinned: $("#pin", m).checked }));
+      if ($("#push", m)?.checked) api.push.notify("announcement", a.id);
+      close(); toast("Announcement posted"); render();
+    });
+}
+
+// =====================================================================
+//  VOTES
+// =====================================================================
+const statusBadge = s => html`<span class="badge b-${s}">${{ open: "Open", upcoming: "Upcoming", closed: "Closed" }[s]}</span>`;
+async function viewVotes() {
+  const polls = await api.polls.list();
+  const group = st => polls.filter(p => p.status === st);
+  const card = p => html`<a class="card tap" href="#/votes/${p.id}">
+      <div class="meta">${statusBadge(p.status)}${p.my_receipt ? html`<span class="badge b-open">${I.check} You voted</span>` : p.status === "open" ? html`<span class="badge b-rejected">Your vote needed</span>` : ""}</div>
+      <h2>${p.title}</h2>
+      <div class="small muted">${p.status === "open" ? `Closes ${fmtDate(p.closed_early_at || p.closes_at)} · in ${until(p.closes_at)}` : p.status === "upcoming" ? `Opens ${fmtDate(p.opens_at)}` : `Closed ${fmtDate(p.closed_early_at || p.closes_at)}`}</div>
+      <div class="turnout"><span>${p.turnout} of ${p.eligible} members voted</span><span>${p.eligible ? Math.round(100 * p.turnout / p.eligible) : 0}% turnout</span></div></a>`;
+  const sec = (label, list) => list.length ? html`<div class="section-title"><h2>${label}</h2></div>${list.map(card)}` : "";
+  return {
+    body: html`
+      <div class="secret-seal">${I.shield}<div><b>Secret ballot.</b> The app records <i>that</i> you voted, never <i>how</i>. Results are hidden from everyone, including the board, until voting closes. <a href="#/about">How it works</a></div></div>
+      ${isAdmin() ? html`<a class="btn btn-primary btn-block" href="#/votes/new">+ Create a new vote</a>` : ""}
+      ${polls.length ? html`${sec("Open now", group("open"))}${sec("Coming up", group("upcoming"))}${sec("Past votes", group("closed"))}` : html`<div class="empty">No votes yet. You'll be notified when one opens.</div>`}`
+  };
+}
+
+async function viewPoll(id) {
+  const polls = await api.polls.list();
+  const p = polls.find(x => x.id === id);
+  if (!p) return { title: "Vote", back: true, body: html`<div class="empty">This vote wasn't found.</div>` };
+  let body;
+  const tl = html`<div class="small muted" style="margin:6px 0 12px">Opens ${fmtDate(p.opens_at)}<br>${p.closed_early_at ? `Closed early ${fmtDate(p.closed_early_at)}` : `Closes ${fmtDate(p.closes_at)}`}</div>`;
+  if (p.status === "closed") {
+    const total = (p.results || []).reduce((a, b) => a + b, 0);
+    const max = Math.max(...(p.results || [0]));
+    body = html`<div class="section-title"><h2>Final results</h2></div>
+      <div class="card">${p.options.map((o, i) => { const n = p.results?.[i] || 0; const pct = total ? Math.round(100 * n / total) : 0;
+        return html`<div class="result"><div class="lbl"><span>${o}${n === max && n > 0 ? " ✓" : ""}</span><span>${n} · ${pct}%</span></div><div class="bar ${n === max && n > 0 ? "win" : ""}"><span style="width:${pct}%"></span></div></div>`; })}
+      <div class="turnout"><span>${total} ballots cast</span><span>${p.turnout} of ${p.eligible} members (${p.eligible ? Math.round(100 * p.turnout / p.eligible) : 0}%)</span></div></div>
+      ${p.my_receipt ? html`<p class="small muted center">You voted · receipt <span class="receipt">${p.my_receipt}</span></p>` : ""}`;
+  } else if (p.status === "upcoming") {
+    body = html`<div class="card center"><p><b>Voting opens ${fmtDate(p.opens_at)}</b></p><p class="muted small">Choices: ${p.options.join(" · ")}</p></div>`;
+  } else if (p.my_receipt) {
+    body = html`<div class="card center"><div style="font-size:42px">🗳️</div><h2>Your ballot is in</h2><p class="muted">Your vote was counted. Nobody can see how you voted. Results appear here when voting closes ${fmtDate(p.closes_at)}.</p>
+      <p class="small muted">Your receipt</p><div class="receipt">${p.my_receipt}</div></div>`;
+  } else {
+    body = html`<form class="card" id="vf"><h3>Your choice</h3>
+      ${p.options.map((o, i) => html`<label class="option"><input type="radio" name="opt" value="${i}" required> ${o}</label>`)}
+      <div class="secret-seal">${I.lock}<div>Your choice is added to the count anonymously. Once you submit, it can't be changed.</div></div>
+      <button class="btn btn-gold btn-block">Submit secret ballot</button></form>`;
+  }
+  return {
+    title: "Vote", back: true,
+    body: html`<div class="meta">${statusBadge(p.status)}</div><h1>${p.title}</h1>${tl}
+      ${p.description ? html`<div class="card"><div class="body">${text(p.description)}</div></div>` : ""}
+      ${body}
+      ${p.status !== "closed" ? html`<div class="turnout"><span>${p.turnout} of ${p.eligible} members have voted</span><span>${p.eligible ? Math.round(100 * p.turnout / p.eligible) : 0}%</span></div>` : ""}
+      ${isAdmin() ? html`<div class="section-title"><h2>Admin</h2></div><div class="btn-row">
+        <button class="btn btn-sm btn-ghost" id="who">Who has voted</button>
+        ${p.status !== "closed" ? html`<button class="btn btn-sm btn-ghost" id="closeP">Close voting now</button>` : ""}
+        ${p.turnout === 0 ? html`<button class="btn btn-sm btn-danger" id="delP">Delete</button>` : ""}</div>
+        <p class="hint">The voter list shows names only. Choices are never stored with names.</p>` : ""}`,
+    mount(root) {
+      $$(".option input", root).forEach(r => r.onchange = () => $$(".option", root).forEach(o => o.classList.toggle("sel", o.contains(r) ? r.checked : false)));
+      const vf = $("#vf", root);
+      if (vf) vf.onsubmit = async e => {
+        e.preventDefault(); const sel = vf.querySelector("input:checked"); if (!sel) return;
+        const choice = p.options[+sel.value];
+        if (!await confirmBox("Submit your ballot?", `You are voting: “${choice}”. This can't be changed after you submit.`, "Submit ballot")) return;
+        const r = await busy(e.submitter, () => api.polls.vote(p.id, +sel.value));
+        toast("Ballot recorded · receipt " + r.receipt, 4000); render();
+      };
+      $("#who", root)?.addEventListener("click", async () => {
+        const v = await api.polls.voters(p.id);
+        modal(html`<h2>Members who voted (${v.length})</h2><p class="hint">This is a sign-in sheet. It does not show anyone's choice.</p>
+          <table class="simple">${v.map(x => html`<tr><td>${x.full_name}</td><td class="muted">${x.badge_number || ""}</td></tr>`)}</table>
+          <button class="btn btn-ghost btn-block" style="margin-top:12px" data-close>Close</button>`);
+      });
+      $("#closeP", root)?.addEventListener("click", async () => { if (await confirmBox("Close voting now?", "Members will no longer be able to vote, and results will be shown to everyone. This is recorded in the audit log.", "Close voting", true)) { await api.polls.close(p.id); render(); } });
+      $("#delP", root)?.addEventListener("click", async () => { if (await confirmBox("Delete this vote?", "Only possible because no one has voted yet.", "Delete", true)) { await api.polls.remove(p.id); location.hash = "#/votes"; } });
+    }
+  };
+}
+
+function localInput(d) { const z = new Date(d); z.setMinutes(z.getMinutes() - z.getTimezoneOffset()); return z.toISOString().slice(0, 16); }
+async function viewNewPoll() {
+  if (!isAdmin()) return { title: "New vote", back: true, body: html`<div class="err">Only administrators can create votes.</div>` };
+  const close = new Date(Date.now() + 7 * 864e5); close.setHours(17, 0, 0, 0);
+  return {
+    title: "New vote", back: true,
+    body: html`<form id="f" class="card">
+      <label for="t">Motion / question</label><input id="t" maxlength="300" required placeholder="Motion: Approve the 2027 budget">
+      <label for="d">Details <span class="muted">(optional)</span></label><textarea id="d" placeholder="Background, who made the motion, where to find documents…"></textarea>
+      <label>Choices</label>
+      <div class="btn-row" style="margin-bottom:8px"><button type="button" class="btn btn-sm btn-ghost" data-preset="Yes|No|Abstain">Yes / No / Abstain</button><button type="button" class="btn btn-sm btn-ghost" data-preset="Yes|No">Yes / No</button><button type="button" class="btn btn-sm btn-ghost" data-preset="Approve|Reject">Approve / Reject</button></div>
+      <textarea id="o" style="min-height:100px" required>Yes\nNo\nAbstain</textarea><div class="hint">One choice per line (2 to 10).</div>
+      <label for="op">Voting opens</label><input id="op" type="datetime-local" value="${localInput(new Date())}" required>
+      <label for="cl">Voting closes</label><input id="cl" type="datetime-local" value="${localInput(close)}" required>
+      <div class="note small">Once published, the wording and choices <b>cannot be edited</b>. This protects the integrity of the vote. Double-check before publishing.</div>
+      ${C.vapidPublicKey ? html`<label class="check"><input type="checkbox" id="push" checked> Notify all members when published</label>` : ""}
+      <button class="btn btn-primary btn-block">Publish vote</button></form>`,
+    mount(root) {
+      $$("[data-preset]", root).forEach(b => b.onclick = () => $("#o", root).value = b.dataset.preset.split("|").join("\n"));
+      $("#f", root).onsubmit = async e => {
+        e.preventDefault();
+        const options = $("#o", root).value.split("\n").map(s => s.trim()).filter(Boolean);
+        if (options.length < 2 || options.length > 10) return toast("Please enter 2 to 10 choices.");
+        const title = $("#t", root).value.trim();
+        if (!await confirmBox("Publish this vote?", `“${title}” with choices: ${options.join(", ")}. It can't be edited after publishing.`, "Publish")) return;
+        const id = await busy(e.submitter, () => api.polls.create({ title, description: $("#d", root).value.trim(), options,
+          opens_at: new Date($("#op", root).value).toISOString(), closes_at: new Date($("#cl", root).value).toISOString() }));
+        if ($("#push", root)?.checked) api.push.notify("poll", id);
+        toast("Vote published"); location.hash = "#/votes/" + id;
+      };
+    }
+  };
+}
+
+// =====================================================================
+//  ASK THE BOARD
+// =====================================================================
+let threadFilter = "waiting";
+async function viewThreads() {
+  const all = await api.threads.list();
+  let list = all;
+  if (isBoard()) list = threadFilter === "waiting" ? all.filter(t => t.awaiting_board && t.status === "open") : threadFilter === "mine" ? all.filter(t => t.member_id === S.me.id) : threadFilter === "closed" ? all.filter(t => t.status === "closed") : all;
+  return {
+    body: html`${isBoard() ? askSeg("board") : ""}
+      <div class="card"><div class="row"><div class="icon-bubble">${I.lock}</div><div class="grow"><b>Private line to the board</b><div class="small muted">Ask a question or raise a concern. Only board members can read your messages. Other members can't see them.</div></div></div>
+      <button class="btn btn-primary btn-block" style="margin-top:12px" id="newT">+ New message to the board</button></div>
+      ${isBoard() ? html`<div class="seg">${[["waiting", "Needs reply"], ["all", "All"], ["mine", "My own"], ["closed", "Closed"]].map(([k, l]) => html`<button data-f="${k}" class="${threadFilter === k ? "on" : ""}">${l}</button>`)}</div>` : html`<div class="section-title"><h2>Your conversations</h2></div>`}
+      ${list.length ? html`<div class="card list">${list.map(t => html`<a class="item" href="#/board/${t.id}">
+          <div class="grow"><div style="font-weight:700">${t.subject}</div>
+          <div class="small muted">${isBoard() ? html`${nameOf(t.member_id)} · ` : ""}${ago(t.last_activity_at)}</div></div>
+          ${t.status === "closed" ? html`<span class="badge b-closed">Closed</span>` : t.awaiting_board ? html`<span class="badge b-pending">${isBoard() ? "Needs reply" : "Sent"}</span>` : html`<span class="badge b-open">${isBoard() ? "Answered" : "New reply"}</span>`}${I.chev}</a>`)}</div>`
+        : html`<div class="empty">${isBoard() && threadFilter === "waiting" ? "All caught up. No messages waiting." : "No conversations yet."}</div>`}`,
+    mount(root) {
+      bindSeg(root);
+      $$("[data-f]", root).forEach(b => b.onclick = () => { threadFilter = b.dataset.f; render(); });
+      $("#newT", root).onclick = () => modal(html`<h2>Message the board</h2><p class="small muted">Only board members will see this.</p><form id="f">
+          <label for="s">Subject</label><input id="s" maxlength="200" required placeholder="e.g. Question about shift bid">
+          <label for="b">Message</label><textarea id="b" required></textarea>
+          <div class="btn-row" style="margin-top:12px"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary">Send</button></div></form>`,
+        (m, close) => $("#f", m).onsubmit = async e => {
+          e.preventDefault();
+          const id = await busy(e.submitter, () => api.threads.create($("#s", m).value.trim(), $("#b", m).value.trim()));
+          api.push.notify("board_message", id); close(); toast("Sent to the board"); location.hash = "#/board/" + id;
+        });
+    }
+  };
+}
+async function viewThread(id) {
+  const { thread: t, messages } = await api.threads.get(id);
+  if (!t) return { title: "Message", back: true, body: html`<div class="empty">Conversation not found.</div>` };
+  const boardTag = sid => ["board", "admin"].includes(S.names.get(sid)?.role) ? html` <span class="badge b-gold" style="font-size:.6rem">${S.names.get(sid)?.title || "Board"}</span>` : "";
+  return {
+    title: t.subject, back: true,
+    body: html`<div class="meta">${t.status === "closed" ? html`<span class="badge b-closed">Closed</span>` : html`<span class="badge b-open">Open</span>`}${isBoard() ? html`<span>Started by <b>${nameOf(t.member_id)}</b></span>` : html`<span>${I.lock} Private: you and the board</span>`}</div>
+      <div class="chat">${messages.map(m => html`<div class="bubble ${m.sender_id === S.me.id ? "mine" : ""}"><div class="who">${m.sender_id === S.me.id ? "You" : nameOf(m.sender_id)}${m.sender_id === S.me.id ? "" : boardTag(m.sender_id)}</div>${text(m.body)}<div class="when">${fmtDate(m.created_at)}</div></div>`)}</div>
+      ${t.status === "open" ? html`<form class="composer" id="rf"><textarea id="rb" placeholder="Write a reply…" required></textarea><button class="btn btn-primary btn-sm" style="min-height:44px">Send</button></form>` : html`<p class="center muted small">This conversation is closed.</p>`}
+      <div class="center" style="margin-top:14px"><button class="btn btn-sm btn-ghost" id="st">${t.status === "open" ? "Mark as resolved / close" : "Reopen conversation"}</button></div>`,
+    mount(root) {
+      const f = $("#rf", root);
+      if (f) f.onsubmit = async e => {
+        e.preventDefault(); await busy(e.submitter, () => api.threads.reply(id, $("#rb", root).value.trim()));
+        api.push.notify(t.member_id === S.me.id ? "board_message" : "board_reply", id); render();
+      };
+      $("#st", root).onclick = async () => { await api.threads.setStatus(id, t.status === "open" ? "closed" : "open"); render(); };
+    }
+  };
+}
+
+// =====================================================================
+//  COMMUNITY (moderated)
+// =====================================================================
+const postBadge = p => p.status === "pending" ? html`<span class="badge b-pending">Awaiting approval</span>` : p.status === "rejected" ? html`<span class="badge b-rejected">Not approved</span>` : "";
+async function viewCommunity() {
+  const posts = await api.posts.list();
+  const top = posts.filter(p => !p.parent_id && (p.status === "approved" || p.author_id === S.me.id));
+  const replies = id => posts.filter(p => p.parent_id === id && p.status === "approved").length;
+  return {
+    body: html`
+      <div class="card"><div class="row"><div class="icon-bubble">${I.community}</div><div class="grow"><b>Member community board</b><div class="small muted">Share news and questions with all members. To keep things professional, an administrator reviews each post before it goes live.</div></div></div>
+      <button class="btn btn-primary btn-block" style="margin-top:12px" id="newP">+ Write a post</button></div>
+      ${isAdmin() && S.counts.mod ? html`<a class="card tap install" href="#/admin/moderation"><b>${S.counts.mod} post(s) waiting for your approval →</b></a>` : ""}
+      ${top.length ? top.map(p => html`<a class="card tap" href="#/community/${p.id}">
+          <div class="meta"><span>${nameOf(p.author_id)}</span><span>·</span><span>${ago(p.created_at)}</span>${postBadge(p)}</div>
+          ${p.title ? html`<h2>${p.title}</h2>` : ""}<div class="body clamp">${plain(p.body)}</div>
+          <div class="small muted" style="margin-top:8px">💬 ${replies(p.id)} ${replies(p.id) === 1 ? "reply" : "replies"}</div></a>`)
+        : html`<div class="empty">No posts yet. Start the conversation!</div>`}`,
+    mount(root) { $("#newP", root).onclick = () => composePost(); }
+  };
+}
+function composePost(parent_id = null) {
+  modal(html`<h2>${parent_id ? "Reply" : "New post"}</h2>
+    ${isAdmin() ? "" : html`<div class="note small">Your ${parent_id ? "reply" : "post"} will appear after an administrator approves it. Keep it respectful. No confidential case information.</div>`}
+    <form id="f">${parent_id ? "" : html`<label for="t">Title</label><input id="t" maxlength="200" required>`}
+    <label for="b">Message</label><textarea id="b" required></textarea>
+    <div class="btn-row" style="margin-top:12px"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary">Submit</button></div></form>`,
+    (m, close) => $("#f", m).onsubmit = async e => {
+      e.preventDefault();
+      await busy(e.submitter, () => api.posts.create({ title: $("#t", m)?.value.trim(), body: $("#b", m).value.trim(), parent_id }));
+      if (!isAdmin()) api.push.notify("moderation", null);
+      close(); toast(isAdmin() ? "Posted" : "Submitted for approval"); render();
+    });
+}
+async function viewPost(id) {
+  const posts = await api.posts.list();
+  const p = posts.find(x => x.id === id);
+  if (!p) return { title: "Post", back: true, body: html`<div class="empty">Post not found.</div>` };
+  const reps = posts.filter(x => x.parent_id === id && (x.status === "approved" || x.author_id === S.me.id)).sort((a, b) => a.created_at.localeCompare(b.created_at));
+  const del = x => (x.author_id === S.me.id || isAdmin()) ? html`<button class="btn btn-sm btn-ghost" data-del="${x.id}" style="margin-top:8px">Delete</button>` : "";
+  return {
+    title: "Community", back: true,
+    body: html`<article class="card"><div class="meta"><span>${nameOf(p.author_id)}</span><span>·</span><span>${fmtDate(p.created_at)}</span>${postBadge(p)}</div>
+        ${p.title ? html`<h1>${p.title}</h1>` : ""}<div class="body">${text(p.body)}</div>
+        ${p.status === "rejected" && p.reject_reason ? html`<div class="err small">Reason: ${p.reject_reason}</div>` : ""}${del(p)}</article>
+      <div class="section-title"><h2>Replies</h2></div>
+      ${reps.map(r => html`<div class="card"><div class="meta"><span>${nameOf(r.author_id)}</span><span>·</span><span>${ago(r.created_at)}</span>${postBadge(r)}</div><div class="body">${text(r.body)}</div>${del(r)}</div>`)}
+      ${p.status === "approved" ? html`<button class="btn btn-ghost btn-block" id="rep">Write a reply</button>` : ""}`,
+    mount(root) {
+      $("#rep", root)?.addEventListener("click", () => composePost(id));
+      $$("[data-del]", root).forEach(b => b.onclick = async () => { if (await confirmBox("Delete this?", "It will be removed for everyone.", "Delete", true)) { await api.posts.remove(b.dataset.del); b.dataset.del === id ? location.hash = "#/community" : render(); } });
+    }
+  };
+}
+
+// =====================================================================
+//  ASK THE CONTRACT (AI answers from CBA, HR Manual, KCSO policy, By-Laws, seniority lists)
+// =====================================================================
+const askSeg = on => html`<div class="seg"><button data-go="#/ask" class="${on === "ask" ? "on" : ""}">📘 Ask the contract</button><button data-go="#/board" class="${on === "board" ? "on" : ""}">💬 Message the board</button></div>`;
+const bindSeg = root => $$("[data-go]", root).forEach(b => b.onclick = () => location.hash = b.dataset.go);
+const SRC_LABEL = { CBA: "Contract", HR: "County HR Manual", KCSO: "KCSO Policy", Bylaws: "Union By-Laws", Seniority: "Seniority list" };
+const SOURCES = Object.keys(SRC_LABEL);
+const docTotal = (c) => SOURCES.reduce((n, k) => n + (c[k] || 0), 0);
+// Safe mini-Markdown for answers: escape first, then format.
+function mdSafe(src) {
+  const lines = esc(src || "").replace(/\r/g, "").split("\n");
+  let out = "", list = false, para = [];
+  const inl = s => s.replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/(^|[^*])\*([^*\n]+)\*/g, "$1<i>$2</i>");
+  const fp = () => { if (para.length) { out += "<p>" + inl(para.join(" ")) + "</p>"; para = []; } };
+  const cl = () => { if (list) { out += "</ul>"; list = false; } };
+  for (const l of lines) {
+    let m;
+    if ((m = l.match(/^#{1,4}\s+(.*)$/))) { fp(); cl(); out += `<h3 class="ans-h">${inl(m[1])}</h3>`; continue; }
+    if ((m = l.match(/^\s*(?:[-*+]|\d+[.)])\s+(.*)$/))) { fp(); if (!list) { out += "<ul>"; list = true; } out += "<li>" + inl(m[1]) + "</li>"; continue; }
+    if ((m = l.match(/^\s*&gt;\s?(.*)$/))) { fp(); cl(); out += "<blockquote>" + inl(m[1]) + "</blockquote>"; continue; }
+    if (!l.trim()) { fp(); cl(); continue; }
+    if (list && /^\s{2,}/.test(l)) { out = out.replace(/<\/li>$/, " " + inl(l.trim()) + "</li>"); continue; }
+    cl(); para.push(l.trim());
+  }
+  fp(); cl(); return raw(out);
+}
+const shortAnswer = a => { const m = (a || "").match(/##\s*Short answer[^\n]*\n([\s\S]*?)(\n##\s|$)/i); return (m ? m[1] : a || "").trim().slice(0, 800); };
+
+S.ask = null; // { thread_id, turns: [{ q, answer, sources, quotes }] }
+let askBusy = false;
+const EXAMPLES = ["Can I have a union rep at an Internal Affairs interview?", "How is overtime offered and who gets it first?", "How many funeral leave days do I get?", "What are the rules for off-duty secondary employment?", "Where am I on the seniority list?", "How are union officers elected under the By-Laws?"];
+
+function answerBlock(t, i) {
+  const q = t.quotes || { total: t.quotes_total || 0, ok: t.quotes_ok || 0, bad: [] };
+  return html`<div class="turnq"><span class="small muted">${i ? "Follow-up" : "Your question"}</span><div>${t.q}</div></div>
+    <div class="card answer">${mdSafe(t.answer)}
+      ${q.total ? html`<p class="small ${q.ok === q.total ? "qok" : "qbad"}">${q.ok === q.total ? html`${I.check} All ${q.total} quoted passage${q.total > 1 ? "s were" : " was"} checked word for word against the documents.` : `⚠ ${q.total - q.ok} of ${q.total} quoted passages could not be found word for word. Check the section before relying on it.`}</p>` : ""}
+      ${(t.sources || []).length ? html`<div class="small muted" style="margin:10px 0 6px;font-weight:700">SOURCES · tap to read</div><div class="chips">${t.sources.map(s => html`<button class="chip" data-sec="${s.citation}"><span class="srcdot s-${s.source}"></span>${s.citation}<span class="muted small"> · ${s.title}</span></button>`)}</div>` : ""}
+    </div>`;
+}
+
+async function viewAsk(threadId) {
+  if (!isBoard()) return {
+    title: "Ask the contract", back: true,
+    body: html`<div class="card"><h2>Board members only</h2><p class="small muted">Contract search is limited to the board because each answer has a cost. Have a question about the contract, County HR policy, Sheriff's Office policy, the By-Laws or seniority? Send it to the board and a board member will look it up for you.</p>
+      <a class="btn btn-primary btn-block" href="#/board">💬 Message the board</a></div>`,
+  };
+  const [counts, mine] = await Promise.all([api.ask.counts().catch(() => ({})), api.ask.mine().catch(() => [])]);
+  const ready = docTotal(counts) > 0;
+  if (threadId && (!S.ask || S.ask.thread_id !== threadId)) {
+    const rows = await api.ask.thread(threadId);
+    S.ask = rows.length ? { thread_id: threadId, turns: rows.map(r => ({ q: r.question, answer: r.answer, sources: r.sources, quotes_total: r.quotes_total, quotes_ok: r.quotes_ok })) } : null;
+  }
+  const threads = []; const seen = new Set();
+  mine.slice().reverse().forEach(r => { if (!seen.has(r.thread_id)) { seen.add(r.thread_id); threads.push(r); } });
+  threads.reverse();
+  const T = S.ask;
+  return {
+    title: T ? "Ask the contract" : undefined, back: !!threadId,
+    body: html`${askSeg("ask")}
+      ${!ready ? html`<div class="card"><h2>Coming soon</h2><p class="muted">Ask the Contract hasn't been set up yet. For now, please use <a href="#/board">Message the board</a>.</p>${isAdmin() ? html`<a class="btn btn-primary btn-block" href="#/admin/ask">Set it up</a>` : ""}</div>` : html`
+      ${T ? "" : html`<div class="card"><div class="row"><div class="icon-bubble">📘</div><div class="grow"><b>Ask about your contract and policies</b>
+        <div class="small muted">Get a plain-English answer from the <b>FOPLC contract</b>, the <b>Kent County HR Manual</b>, <b>KCSO Policy &amp; Procedure</b>, the <b>union By-Laws</b> and the <b>seniority lists</b>, with the exact language quoted.</div></div></div>
+        <div class="note small" style="margin-top:12px">🔒 <b>Board members and admins only.</b> Each answer has a small cost, so this tool is limited to the board. Other board members can see the questions asked here, with names. Use it to research questions members bring you.</div></div>`}
+      ${T ? T.turns.map(answerBlock) : ""}
+      ${T ? html`<div class="disclaimer small">Answers are written by AI from the documents and can be wrong or incomplete. Always read the cited section. This is not legal advice. <b>For discipline, an IA interview, an injury or a grievance deadline, contact a steward or board member right away.</b></div>
+        <div class="btn-row" style="margin:12px 0"><button class="btn btn-sm btn-gold" id="toBoard">💬 Send this to the board</button><button class="btn btn-sm btn-ghost" id="newQ">New question</button></div>` : ""}
+      <form class="card" id="af">
+        <label for="aq" style="margin-top:0">${T ? "Ask a follow-up" : "Your question"}</label>
+        <textarea id="aq" maxlength="2000" required placeholder="${T ? "e.g. What if it happens on my day off?" : "e.g. Can I have a union rep at an Internal Affairs interview?"}"></textarea>
+        ${T ? "" : html`<div class="chips" style="margin-top:8px">${EXAMPLES.map(x => html`<button type="button" class="chip" data-ex="${x}">${x}</button>`)}</div>`}
+        <div id="amsg"></div>
+        <button class="btn btn-primary btn-block" style="margin-top:12px" id="askBtn">Ask</button>
+      </form>
+      ${!T && threads.length ? html`<div class="section-title"><h2>Your recent questions</h2></div><div class="card list">${threads.slice(0, 15).map(r => html`<a class="item" href="#/ask/t/${r.thread_id}"><div class="grow"><div class="clamp2">${r.question}</div><div class="small muted">${ago(r.created_at)}</div></div>${I.chev}</a>`)}</div>` : ""}
+      ${isBoard() ? html`<a class="card tap" href="#/ask/log"><b>See all questions the board has asked →</b></a>` : ""}`}`,
+    mount(root) {
+      bindSeg(root);
+      $$("[data-ex]", root).forEach(b => b.onclick = () => { $("#aq", root).value = b.dataset.ex; $("#aq", root).focus(); });
+      $$("[data-sec]", root).forEach(b => b.onclick = () => openSection(b.dataset.sec));
+      $("#newQ", root)?.addEventListener("click", () => { S.ask = null; location.hash = "#/ask"; render(); });
+      $("#toBoard", root)?.addEventListener("click", () => sendAskToBoard(T));
+      const f = $("#af", root); if (!f) return;
+      f.onsubmit = async e => {
+        e.preventDefault(); if (askBusy) return;
+        const q = $("#aq", root).value.trim(); if (q.length < 5) return toast("Please type a full question.");
+        askBusy = true; const btn = $("#askBtn", root); btn.disabled = true;
+        btn.innerHTML = rend(html`<span class="spin-sm"></span> Reading the documents…`);
+        $("#amsg", root).innerHTML = rend(html`<p class="hint">This usually takes 20 to 60 seconds. You can keep this screen open.</p>`);
+        try {
+          const hist = (T?.turns || []).slice(-3).map(t => ({ q: t.q, a: t.answer }));
+          const r = await api.ask.ask(q, T?.thread_id, hist);
+          S.ask = { thread_id: r.thread_id, turns: [...(T?.turns || []), { q, answer: r.answer, sources: r.sources, quotes: r.quotes }] };
+          askBusy = false;
+          if (location.hash !== "#/ask/t/" + r.thread_id) location.hash = "#/ask/t/" + r.thread_id; else render();
+          if (r.remaining != null && r.remaining <= 3) toast(`${r.remaining} question${r.remaining === 1 ? "" : "s"} left today`);
+        } catch (err) {
+          askBusy = false; btn.disabled = false; btn.textContent = "Ask";
+          $("#amsg", root).innerHTML = rend(html`<div class="err">${err.message}</div>${err.limit_reached ? "" : ""}<button type="button" class="btn btn-sm btn-ghost" id="kw">Show matching sections instead</button>`);
+          $("#kw", root).onclick = async () => {
+            const hits = await api.ask.search(q);
+            $("#amsg", root).innerHTML = rend(html`<div class="small muted" style="margin:10px 0 6px;font-weight:700">MATCHING SECTIONS</div><div class="chips">${hits.map(h => html`<button type="button" class="chip" data-sec="${h.citation.replace(/ \(part \d+\/\d+\)$/, "")}">${h.citation.replace(/ \(part \d+\/\d+\)$/, "")}<span class="muted small"> · ${h.title}</span></button>`)}</div>`);
+            $$("[data-sec]", root).forEach(b => b.onclick = () => openSection(b.dataset.sec));
+          };
+        }
+      };
+    }
+  };
+}
+
+async function openSection(citation) {
+  const close = modal(html`<h2>${citation}</h2><div class="spinner"></div>`);
+  try {
+    const parts = await api.ask.section(citation);
+    close();
+    modal(html`<h2>${citation}</h2>${parts[0]?.title ? html`<p class="muted" style="margin-top:-4px">${parts[0].title}${parts[0].page ? ` · page ${parts[0].page}` : ""}</p>` : ""}
+      <div class="sectext">${parts.map(p => p.body).join("\n\n")}</div>
+      <button class="btn btn-ghost btn-block" style="margin-top:14px" data-close>Close</button>`);
+  } catch (e) { close(); toast(e.message); }
+}
+
+function sendAskToBoard(T) {
+  const last = T.turns[T.turns.length - 1];
+  const first = T.turns[0].q;
+  const body = `I asked Ask the Contract: "${last.q}"\n\nIt said:\n${shortAnswer(last.answer).replace(/\*\*/g, "")}\n\nSources: ${(last.sources || []).map(s => s.citation).join("; ") || "none"}\n\nMy question for the board: `;
+  modal(html`<h2>Send to the board</h2><p class="small muted">Only board members will see this conversation.</p><form id="f">
+      <label for="s">Subject</label><input id="s" maxlength="200" required value="${first.slice(0, 120)}">
+      <label for="b">Message</label><textarea id="b" required style="min-height:200px">${body}</textarea>
+      <div class="btn-row" style="margin-top:12px"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary">Send</button></div></form>`,
+    (m, close) => {
+      const ta = $("#b", m); setTimeout(() => { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }, 60);
+      $("#f", m).onsubmit = async e => {
+        e.preventDefault();
+        const id = await busy(e.submitter, () => api.threads.create($("#s", m).value.trim(), $("#b", m).value.trim()));
+        api.push.notify("board_message", id); close(); toast("Sent to the board"); location.hash = "#/board/" + id;
+      };
+    });
+}
+
+let askLogQuery = "";
+async function viewAskLog() {
+  if (!isBoard()) return { title: "Questions asked", back: true, body: html`<div class="err">Board members only.</div>` };
+  const rows = await api.ask.all();
+  const q = askLogQuery.toLowerCase();
+  const list = rows.filter(r => !q || (nameOf(r.user_id) + " " + r.question).toLowerCase().includes(q));
+  const week = rows.filter(r => Date.now() - new Date(r.created_at) < 7 * 864e5).length;
+  return {
+    title: "Questions asked", back: true,
+    body: html`<p class="small muted">Every question board members asked <b>Ask the Contract</b>, with names. Recurring topics can point to issues worth raising with management.</p>
+      <div class="card row"><div class="grow"><b>${week}</b> questions in the last 7 days · <b>${rows.length}</b> total</div></div>
+      <input id="lq" type="search" placeholder="Search questions or names…" value="${askLogQuery}">
+      <div class="card list" style="margin-top:12px">${list.slice(0, 300).map(r => html`<button class="item" data-id="${r.id}"><div class="grow"><div class="clamp2"><b>${r.question}</b></div>
+        <div class="small muted">${nameOf(r.user_id)} · ${fmtDate(r.created_at)}${r.quotes_total && r.quotes_ok < r.quotes_total ? " · ⚠ quote check" : ""}</div></div>${I.chev}</button>`)}</div>
+      ${list.length ? "" : html`<div class="empty">No questions yet.</div>`}`,
+    mount(root) {
+      const i = $("#lq", root); i.oninput = () => { askLogQuery = i.value; clearTimeout(i._t); i._t = setTimeout(() => render().then(() => { const n = $("#lq"); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }), 350); };
+      $$("[data-id]", root).forEach(b => b.onclick = () => {
+        const r = rows.find(x => x.id === b.dataset.id);
+        modal(html`<p class="small muted">${nameOf(r.user_id)} · ${fmtDate(r.created_at)}</p><h2>${r.question}</h2><div class="answer">${mdSafe(r.answer || "")}</div>
+          ${(r.sources || []).length ? html`<div class="chips" style="margin-top:8px">${r.sources.map(s => html`<button class="chip" data-sec="${s.citation}">${s.citation}</button>`)}</div>` : ""}
+          <button class="btn btn-ghost btn-block" style="margin-top:14px" data-close>Close</button>`,
+          m => $$("[data-sec]", m).forEach(c => c.onclick = () => openSection(c.dataset.sec)));
+      });
+    }
+  };
+}
+
+async function viewAskSetup() {
+  if (!isAdmin()) return adminOnly("Ask the Contract setup");
+  const [counts, settings] = await Promise.all([api.ask.counts(), api.ask.settings()]);
+  const total = docTotal(counts);
+  return {
+    title: "Ask the Contract setup", back: true,
+    body: html`<div class="card"><h2>Documents loaded</h2>
+        <table class="simple"><tr><td>FOPLC contract (CBA)</td><td><b>${counts.CBA || 0}</b> sections</td></tr><tr><td>Kent County HR Manual</td><td><b>${counts.HR || 0}</b> sections</td></tr><tr><td>KCSO Policy &amp; Procedure</td><td><b>${counts.KCSO || 0}</b> sections</td></tr><tr><td>Union By-Laws</td><td><b>${counts.Bylaws || 0}</b> sections</td></tr><tr><td>Seniority lists</td><td><b>${counts.Seniority || 0}</b> sections</td></tr></table>
+        <label for="df">${total ? "Replace documents" : "Load documents"}: choose the <i>FOPLC-documents-for-Ask-the-Contract.json</i> file</label>
+        <input id="df" type="file" accept=".json,application/json">
+        <div class="hint">The text is stored privately in your database. Only signed-in members can read it. Loading again replaces everything.</div>
+        <div id="lp"></div><button class="btn btn-primary btn-block" id="ld" style="margin-top:10px">Load documents</button></div>
+      <form class="card" id="sf"><h2>Settings</h2>
+        <label class="check"><input type="checkbox" id="en" ${settings.ask_enabled !== false ? "checked" : ""}> Ask the Contract is turned on for members</label>
+        <label for="lim">Questions per member per day</label><input id="lim" type="number" min="1" max="200" value="${settings.ask_daily_limit ?? 20}">
+        <div class="hint">Each question costs a few cents on your Anthropic account. Set a monthly spending limit there too (see the setup guide).</div>
+        <button class="btn btn-primary btn-block" style="margin-top:10px">Save settings</button></form>
+      <a class="card tap" href="#/ask/log"><b>See member questions →</b></a>`,
+    mount(root) {
+      $("#ld", root).onclick = async e => {
+        const btn = e.currentTarget;
+        const file = $("#df", root).files[0]; if (!file) return toast("Choose the documents file first.");
+        let rows;
+        try { rows = JSON.parse(await file.text()).filter(r => SOURCES.includes(r.s) && r.x); } catch { return toast("That file couldn't be read. Make sure it's the .json documents file."); }
+        if (!rows.length) return toast("No contract, HR, KCSO, By-Laws or seniority sections found in that file.");
+        if (total && !await confirmBox("Replace the documents?", `This replaces all ${total} sections with ${rows.length} from the file.`, "Replace")) return;
+        btn.disabled = true;
+        try {
+          for (let i = 0; i < rows.length; i += 150) {
+            $("#lp", root).innerHTML = rend(html`<p class="small">Loading… ${Math.min(i + 150, rows.length)} of ${rows.length}</p>`);
+            await api.ask.load(rows.slice(i, i + 150), i === 0);
+          }
+          toast("Documents loaded"); render();
+        } catch (err) { btn.disabled = false; $("#lp", root).innerHTML = rend(html`<div class="err">${err.message}</div>`); }
+      };
+      $("#sf", root).onsubmit = async e => {
+        e.preventDefault();
+        await busy(e.submitter, async () => { await api.ask.setSetting("ask_enabled", $("#en", root).checked); await api.ask.setSetting("ask_daily_limit", Math.max(1, +$("#lim", root).value || 20)); });
+        toast("Settings saved");
+      };
+    }
+  };
+}
+
+// =====================================================================
+//  MORE + sub pages
+// =====================================================================
+function viewMore() {
+  const item = (href, icon, label, extra = "") => html`<a class="item" href="${href}"><div class="icon-bubble">${icon}</div><div class="grow">${label}</div>${extra}${I.chev}</a>`;
+  return {
+    body: html`
+      <div class="card row"><div class="icon-bubble" style="width:52px;height:52px;font-weight:800;font-size:1.2rem">${(S.me.full_name || "?").split(" ").map(w => w[0]).slice(0, 2).join("")}</div>
+        <div class="grow"><b>${S.me.full_name}</b><div class="small muted">${S.me.title || roleLabel(S.me.role)}${S.me.badge_number ? ` · #${S.me.badge_number}` : ""}</div></div></div>
+      <div class="card list">
+        ${item("#/card", I.card, "My member card")}
+        ${item("#/docs", I.doc, "Documents (contract, bylaws, minutes)")}
+        ${item("#/directory", I.people, "Board directory")}
+        ${item("#/notifications", I.bell, "Notifications")}
+        ${isBoard() ? item("#/ask", I.doc, "Ask the contract (AI answers, board only)") : ""}
+        ${isBoard() ? item("#/ask/log", I.people, "Questions asked in Ask the Contract") : ""}
+        ${item("#/about", I.shield, "How voting & privacy work")}
+      </div>
+      ${isAdmin() ? html`<div class="card list">${item("#/admin", I.gear, html`<b>Admin panel</b>`, S.counts.mod ? html`<span class="pip badge b-rejected">${S.counts.mod}</span>` : "")}</div>` : ""}
+      <div class="card list">
+        ${item("#/profile", I.user, "Edit my profile & password")}
+        ${isStandalone() ? "" : item("#/install", I.download, "Install the app on your phone")}
+        <button class="item" id="so"><div class="icon-bubble">${I.out}</div><div class="grow">Sign out</div></button>
+      </div>
+      <p class="center small muted">${C.appName} · ${DEMO ? "Demo" : "Secure connection"}</p>`,
+    mount(root) { $("#so", root).onclick = async () => { await unsubscribePush(); await api.signOut(); location.hash = "#/home"; }; }
+  };
+}
+
+function viewCard() {
+  return {
+    title: "Member card", back: true,
+    body: html`<div class="idcard"><div class="row">${I.logo}<div><div style="font-weight:800">${C.shortName}</div><div class="small" style="opacity:.8">${C.unitName}</div></div></div>
+      <div class="name">${S.me.full_name}</div><div style="opacity:.85">${S.me.title || roleLabel(S.me.role)}</div>
+      <div class="grid"><div>Badge / ID<b>${S.me.badge_number || "—"}</b></div><div>Member since<b>${fmtDay(S.me.created_at)}</b></div></div>
+      <div class="live"><span class="pulse"></span><span>Active member · <span id="clock"></span></span></div></div>
+      <p class="hint center" style="margin-top:12px">The live clock shows this is the real app, not a screenshot.</p>`,
+    mount(root) { const c = $("#clock", root); const tick = () => { if (!document.body.contains(c)) return clearInterval(t); c.textContent = new Date().toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", second: "2-digit" }); }; const t = setInterval(tick, 1000); tick(); }
+  };
+}
+
+async function viewDocs() {
+  const docs = await api.docs.list();
+  const cats = [...new Set(docs.map(d => d.category))];
+  return {
+    title: "Documents", back: true,
+    body: html`${isAdmin() ? html`<button class="btn btn-primary btn-block" id="add">+ Add document</button>` : ""}
+      ${docs.length ? cats.map(c => html`<div class="section-title"><h2>${c}</h2></div><div class="card list">${docs.filter(d => d.category === c).map(d => html`
+        <div class="item"><div class="icon-bubble">${I.doc}</div><button class="grow" data-open="${d.id}" style="all:unset;cursor:pointer;flex:1;font-weight:600">${d.title}</button>
+        ${isAdmin() ? html`<button class="btn btn-sm btn-ghost" data-rm="${d.id}">Remove</button>` : I.chev}</div>`)}</div>`)
+        : html`<div class="empty">No documents yet.</div>`}`,
+    mount(root) {
+      $$("[data-open]", root).forEach(b => b.onclick = async () => {
+        const d = docs.find(x => x.id === b.dataset.open);
+        const w = window.open("", "_blank");
+        try { const url = await api.docs.open(d); if (w) w.location = url; else location.href = url; } catch (e) { w && w.close(); toast(e.message); }
+      });
+      $$("[data-rm]", root).forEach(b => b.onclick = async () => { if (await confirmBox("Remove document?", "Members will no longer see it.", "Remove", true)) { await api.docs.remove(docs.find(x => x.id === b.dataset.rm)); render(); } });
+      $("#add", root)?.addEventListener("click", () => modal(html`<h2>Add document</h2><form id="f">
+          <label for="t">Title</label><input id="t" required placeholder="Collective Bargaining Agreement 2024–2027">
+          <label for="c">Category</label><input id="c" list="cats" value="General"><datalist id="cats">${["Contract", "Bylaws", "Minutes", "Financial", "Forms", "General", ...cats].filter((v, i, a) => a.indexOf(v) === i).map(c => html`<option value="${c}">`)}</datalist>
+          <label for="file">Upload a file (PDF, Word, image)</label><input id="file" type="file" accept=".pdf,.doc,.docx,.xls,.xlsx,.png,.jpg,.jpeg">
+          <label for="u">…or paste a link instead</label><input id="u" type="url" placeholder="https://">
+          <div class="hint">Files are private to signed-in members.</div>
+          <div class="btn-row" style="margin-top:12px"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary">Add</button></div></form>`,
+        (m, close) => $("#f", m).onsubmit = async e => {
+          e.preventDefault(); const file = $("#file", m).files[0]; const url = $("#u", m).value.trim();
+          if (!file && !url) return toast("Choose a file or paste a link.");
+          if (file && file.size > 45 * 1024 * 1024) return toast("That file is too large (max 45 MB).");
+          await busy(e.submitter, () => api.docs.add({ title: $("#t", m).value.trim(), category: $("#c", m).value.trim(), file, url }));
+          close(); toast("Document added"); render();
+        }));
+    }
+  };
+}
+
+async function viewDirectory() {
+  const list = await api.board.list();
+  const edit = (e = {}) => modal(html`<h2>${e.id ? "Edit" : "Add"} board member</h2><form id="f">
+      <label for="n">Name</label><input id="n" value="${e.name || ""}" required><label for="t">Title</label><input id="t" value="${e.title || ""}" required placeholder="President">
+      <label for="em">Email</label><input id="em" type="email" value="${e.email || ""}"><label for="ph">Phone</label><input id="ph" type="tel" value="${e.phone || ""}">
+      <label for="so">Order (1 = top)</label><input id="so" type="number" value="${e.sort_order ?? 100}">
+      <div class="btn-row" style="margin-top:12px"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary">Save</button></div></form>`,
+    (m, close) => $("#f", m).onsubmit = async ev => { ev.preventDefault(); await busy(ev.submitter, () => api.board.save({ id: e.id, name: $("#n", m).value.trim(), title: $("#t", m).value.trim(), email: $("#em", m).value.trim(), phone: $("#ph", m).value.trim(), sort_order: $("#so", m).value })); close(); render(); });
+  return {
+    title: "Board directory", back: true,
+    body: html`${isAdmin() ? html`<button class="btn btn-primary btn-block" id="add">+ Add board member</button>` : ""}
+      <p class="small muted" style="margin:12px 2px">For private questions, use <a href="#/board">Ask the Board</a>. Every board member sees it, so you'll get a faster answer.</p>
+      ${list.map(b => html`<div class="card"><div class="row"><div class="icon-bubble" style="font-weight:800">${b.name.split(" ").map(w => w[0]).slice(0, 2).join("")}</div>
+        <div class="grow"><b>${b.name}</b><div class="small muted">${b.title}</div></div>
+        ${b.phone ? html`<a class="btn btn-sm btn-ghost" href="tel:${b.phone.replace(/[^\d+]/g, "")}" aria-label="Call">${I.phone}</a>` : ""}
+        ${b.email ? html`<a class="btn btn-sm btn-ghost" href="mailto:${b.email}" aria-label="Email">${I.mail}</a>` : ""}</div>
+        ${isAdmin() ? html`<div class="btn-row" style="margin-top:10px"><button class="btn btn-sm btn-ghost" data-ed="${b.id}">Edit</button><button class="btn btn-sm btn-danger" data-rm="${b.id}">Remove</button></div>` : ""}</div>`)}
+      ${list.length ? "" : html`<div class="empty">No board members listed yet.</div>`}`,
+    mount(root) {
+      $("#add", root)?.addEventListener("click", () => edit());
+      $$("[data-ed]", root).forEach(b => b.onclick = () => edit(list.find(x => x.id === b.dataset.ed)));
+      $$("[data-rm]", root).forEach(b => b.onclick = async () => { if (await confirmBox("Remove from directory?", "", "Remove", true)) { await api.board.remove(b.dataset.rm); render(); } });
+    }
+  };
+}
+
+function viewAbout() {
+  return {
+    title: "Voting & privacy", back: true,
+    body: html`<div class="card"><h2>${I.shield} How the secret ballot works</h2>
+      <ol style="padding-left:20px;margin:0">
+        <li>Only verified members (signed up with a one-time invite code) can vote.</li>
+        <li>When you vote, the system does two separate things: it checks you off the voter list, and it adds +1 to your choice's count.</li>
+        <li><b>Your name and your choice are never saved together.</b> No screen, report, or admin tool can show how a person voted, because that information doesn't exist.</li>
+        <li>The system stops anyone from voting twice.</li>
+        <li>Results are hidden from everyone, including the board and administrators, until voting closes. That prevents early influence.</li>
+        <li>Once a vote is published, its wording and choices can't be edited. Votes with ballots can't be deleted. Every admin action is recorded in a permanent audit log.</li>
+        <li>You get a receipt code to confirm your ballot was counted.</li>
+      </ol></div>
+      <div class="card"><h2>${I.lock} Your privacy</h2>
+      <ul style="padding-left:20px;margin:0">
+        <li>Only signed-in members can see anything in this app.</li>
+        <li>Other members see only your name. Your email, phone, and badge number are visible only to board members.</li>
+        <li>"Ask the Board" messages are visible only to you and the board.</li>
+        <li>Community posts are reviewed by an administrator before other members see them.</li>
+        <li>No ads. No tracking. Your information is never sold or shared.</li>
+        <li>All data is sent over an encrypted (HTTPS) connection.</li>
+      </ul></div>
+      <p class="small muted">This app is meant for routine union business such as motions, bylaw votes, and surveys. Officer elections and contract ratification may have extra legal or constitutional requirements. The board may run those through an independent election service.</p>`
+  };
+}
+
+function viewProfile() {
+  return {
+    title: "My profile", back: true,
+    body: html`<form class="card" id="pf"><label for="n">Full name</label><input id="n" value="${S.me.full_name}" required>
+        <label for="ph">Phone <span class="muted">(visible to board only)</span></label><input id="ph" type="tel" value="${S.me.phone || ""}">
+        <label>Email</label><input value="${S.me.email || ""}" disabled><div class="hint">To change your email or badge number, contact an administrator.</div>
+        <button class="btn btn-primary btn-block" style="margin-top:14px">Save</button></form>
+      <form class="card" id="pw"><h2>Change password</h2><label for="p1">New password</label><input id="p1" type="password" minlength="8" autocomplete="new-password" required>
+        <button class="btn btn-ghost btn-block" style="margin-top:14px">Update password</button></form>`,
+    mount(root) {
+      $("#pf", root).onsubmit = async e => { e.preventDefault(); await busy(e.submitter, () => api.updateMe({ full_name: $("#n", root).value.trim(), phone: $("#ph", root).value.trim() })); await loadMe(); toast("Saved"); };
+      $("#pw", root).onsubmit = async e => { e.preventDefault(); await busy(e.submitter, () => api.updatePassword($("#p1", root).value)); $("#p1", root).value = ""; toast("Password updated"); };
+    }
+  };
+}
+
+function viewInstall() {
+  const ios = isIOS();
+  return {
+    title: "Install the app", back: true,
+    body: html`<div class="card"><p>Installing puts ${C.shortName} on your home screen like any other app. Nothing is downloaded from an app store, and it takes up almost no space.</p>
+      ${deferredInstall ? html`<button class="btn btn-gold btn-block" id="inst">Install now</button>` : ""}</div>
+      <div class="card"><h2>iPhone / iPad</h2><ol style="padding-left:20px;margin:0">
+        <li>Open this page in <b>Safari</b>.</li><li>Tap the <b>Share</b> button (square with an arrow ↑).</li>
+        <li>Scroll down and tap <b>Add to Home Screen</b>.</li><li>Tap <b>Add</b>. Then open the app from your home screen and sign in.</li></ol>
+        ${ios ? "" : ""}</div>
+      <div class="card"><h2>Android</h2><ol style="padding-left:20px;margin:0">
+        <li>Open this page in <b>Chrome</b>.</li><li>Tap the <b>⋮</b> menu (top right).</li>
+        <li>Tap <b>Install app</b> or <b>Add to Home screen</b>.</li></ol></div>
+      <div class="note small">After installing, open the app from your home screen and go to <b>More → Notifications</b> to get vote alerts.</div>`,
+    mount(root) { $("#inst", root)?.addEventListener("click", async () => { deferredInstall.prompt(); await deferredInstall.userChoice; deferredInstall = null; render(); }); }
+  };
+}
+
+// ---------- push notifications ----------
+function b64ToBytes(s) { const p = "=".repeat((4 - s.length % 4) % 4); const b = atob((s + p).replace(/-/g, "+").replace(/_/g, "/")); return Uint8Array.from(b, c => c.charCodeAt(0)); }
+async function pushState() {
+  if (!C.vapidPublicKey) return "not-configured";
+  if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) return isIOS() && !isStandalone() ? "install-first" : "unsupported";
+  if (Notification.permission === "denied") return "blocked";
+  const reg = await navigator.serviceWorker.getRegistration(); const sub = reg && await reg.pushManager.getSubscription();
+  return sub ? "on" : "off";
+}
+async function resubscribePush() { try { if (!C.vapidPublicKey || !("serviceWorker" in navigator)) return; const reg = await navigator.serviceWorker.getRegistration(); const sub = reg && await reg.pushManager.getSubscription(); if (sub) await api.push.saveSubscription(sub); } catch {} }
+async function unsubscribePush() { try { const reg = await navigator.serviceWorker?.getRegistration(); const sub = reg && await reg.pushManager.getSubscription(); if (sub) { await api.push.removeSubscription(sub.endpoint); await sub.unsubscribe(); } } catch {} }
+async function viewNotifications() {
+  const st = await pushState();
+  const msg = {
+    "not-configured": "Notifications haven't been set up by your administrator yet.",
+    "install-first": "On iPhone, notifications only work after you add this app to your home screen. Install it first, then open it from your home screen and come back here.",
+    unsupported: "This browser doesn't support notifications. Try installing the app to your home screen, or use Chrome or Safari.",
+    blocked: "Notifications are blocked for this app. Turn them on in your phone's Settings → Notifications (or browser site settings), then come back.",
+    on: "Notifications are ON for this device.", off: "Notifications are OFF for this device."
+  }[st];
+  return {
+    title: "Notifications", back: true,
+    body: html`<div class="card"><div class="row"><div class="icon-bubble">${I.bell}</div><div class="grow"><b>${msg}</b></div></div>
+      <p class="small muted" style="margin-top:12px">You'll be notified when a vote opens, the board posts an announcement, or the board replies to your message.</p>
+      ${st === "off" ? html`<button class="btn btn-primary btn-block" id="on">Turn on notifications</button>` : ""}
+      ${st === "on" ? html`<button class="btn btn-ghost btn-block" id="off">Turn off on this device</button>` : ""}
+      ${st === "install-first" ? html`<a class="btn btn-primary btn-block" href="#/install">How to install</a>` : ""}</div>`,
+    mount(root) {
+      $("#on", root)?.addEventListener("click", e => busy(e.currentTarget, async () => {
+        const perm = await Notification.requestPermission(); if (perm !== "granted") throw new Error("Permission was not granted.");
+        const reg = await navigator.serviceWorker.ready;
+        const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(C.vapidPublicKey) });
+        await api.push.saveSubscription(sub); toast("Notifications turned on"); render();
+      }).catch(() => {}));
+      $("#off", root)?.addEventListener("click", async () => { await unsubscribePush(); render(); });
+    }
+  };
+}
+
+// =====================================================================
+//  ADMIN
+// =====================================================================
+const adminOnly = title => ({ title, back: true, body: html`<div class="err">Administrators only.</div>` });
+async function viewAdmin() {
+  if (!isAdmin()) return adminOnly("Admin");
+  const [members, pending, invites] = await Promise.all([api.admin.members(), api.posts.pending(), api.admin.invites()]);
+  const tile = (href, icon, label, sub) => html`<a class="item" href="${href}"><div class="icon-bubble">${icon}</div><div class="grow"><b>${label}</b><div class="small muted">${sub}</div></div>${I.chev}</a>`;
+  return {
+    title: "Admin panel", back: true,
+    body: html`<div class="card list">
+        ${tile("#/admin/moderation", I.community, "Approve posts", pending.length ? `${pending.length} waiting for review` : "Nothing waiting")}
+        ${tile("#/admin/invites", I.key, "Invite codes", `${invites.filter(i => !i.used_by && !i.revoked).length} unused · ${invites.filter(i => i.used_by).length} used`)}
+        ${tile("#/admin/members", I.people, "Members & roles", `${members.filter(m => m.active).length} active members`)}
+        ${tile("#/votes/new", I.vote, "Create a vote", "Motions, bylaw changes, surveys")}
+        ${tile("#/docs", I.doc, "Manage documents", "Upload contract, bylaws, minutes")}
+        ${tile("#/directory", I.user, "Board directory", "Who's on the board and how to reach them")}
+        ${tile("#/admin/ask", I.doc, "Ask the Contract setup", "Load the contract, HR, KCSO policy, By-Laws & seniority; daily limit")}
+        ${tile("#/admin/audit", I.shield, "Audit log", "Permanent record of admin actions")}
+        ${tile("#/admin/push", I.bell, "Notifications setup", C.vapidPublicKey ? "Configured" : "Not set up yet")}
+      </div>
+      <p class="small muted">Announcements are posted from the Home tab. Board-member messages are in the Ask Board tab.</p>`
+  };
+}
+
+async function viewModeration() {
+  if (!isAdmin()) return adminOnly("Approve posts");
+  const pending = await api.posts.pending();
+  const all = await api.posts.list();
+  return {
+    title: "Approve posts", back: true,
+    body: html`<p class="small muted">Approve posts that are respectful and appropriate for all members. If you reject a post, the author can see your reason.</p>
+      ${pending.length ? pending.map(p => { const parent = p.parent_id && all.find(x => x.id === p.parent_id);
+        return html`<div class="card"><div class="meta"><b>${nameOf(p.author_id)}</b><span>·</span><span>${ago(p.created_at)}</span>${parent ? html`<span class="badge b-closed">Reply to “${parent.title || "post"}”</span>` : ""}</div>
+          ${p.title ? html`<h2>${p.title}</h2>` : ""}<div class="body">${text(p.body)}</div>
+          <div class="btn-row" style="margin-top:12px"><button class="btn btn-sm btn-danger" data-rej="${p.id}">Reject</button><button class="btn btn-sm btn-primary" data-ok="${p.id}">${I.check} Approve</button></div></div>`; })
+        : html`<div class="empty">${I.check} All caught up. No posts waiting.</div>`}`,
+    mount(root) {
+      $$("[data-ok]", root).forEach(b => b.onclick = async () => { await busy(b, () => api.posts.moderate(b.dataset.ok, true)); toast("Approved"); render(); });
+      $$("[data-rej]", root).forEach(b => b.onclick = () => modal(html`<h2>Reject post</h2><form id="f"><label for="r">Reason (shown to the author)</label><textarea id="r" style="min-height:80px" placeholder="e.g. Please send this to the board privately instead."></textarea>
+          <div class="btn-row" style="margin-top:12px"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-danger">Reject</button></div></form>`,
+        (m, close) => $("#f", m).onsubmit = async e => { e.preventDefault(); await busy(e.submitter, () => api.posts.moderate(b.dataset.rej, false, $("#r", m).value.trim())); close(); render(); }));
+    }
+  };
+}
+
+let memberQuery = "";
+async function viewAdminMembers() {
+  if (!isAdmin()) return adminOnly("Members");
+  const members = await api.admin.members();
+  const q = memberQuery.toLowerCase();
+  const list = members.filter(m => !q || [m.full_name, m.email, m.badge_number, m.title].join(" ").toLowerCase().includes(q));
+  return {
+    title: "Members & roles", back: true,
+    body: html`<input id="q" type="search" placeholder="Search name, email, badge…" value="${memberQuery}">
+      <p class="small muted" style="margin:10px 2px"><b>Member</b>: can read, vote, and post. <b>Board</b>: also posts announcements and answers Ask the Board. <b>Admin</b>: everything, including votes, invites, and approvals.</p>
+      <div class="card list">${list.map(m => html`<button class="item" data-id="${m.id}"><div class="grow"><b>${m.full_name}</b>${m.active ? "" : html` <span class="badge b-rejected">Inactive</span>`}
+        <div class="small muted">${m.title ? m.title + " · " : ""}${m.email || ""}${m.badge_number ? " · #" + m.badge_number : ""}</div></div><span class="badge ${m.role === "member" ? "b-closed" : "b-gold"}">${roleLabel(m.role)}</span></button>`)}</div>
+      <p class="small muted center">${members.filter(m => m.active).length} active · ${members.filter(m => !m.active).length} inactive</p>`,
+    mount(root) {
+      const q = $("#q", root); q.oninput = () => { memberQuery = q.value; clearTimeout(q._t); q._t = setTimeout(() => render().then(() => { const n = $("#q"); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }), 350); };
+      $$("[data-id]", root).forEach(b => b.onclick = () => {
+        const m = members.find(x => x.id === b.dataset.id);
+        modal(html`<h2>${m.full_name}</h2><p class="small muted">${m.email || ""}${m.phone ? " · " + m.phone : ""}${m.badge_number ? " · #" + m.badge_number : ""}<br>Joined ${fmtDay(m.created_at)}</p>
+          <form id="f"><label for="r">Role</label><select id="r">${["member", "board", "admin"].map(r => html`<option value="${r}" ${m.role === r ? "selected" : ""}>${roleLabel(r)}</option>`)}</select>
+          <label for="t">Title <span class="muted">(optional)</span></label><input id="t" value="${m.title || ""}" placeholder="e.g. Steward, Treasurer">
+          <label class="check"><input type="checkbox" id="a" ${m.active ? "checked" : ""}> Active member (can sign in and vote)</label>
+          <div class="hint">Unchecking this blocks access right away, for example if someone leaves the unit. Their past votes still count.</div>
+          <div class="btn-row" style="margin-top:12px"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary">Save</button></div></form>`,
+          (md, close) => $("#f", md).onsubmit = async e => { e.preventDefault(); await busy(e.submitter, () => api.admin.updateMember(m.id, $("#r", md).value, $("#a", md).checked, $("#t", md).value.trim())); close(); toast("Saved"); (await api.directoryNames()).forEach(n => S.names.set(n.id, n)); render(); });
+      });
+    }
+  };
+}
+
+let inviteFilter = "unused";
+function inviteMessage(i) {
+  return `You're invited to the ${C.appName}${i.full_name ? `, ${i.full_name.split(" ")[0]}` : ""}.\n\n1. Open: ${appUrl()}\n2. Tap "Join with invite code"\n3. Enter your code: ${i.code}\n\nThis code works once and is just for you. Please don't share it.`;
+}
+async function viewAdminInvites() {
+  if (!isAdmin()) return adminOnly("Invite codes");
+  const invites = await api.admin.invites();
+  const list = invites.filter(i => inviteFilter === "unused" ? !i.used_by && !i.revoked : inviteFilter === "used" ? i.used_by : i.revoked);
+  return {
+    title: "Invite codes", back: true,
+    body: html`<div class="card"><h2>Create invite codes</h2>
+      <p class="small muted">Each code works <b>once</b>. Give one to each member by text, email, or on paper. Codes tied to a name fill in that member's name automatically.</p>
+      <form id="f"><label for="ppl">Members (one per line: <i>Name, Badge #</i>)</label>
+      <textarea id="ppl" placeholder="Jane Smith, 1234\nJohn Doe, 5678"></textarea>
+      <label for="n">…or this many blank codes</label><input id="n" type="number" min="0" max="1000" value="0">
+      <label for="d">Expire after (days, optional)</label><input id="d" type="number" min="1" placeholder="Never">
+      <label class="check"><input type="checkbox" id="brd"> These are board members (give board access)</label>
+      <button class="btn btn-primary btn-block" style="margin-top:8px">Create codes</button></form></div>
+      <div id="made"></div>
+      <div class="seg">${[["unused", "Unused"], ["used", "Used"], ["revoked", "Revoked"]].map(([k, l]) => html`<button data-f="${k}" class="${inviteFilter === k ? "on" : ""}">${l} (${invites.filter(i => k === "unused" ? !i.used_by && !i.revoked : k === "used" ? i.used_by : i.revoked).length})</button>`)}</div>
+      ${list.length ? html`<div class="card"><table class="simple">${list.map(i => html`<tr><td><code class="code">${i.code}</code><div class="small muted">${i.full_name || "Unassigned"}${i.badge_number ? " · #" + i.badge_number : ""}${i.role !== "member" ? " · " + roleLabel(i.role) : ""}${i.used_at ? " · used " + ago(i.used_at) : ""}</div></td>
+          <td style="text-align:right;white-space:nowrap">${inviteFilter === "unused" ? html`<button class="btn btn-sm btn-ghost" data-share="${i.code}">Send</button> <button class="btn btn-sm btn-danger" data-rev="${i.code}">Revoke</button>` : ""}</td></tr>`)}</table>
+          ${inviteFilter === "unused" ? html`<button class="btn btn-ghost btn-block" id="csv" style="margin-top:12px">${I.download} Download unused codes (spreadsheet)</button>` : ""}</div>` : html`<div class="empty">None.</div>`}`,
+    mount(root) {
+      $$("[data-f]", root).forEach(b => b.onclick = () => { inviteFilter = b.dataset.f; render(); });
+      const share = async i => {
+        const msg = inviteMessage(i);
+        if (navigator.share) { try { await navigator.share({ text: msg }); return; } catch {} }
+        await navigator.clipboard.writeText(msg); toast("Invitation copied. Paste it into a text or email.");
+      };
+      $$("[data-share]", root).forEach(b => b.onclick = () => share(invites.find(i => i.code === b.dataset.share)));
+      $$("[data-rev]", root).forEach(b => b.onclick = async () => { if (await confirmBox("Revoke this code?", "It will no longer work for signing up.", "Revoke", true)) { await api.admin.revokeInvite(b.dataset.rev); render(); } });
+      $("#csv", root)?.addEventListener("click", () => downloadCsv(list));
+      $("#f", root).onsubmit = async e => {
+        e.preventDefault();
+        const role = $("#brd", root).checked ? "board" : "member";
+        const people = $("#ppl", root).value.split("\n").map(l => l.trim()).filter(Boolean).map(l => { const [full_name, badge_number] = l.split(/[,\t]/).map(s => s?.trim()); return { full_name, badge_number, role }; });
+        const count = +$("#n", root).value || 0;
+        if (!people.length && !count) return toast("Enter names or a number of codes.");
+        const made = await busy(e.submitter, () => api.admin.createInvites({ count, people, days: +$("#d", root).value || null }));
+        inviteFilter = "unused"; await render();
+        $("#made").innerHTML = rend(html`<div class="card ok"><b>${made.length} code(s) created.</b>
+          <div class="btn-row" style="margin-top:10px"><button class="btn btn-sm btn-primary" id="copyAll">Copy all invitations</button><button class="btn btn-sm btn-ghost" id="csvNew">${I.download} Spreadsheet</button></div></div>`);
+        $("#copyAll").onclick = async () => { await navigator.clipboard.writeText(made.map(inviteMessage).join("\n\n———\n\n")); toast("Copied"); };
+        $("#csvNew").onclick = () => downloadCsv(made);
+      };
+    }
+  };
+}
+function downloadCsv(rows) {
+  const q = v => `"${String(v ?? "").replace(/"/g, '""')}"`;
+  const csv = ["Name,Badge,Code,Role,App link,Invitation message", ...rows.map(i => [i.full_name, i.badge_number, i.code, i.role, appUrl(), inviteMessage(i)].map(q).join(","))].join("\r\n");
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" })); a.download = "invite-codes.csv"; a.click();
+}
+
+async function viewAudit() {
+  if (!isAdmin()) return adminOnly("Audit log");
+  const rows = await api.admin.audit();
+  const desc = r => { const d = r.details || {}; return Object.entries(d).filter(([, v]) => v != null && v !== "").map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(", ") : v}`).join(" · "); };
+  return {
+    title: "Audit log", back: true,
+    body: html`<p class="small muted">A permanent record of admin actions. Entries can't be edited or deleted from the app.</p>
+      <div class="card list">${rows.map(r => html`<div class="item" style="display:block"><div class="row"><b class="grow">${r.action.replace(".", " → ")}</b><span class="small muted">${fmtDate(r.at)}</span></div>
+        <div class="small muted">by ${nameOf(r.actor_id)}${desc(r) ? " · " + desc(r) : ""}</div></div>`)}</div>`
+  };
+}
+
+async function viewPushSetup() {
+  if (!isAdmin()) return adminOnly("Notifications setup");
+  return {
+    title: "Notifications setup", back: true,
+    body: html`<div class="card"><h2>Status: ${C.vapidPublicKey ? "configured ✓" : "not set up"}</h2>
+      <p class="small">Push notifications need a one-time key pair. The SETUP GUIDE (Step 7) walks you through it. Press the button below to create your keys. They're created on this device and never sent anywhere.</p>
+      <button class="btn btn-primary btn-block" id="gen">Generate notification keys</button><div id="keys"></div></div>`,
+    mount(root) {
+      $("#gen", root).onclick = async () => {
+        const kp = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
+        const pub = new Uint8Array(await crypto.subtle.exportKey("raw", kp.publicKey));
+        const b64u = b => btoa(String.fromCharCode(...b)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+        const jwk = await crypto.subtle.exportKey("jwk", kp.privateKey);
+        $("#keys", root).innerHTML = rend(html`
+          <label>1. PUBLIC key: paste into <b>js/config.js</b> as <i>vapidPublicKey</i></label><textarea readonly style="min-height:70px;font-family:monospace">${b64u(pub)}</textarea>
+          <label>2. PRIVATE key: paste into Supabase → Edge Functions → Secrets as <i>VAPID_PRIVATE_KEY</i></label><textarea readonly style="min-height:50px;font-family:monospace">${jwk.d}</textarea>
+          <label>3. Also add a Supabase secret named <i>VAPID_PUBLIC_KEY</i> with the PUBLIC key above.</label>
+          <div class="err small">Keep the private key secret. Don't post it anywhere else. If you lose it, just generate a new pair. Members will need to turn notifications on again.</div>`);
+        $$("textarea[readonly]", root).forEach(t => t.onclick = () => t.select());
+      };
+    }
+  };
+}
+
+boot();

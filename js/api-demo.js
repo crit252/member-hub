@@ -1,0 +1,218 @@
+// DEMO backend: fake data kept in this browser only. Used when config.js has no Supabase URL.
+const KEY = "union-demo-db-v1";
+const now = () => new Date().toISOString();
+const hrs = h => new Date(Date.now() + h * 3600e3).toISOString();
+const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2));
+const code = (n = 12) => { const a = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; let s = ""; for (let i = 0; i < n; i++) { s += a[Math.floor(Math.random() * 32)]; if (i % 4 === 3 && i < n - 1) s += "-"; } return s; };
+
+const USERS = {
+  member: "u-member", board: "u-board", admin: "u-admin"
+};
+
+function seed() {
+  const P = (id, full_name, role, extra = {}) => ({ id, full_name, role, active: true, email: id + "@example.org", phone: "", badge_number: String(1000 + Math.floor(Math.random() * 9000)), title: null, created_at: hrs(-24 * 400), ...extra });
+  const profiles = [
+    P(USERS.member, "Sam Taylor", "member", { badge_number: "4127" }),
+    P(USERS.board, "Jordan Lee", "board", { title: "President" }),
+    P(USERS.admin, "Alex Rivera", "admin", { title: "Secretary" }),
+    P("u4", "Casey Morgan", "member"), P("u5", "Riley Brooks", "member"), P("u6", "Drew Patel", "board", { title: "Steward" }),
+    P("u7", "Morgan Hayes", "member"), P("u8", "Taylor Kim", "member")
+  ];
+  const p1 = uuid(), p2 = uuid(), p3 = uuid(), t1 = uuid(), post1 = uuid(), post2 = uuid();
+  return {
+    me: USERS.member,
+    profiles,
+    announcements: [
+      { id: uuid(), title: "General membership meeting — January 14", body: "Our next general membership meeting is Tuesday, January 14 at 1800 hrs in the training room. Agenda: contract update, 2027 budget, and open floor.\n\nFood will be provided. Members on shift can join by phone.", pinned: true, author_id: USERS.board, created_at: hrs(-5) },
+      { id: uuid(), title: "Contract negotiations update", body: "The bargaining team met with the County on Friday. Discussions focused on wages, shift differential, and health-care cost sharing. We will share more after the next session. Please send questions through Ask the Board.", pinned: false, author_id: USERS.board, created_at: hrs(-50) },
+      { id: uuid(), title: "Welcome to the new member app", body: "This app is how the board will share news, hold votes, and hear from you. Turn on notifications under More → Notifications so you never miss a vote.", pinned: false, author_id: USERS.admin, created_at: hrs(-120) }
+    ],
+    polls: [
+      { id: p1, title: "Motion: Approve the 2027 operating budget", description: "The executive board recommends approving the proposed 2027 budget ($48,200) as presented at the December meeting. Full budget is in Documents → Financial.", options: ["Yes", "No", "Abstain"], opens_at: hrs(-20), closes_at: hrs(52), closed_early_at: null, created_at: hrs(-20) },
+      { id: p2, title: "Motion: Amend Bylaws Article IV (meeting notice)", description: "Change required notice for special meetings from 14 days to 7 days, with notice delivered through this app and email.", options: ["Yes", "No"], opens_at: hrs(30), closes_at: hrs(100), closed_early_at: null, created_at: hrs(-2) },
+      { id: p3, title: "Motion: Donate $500 to the Fallen Officers Memorial fund", description: "", options: ["Yes", "No", "Abstain"], opens_at: hrs(-200), closes_at: hrs(-150), closed_early_at: null, created_at: hrs(-200) }
+    ],
+    voters: [{ poll_id: p3, user_id: USERS.member, receipt: "7KQ2-MXP9" }, { poll_id: p3, user_id: "u4", receipt: code(8) }, { poll_id: p3, user_id: "u5", receipt: code(8) }, { poll_id: p1, user_id: "u5", receipt: code(8) }],
+    tallies: { [p1]: [1, 0, 0], [p2]: [0, 0], [p3]: [41, 6, 3] },
+    threads: [{ id: t1, member_id: USERS.member, subject: "Question about overtime equalization", status: "open", created_at: hrs(-30), last_activity_at: hrs(-26), awaiting_board: false }],
+    messages: [
+      { id: uuid(), thread_id: t1, sender_id: USERS.member, body: "Is overtime supposed to be offered by seniority or by the equalization list? I've been skipped twice this month.", created_at: hrs(-30) },
+      { id: uuid(), thread_id: t1, sender_id: USERS.board, body: "Thanks for raising this. Under the contract it's the equalization list. Send me the dates and I'll follow up with the lieutenant this week.", created_at: hrs(-26) }
+    ],
+    posts: [
+      { id: post1, author_id: "u4", parent_id: null, title: "Holiday toy drive", body: "We're collecting toys at the front desk until Dec 20. Thanks to everyone who's dropped something off already!", status: "approved", created_at: hrs(-40) },
+      { id: uuid(), author_id: "u5", parent_id: post1, title: null, body: "Dropped off a box this morning. Great cause.", status: "approved", created_at: hrs(-35) },
+      { id: post2, author_id: "u7", parent_id: null, title: "Body armor replacement schedule?", body: "Does anyone know when the next vest replacement cycle starts? Mine expires in March.", status: "pending", created_at: hrs(-3) }
+    ],
+    documents: [
+      { id: uuid(), title: "Collective Bargaining Agreement 2024–2027", category: "Contract", url: "#", created_at: hrs(-500) },
+      { id: uuid(), title: "Bylaws (amended 2025)", category: "Governance", url: "#", created_at: hrs(-500) },
+      { id: uuid(), title: "Proposed 2027 Budget", category: "Financial", url: "#", created_at: hrs(-30) },
+      { id: uuid(), title: "November meeting minutes", category: "Minutes", url: "#", created_at: hrs(-300) }
+    ],
+    board: [
+      { id: uuid(), name: "Jordan Lee", title: "President", email: "president@example.org", phone: "(555) 010-1000", sort_order: 1 },
+      { id: uuid(), name: "Pat Quinn", title: "Vice President", email: "vp@example.org", phone: "(555) 010-1001", sort_order: 2 },
+      { id: uuid(), name: "Alex Rivera", title: "Secretary", email: "secretary@example.org", phone: "", sort_order: 3 },
+      { id: uuid(), name: "Drew Patel", title: "Chief Steward", email: "", phone: "(555) 010-1003", sort_order: 4 }
+    ],
+    invites: [
+      { code: code(), full_name: "Jamie Fox", badge_number: "2231", role: "member", created_at: hrs(-10), used_by: null, revoked: false },
+      { code: code(), full_name: null, badge_number: null, role: "member", created_at: hrs(-10), used_by: null, revoked: false }
+    ],
+    audit: [
+      { id: 3, at: hrs(-20), actor_id: USERS.admin, action: "poll.created", details: { poll: "Motion: Approve the 2027 operating budget" } },
+      { id: 2, at: hrs(-40), actor_id: USERS.admin, action: "post.approved", details: { post: "Holiday toy drive" } },
+      { id: 1, at: hrs(-120), actor_id: USERS.admin, action: "announcement.posted", details: { title: "Welcome to the new member app" } }
+    ],
+    signedIn: false
+  };
+}
+
+let db = load();
+function load() { try { return JSON.parse(localStorage.getItem(KEY)) || seed(); } catch { return seed(); } }
+function save() { localStorage.setItem(KEY, JSON.stringify(db)); }
+const wait = (v) => new Promise(r => setTimeout(() => r(structuredClone(v)), 120));
+const me = () => db.profiles.find(p => p.id === db.me);
+const isAdmin = () => me()?.role === "admin";
+const isBoard = () => ["board", "admin"].includes(me()?.role);
+const need = (ok, msg) => { if (!ok) throw new Error(msg); };
+const status = p => (p.closed_early_at || new Date(p.closes_at) <= new Date()) ? "closed" : (new Date(p.opens_at) > new Date() ? "upcoming" : "open");
+const log = (action, details) => db.audit.unshift({ id: Date.now(), at: now(), actor_id: db.me, action, details });
+let onChangeCb = () => {};
+
+export const api = {
+  mode: "demo",
+  demoRole() { return me()?.role; },
+  demoSwitch(role) { db.me = USERS[role]; save(); },
+  demoReset() { localStorage.removeItem(KEY); db = seed(); },
+
+  async init(onChange) { onChangeCb = onChange; return db.signedIn ? { user: { id: db.me } } : null; },
+  async signIn() { db.signedIn = true; save(); onChangeCb("SIGNED_IN", {}); },
+  async signOut() { db.signedIn = false; save(); onChangeCb("SIGNED_OUT", null); },
+  async checkInvite(c) {
+    const i = db.invites.find(x => x.code === c.trim().toUpperCase() && !x.used_by && !x.revoked);
+    return i ? { valid: true, full_name: i.full_name, badge_number: i.badge_number } : { valid: c.trim().toUpperCase() === "DEMO-DEMO-DEMO" ? true : false };
+  },
+  async signUp() { db.signedIn = true; db.me = USERS.member; save(); onChangeCb("SIGNED_IN", {}); return { needsConfirm: false }; },
+  async resetPassword() { await wait(); },
+  async updatePassword() { await wait(); },
+
+  async me() { return wait(me()); },
+  async updateMe(f) { Object.assign(me(), { full_name: f.full_name, phone: f.phone }); save(); },
+  async directoryNames() { return wait(db.profiles.filter(p => p.active).map(({ id, full_name, role, title }) => ({ id, full_name, role, title }))); },
+
+  announcements: {
+    async list() { return wait([...db.announcements].sort((a, b) => (b.pinned - a.pinned) || b.created_at.localeCompare(a.created_at))); },
+    async create(a) { need(isBoard(), "Only board members can post announcements."); const x = { id: uuid(), ...a, author_id: db.me, created_at: now() }; db.announcements.push(x); log("announcement.posted", { title: a.title }); save(); return x; },
+    async remove(id) { need(isBoard(), "Not allowed"); db.announcements = db.announcements.filter(a => a.id !== id); save(); },
+    async setPinned(id, pinned) { db.announcements.find(a => a.id === id).pinned = pinned; save(); }
+  },
+
+  polls: {
+    async list() {
+      const eligible = db.profiles.filter(p => p.active).length;
+      return wait(db.polls.map(p => {
+        const st = status(p);
+        return { ...p, status: st, turnout: (db.tallies[p.id] || []).reduce((a, b) => a + b, 0), eligible: Math.max(eligible, 62),
+          my_receipt: db.voters.find(v => v.poll_id === p.id && v.user_id === db.me)?.receipt || null,
+          results: st === "closed" ? db.tallies[p.id] : null };
+      }).sort((a, b) => ({ open: 0, upcoming: 1, closed: 2 }[a.status] - { open: 0, upcoming: 1, closed: 2 }[b.status]) || b.closes_at.localeCompare(a.closes_at)));
+    },
+    async create(p) {
+      need(isAdmin(), "Only an administrator can create a vote.");
+      need(new Date(p.closes_at) > new Date(p.opens_at || now()), "Closing time must be after opening time.");
+      const id = uuid(); db.polls.push({ id, ...p, opens_at: p.opens_at || now(), closed_early_at: null, created_at: now() });
+      db.tallies[id] = p.options.map(() => 0); log("poll.created", { poll: p.title }); save(); return id;
+    },
+    async vote(id, opt) {
+      const p = db.polls.find(x => x.id === id);
+      need(status(p) === "open", "Voting is not open.");
+      need(!db.voters.some(v => v.poll_id === id && v.user_id === db.me), "You have already voted on this.");
+      const receipt = code(8);
+      db.voters.push({ poll_id: id, user_id: db.me, receipt }); db.tallies[id][opt]++; save();
+      return wait({ receipt });
+    },
+    async close(id) { need(isAdmin(), "Not allowed"); db.polls.find(p => p.id === id).closed_early_at = now(); log("poll.closed_early", {}); save(); },
+    async remove(id) { need(!db.voters.some(v => v.poll_id === id), "This vote already has ballots cast and cannot be deleted. You can close it instead."); db.polls = db.polls.filter(p => p.id !== id); save(); },
+    async voters(id) { return wait(db.voters.filter(v => v.poll_id === id).map(v => db.profiles.find(p => p.id === v.user_id) || { full_name: "Member" }).map(p => ({ full_name: p.full_name, badge_number: p.badge_number }))); }
+  },
+
+  threads: {
+    async list() { return wait(db.threads.filter(t => isBoard() || t.member_id === db.me).sort((a, b) => b.last_activity_at.localeCompare(a.last_activity_at))); },
+    async create(subject, body) {
+      const id = uuid(); db.threads.push({ id, member_id: db.me, subject, status: "open", created_at: now(), last_activity_at: now(), awaiting_board: true });
+      db.messages.push({ id: uuid(), thread_id: id, sender_id: db.me, body, created_at: now() }); save(); return id;
+    },
+    async get(id) { const thread = db.threads.find(t => t.id === id && (isBoard() || t.member_id === db.me)); return wait({ thread, messages: thread ? db.messages.filter(m => m.thread_id === id) : [] }); },
+    async reply(id, body) { const t = db.threads.find(x => x.id === id); db.messages.push({ id: uuid(), thread_id: id, sender_id: db.me, body, created_at: now() }); t.last_activity_at = now(); t.awaiting_board = t.member_id === db.me; save(); },
+    async setStatus(id, s) { db.threads.find(t => t.id === id).status = s; save(); }
+  },
+
+  posts: {
+    async list() { return wait(db.posts.filter(p => p.status === "approved" || p.author_id === db.me || isAdmin()).sort((a, b) => b.created_at.localeCompare(a.created_at))); },
+    async create(p) { const x = { id: uuid(), author_id: db.me, title: p.title || null, body: p.body, parent_id: p.parent_id || null, status: isAdmin() ? "approved" : "pending", created_at: now() }; db.posts.push(x); save(); return x; },
+    async remove(id) { db.posts = db.posts.filter(p => p.id !== id && p.parent_id !== id); save(); },
+    async pending() { return wait(db.posts.filter(p => p.status === "pending")); },
+    async moderate(id, approve, reason) { need(isAdmin(), "Only an administrator can approve posts."); const p = db.posts.find(x => x.id === id); p.status = approve ? "approved" : "rejected"; p.reject_reason = reason || null; log(approve ? "post.approved" : "post.rejected", { post: (p.title || p.body).slice(0, 80), reason }); save(); }
+  },
+
+  docs: {
+    async list() { return wait(db.documents); },
+    async add(d) { db.documents.push({ id: uuid(), title: d.title, category: d.category || "General", url: d.url || "#", created_at: now() }); save(); },
+    async remove(doc) { db.documents = db.documents.filter(x => x.id !== doc.id); save(); },
+    async open(doc) { if (doc.url === "#") throw new Error("Demo mode: documents are placeholders. In the live app this opens the PDF."); return doc.url; }
+  },
+
+  board: {
+    async list() { return wait([...db.board].sort((a, b) => a.sort_order - b.sort_order)); },
+    async save(e) { if (e.id) Object.assign(db.board.find(b => b.id === e.id), e); else db.board.push({ ...e, id: uuid() }); save(); },
+    async remove(id) { db.board = db.board.filter(b => b.id !== id); save(); }
+  },
+
+  admin: {
+    async members() { return wait([...db.profiles].sort((a, b) => a.full_name.localeCompare(b.full_name))); },
+    async updateMember(id, role, active, title) {
+      const p = db.profiles.find(x => x.id === id);
+      need(!(p.role === "admin" && (role !== "admin" || !active) && db.profiles.filter(x => x.role === "admin" && x.active).length <= 1), "You cannot remove the last administrator.");
+      log("member.updated", { member: p.full_name, role: p.role + " → " + role }); Object.assign(p, { role, active, title }); save();
+    },
+    async invites() { return wait(db.invites); },
+    async createInvites({ count, people }) {
+      const made = [...(people || []).map(p => ({ code: code(), full_name: p.full_name, badge_number: p.badge_number, role: p.role || "member" })), ...Array.from({ length: count || 0 }, () => ({ code: code(), full_name: null, badge_number: null, role: "member" }))]
+        .map(x => ({ ...x, created_at: now(), used_by: null, revoked: false }));
+      db.invites.unshift(...made); log("invites.created", { count: made.length }); save(); return wait(made);
+    },
+    async revokeInvite(c) { db.invites.find(i => i.code === c).revoked = true; save(); },
+    async audit() { return wait(db.audit); }
+  },
+
+  ask: {
+    async ask(question, thread_id) {
+      await new Promise(r => setTimeout(r, 1600));
+      db.asks = db.asks || [];
+      const used = db.asks.filter(a => a.user_id === db.me && Date.now() - new Date(a.created_at) < 864e5).length;
+      if (used >= (db.settings?.ask_daily_limit ?? 20)) { const e = new Error("You've reached today's question limit. Try again tomorrow, or message the board."); e.limit_reached = true; throw e; }
+      const answer = `## Short answer\nThis is a **demo answer**. In the live app, Claude reads your actual contract, the County HR Manual, KCSO policy, the union By-Laws and seniority lists and answers from them, for example citing CBA §2.4 for representation at an investigatory interview.\n\n## What the documents say\n- **CBA §2.4** (demo): "The real contract language appears here, quoted word for word and checked automatically."\n- **HR Manual §7(d)** (demo): related County policy is cited the same way.\n\n## What this means for you\nYou get a plain-language explanation, with deadlines and exceptions pointed out.\n\n## Next steps\n- If this involves discipline, an IA interview or a grievance deadline, contact a steward or board member right away.`;
+      const row = { id: uuid(), thread_id: thread_id || uuid(), user_id: db.me, question, answer, created_at: now(),
+        sources: [{ citation: "CBA Art. II, §2.4", title: "Investigatory Interview (demo)", source: "CBA" }, { citation: "HR Manual §7(d)", title: "Miscellaneous Leaves (demo)", source: "HR" }], quotes_total: 1, quotes_ok: 1 };
+      db.asks.push(row); save();
+      return { ...row, quotes: { total: 1, ok: 1, bad: [] }, remaining: 19 - used };
+    },
+    async mine() { return wait((db.asks || []).filter(a => a.user_id === db.me).sort((a, b) => b.created_at.localeCompare(a.created_at))); },
+    async all() { return wait([...(db.asks || []), { id: "x1", thread_id: "x1", user_id: "u4", question: "How many vacation days can I carry over into next year?", answer: "## Short answer\nDemo answer.", sources: [], quotes_total: 0, quotes_ok: 0, created_at: hrs(-6) }].sort((a, b) => b.created_at.localeCompare(a.created_at))); },
+    async thread(t) { return wait([...(db.asks || []), ...(await this.all())].filter((a, i, arr) => a.thread_id === t && arr.findIndex(b => b.id === a.id) === i)); },
+    async section(citation) { return wait([{ id: 1, citation, title: "Demo section", body: "DEMO MODE: the full text of " + citation + " appears here in the live app, loaded from your own documents. The text is stored privately in your database, never on the public website." }]); },
+    async search(q) { return wait([{ id: 1, citation: "CBA Art. II, §2.4", title: "Demo result for: " + q, snippet: "Matching sections appear here in the live app." }]); },
+    async counts() { return wait({ CBA: 153, HR: 114, KCSO: 1329, Bylaws: 24, Seniority: 27 }); },
+    async load(rows) { return rows.length; },
+    async settings() { return wait(db.settings || { ask_daily_limit: 20, ask_enabled: true }); },
+    async setSetting(k, v) { db.settings = { ...(db.settings || { ask_daily_limit: 20, ask_enabled: true }), [k]: v }; save(); }
+  },
+
+  push: {
+    async saveSubscription() {},
+    async removeSubscription() {},
+    async notify() {}
+  }
+};
