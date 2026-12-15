@@ -292,7 +292,7 @@ export const api = {
       return wait({ receipt });
     },
     async close(id) { need(isAdmin(), "Not allowed"); db.polls.find(p => p.id === id).closed_early_at = now(); log("poll.closed_early", {}); save(); },
-    async remove(id) { need(!db.voters.some(v => v.poll_id === id), "This vote already has ballots cast and cannot be deleted. You can close it instead."); db.polls = db.polls.filter(p => p.id !== id); save(); },
+    async remove(id) { need(isAdmin(), "Only an administrator can delete a vote."); db.voters = db.voters.filter(v => v.poll_id !== id); db.polls = db.polls.filter(p => p.id !== id); save(); },
     async voters(id) { return wait(db.voters.filter(v => v.poll_id === id).map(v => db.profiles.find(p => p.id === v.user_id) || { full_name: "Member" }).map(p => ({ full_name: p.full_name, badge_number: p.badge_number }))); }
   },
 

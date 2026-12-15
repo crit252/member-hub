@@ -535,7 +535,7 @@ async function viewPoll(id) {
       ${isAdmin() ? html`<div class="section-title"><h2>Admin</h2></div><div class="btn-row">
         <button class="btn btn-sm btn-ghost" id="who">Who has voted</button>
         ${p.status !== "closed" ? html`<button class="btn btn-sm btn-ghost" id="closeP">Close voting now</button>` : ""}
-        ${p.turnout === 0 ? html`<button class="btn btn-sm btn-danger" id="delP">Delete</button>` : ""}</div>
+        <button class="btn btn-sm btn-danger" id="delP">Delete vote</button></div>
         <p class="hint">The voter list shows names only. Choices are never stored with names.</p>` : ""}`,
     mount(root) {
       $("#postRes", root)?.addEventListener("click", () => newAnnouncement({ heading: "Post vote results", title: resTitle, body: resultsText(p) }));
@@ -572,7 +572,13 @@ async function viewPoll(id) {
           <button class="btn btn-ghost btn-block" style="margin-top:12px" data-close>Close</button>`);
       });
       $("#closeP", root)?.addEventListener("click", async () => { if (await confirmBox("Close voting now?", "Members will no longer be able to vote, and results will be shown to everyone. This is recorded in the audit log.", "Close voting", true)) { await api.polls.close(p.id); render(); } });
-      $("#delP", root)?.addEventListener("click", async () => { if (await confirmBox("Delete this vote?", "Only possible because no one has voted yet.", "Delete", true)) { await api.polls.remove(p.id); location.hash = "#/votes"; } });
+      $("#delP", root)?.addEventListener("click", () => modal(html`<h2>Delete this vote?</h2>
+          <p><b>${p.title}</b>${p.turnout ? html` · ${p.turnout} ballot${p.turnout === 1 ? "" : "s"} cast` : ""}</p>
+          <p>The vote, its ballots and its voter list are removed for everyone. <b>It can't be undone.</b> Use this for test votes; a real vote should be closed, not deleted. The audit log keeps the title and final counts for the record.</p>
+          <label for="dc">Type <b>DELETE</b> to confirm</label><input id="dc" autocomplete="off">
+          <div class="btn-row" style="margin-top:12px"><button class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-danger" id="dgo" disabled>Delete vote</button></div>`,
+        (md, close) => { const go = $("#dgo", md); $("#dc", md).oninput = ev => go.disabled = ev.target.value.trim().toUpperCase() !== "DELETE";
+          go.onclick = async () => { await busy(go, () => api.polls.remove(p.id)); close(); toast("Vote deleted"); location.hash = "#/votes"; }; }));
     }
   };
 }

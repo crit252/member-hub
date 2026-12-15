@@ -495,11 +495,14 @@ end $$;
 create or replace function public.delete_poll(p_id uuid) returns void
 language plpgsql security definer set search_path = public as $$
 begin
+  -- Admins only. Used to clear test votes; the ballots and voter list go with it.
+  -- The audit log keeps the title, ballot count and final counts for the record.
   if not public.is_admin() then raise exception 'Only an administrator can delete a vote.'; end if;
-  if exists (select 1 from public.poll_voters where poll_id = p_id) then
-    raise exception 'This vote already has ballots cast and cannot be deleted. You can close it instead.';
-  end if;
-  perform public.log_action('poll.deleted', jsonb_build_object('poll', (select title from public.polls where id = p_id)));
+  perform public.log_action('poll.deleted', jsonb_build_object(
+    'poll',    (select title from public.polls where id = p_id),
+    'ballots', (select count(*) from public.poll_voters where poll_id = p_id),
+    'counts',  (select jsonb_agg(jsonb_build_object('option', option_index, 'votes', votes) order by option_index)
+                  from public.poll_tallies where poll_id = p_id)));
   delete from public.polls where id = p_id;
 end $$;
 
