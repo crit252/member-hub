@@ -54,7 +54,8 @@ function seed() {
       { id: uuid(), profile_id: USERS.board, name: "Jordan Lee", title: "President", email: "president@example.org", phone: "(555) 010-1000", note: "Days, Main. Text anytime.", sort_order: 1 },
       { id: uuid(), name: "Pat Quinn", title: "Vice President", email: "vp@example.org", phone: "(555) 010-1001", sort_order: 2 },
       { id: uuid(), profile_id: USERS.admin, name: "Alex Rivera", title: "Secretary", email: "secretary@example.org", phone: "", sort_order: 3 },
-      { id: uuid(), profile_id: "u6", name: "Drew Patel", title: "Chief Steward", email: "", phone: "(555) 010-1003", sort_order: 4 }
+      { id: uuid(), name: "Sam Ortiz", title: "Treasurer", email: "treasurer@example.org", phone: "(555) 010-1002", sort_order: 4 },
+      { id: uuid(), profile_id: "u6", name: "Drew Patel", title: "Chief Steward", email: "", phone: "(555) 010-1003", sort_order: 5 }
     ],
     invites: [
       { code: code(), full_name: "Jamie Fox", badge_number: "2231", role: "member", created_at: hrs(-10), used_by: null, revoked: false },

@@ -266,3 +266,9 @@ img.logo { object-fit: contain; filter: drop-shadow(0 1px 2px rgba(0,0,0,.35)); 
 .guide-callout { background: var(--gold-soft); border-left: 4px solid var(--gold); border-radius: 10px; padding: 10px 12px; margin: 8px 0 4px; line-height: 1.5; color: #14213d; }
 .btn-gold { background: var(--gold); color: var(--navy); border: 0; }
 .btn-ghost-light { background: transparent; color: #fff; border: 1px solid rgba(255,255,255,.45); }
+
+.exec-list { display: grid; gap: 8px; }
+.exec-row { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-top: 1px solid rgba(255,255,255,.15); }
+.exec-row:first-child { border-top: 0; }
+.exec-row .btn { flex: none; }
+.exec-row .grow { flex: 1; min-width: 0; }

@@ -1335,14 +1335,28 @@ function guideHtml(src) {
   close();
   return raw(out.join(""));
 }
+// The executive board: President, Vice President, Secretary, Treasurer (matched from Board directory titles).
+const EXEC_ROLES = [["President", t => /president/i.test(t) && !/vice/i.test(t)], ["Vice President", t => /vice/i.test(t) && /president/i.test(t)],
+  ["Secretary", t => /secretary/i.test(t)], ["Treasurer", t => /treasurer/i.test(t)]];
+function groupSmsHref(phones) {
+  const nums = phones.map(p => String(p).replace(/[^\d+]/g, "")).join(",");
+  return /iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent) ? "sms://open?addresses=" + nums : "sms:" + nums;
+}
 async function callUnionCard() {
   const dir = await api.board.list().catch(() => []);
-  const joined = dir.filter(b => !b.invite_code);
-  const pres = joined.find(b => /president/i.test(b.title || "") && !/vice/i.test(b.title || "")) || joined.find(b => b.phone);
-  return html`<div class="card callout" style="padding:14px"><b>Call the union first</b>
-    ${pres ? html`<div class="small" style="opacity:.85;margin:4px 0 10px">${pres.name}${pres.title ? " · " + pres.title : ""}</div>` : html`<div class="small" style="opacity:.85;margin:4px 0 10px">A board member will help you.</div>`}
-    <div class="btn-row">${pres?.phone ? html`<a class="btn btn-gold btn-sm" href="${telHref(pres.phone)}">${I.phone} Call ${pres.name.split(" ")[0]}</a><a class="btn btn-sm btn-ghost-light" href="${smsHref(pres.phone)}">Text</a>` : ""}
-    <a class="btn btn-sm btn-ghost-light" href="#/directory">All board members</a><a class="btn btn-sm btn-ghost-light" href="#/board">Message the board</a></div></div>`;
+  const used = new Set(), execs = [];
+  for (const [role, test] of EXEC_ROLES) {
+    const b = dir.find(x => !used.has(x.id) && test(x.title || ""));
+    if (b) { used.add(b.id); execs.push(b); }
+  }
+  const phones = execs.filter(b => b.phone).map(b => b.phone);
+  return html`<div class="card callout" style="padding:14px"><b>Contact the executive board first</b>
+    <div class="small" style="opacity:.85;margin:4px 0 8px">President, Vice President, Secretary and Treasurer. Reach any of them, day or night.</div>
+    ${execs.length ? html`<div class="exec-list">${execs.map(b => html`<div class="exec-row"><div class="grow"><b>${b.name}</b><div class="small" style="opacity:.85">${b.title}</div></div>
+        ${b.phone ? html`<a class="btn btn-gold btn-sm" href="${telHref(b.phone)}" aria-label="Call ${b.name}">${I.phone} Call</a><a class="btn btn-sm btn-ghost-light" href="${smsHref(b.phone)}" aria-label="Text ${b.name}">Text</a>` : html`<span class="small" style="opacity:.7">No phone listed</span>`}</div>`)}</div>`
+      : html`<div class="small" style="opacity:.85;margin-bottom:8px">The executive board's contact details will appear here once they've joined the app.</div>`}
+    <div class="btn-row" style="margin-top:10px">${phones.length > 1 ? html`<a class="btn btn-gold btn-sm" href="${groupSmsHref(phones)}">Text all ${phones.length}</a>` : ""}
+    <a class="btn btn-sm btn-ghost-light" href="#/board">Message the board</a><a class="btn btn-sm btn-ghost-light" href="#/directory">All board members</a></div></div>`;
 }
 async function viewGuides() {
   const [list, card] = await Promise.all([api.guides.list(), callUnionCard()]);
