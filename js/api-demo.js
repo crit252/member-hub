@@ -15,7 +15,7 @@ function seed() {
     P(USERS.member, "Sam Taylor", "member", { badge_number: "4127" }),
     P(USERS.board, "Jordan Lee", "board", { title: "President" }),
     P(USERS.admin, "Alex Rivera", "admin", { title: "Secretary" }),
-    P("u4", "Casey Morgan", "member"), P("u5", "Riley Brooks", "member", { created_at: hrs(-48) }), P("u6", "Drew Patel", "board", { title: "Steward" }),
+    P("u4", "Casey Morgan", "member"), P("u5", "Riley Brooks", "member", { created_at: hrs(-48) }), P("u6", "Drew Patel", "board", { title: "Road Patrol Trustee" }),
     P("u7", "Morgan Hayes", "member"), P("u8", "Taylor Kim", "member")
   ];
   const p1 = uuid(), p2 = uuid(), p3 = uuid(), t1 = uuid(), post1 = uuid(), post2 = uuid();
@@ -55,7 +55,7 @@ function seed() {
       { id: uuid(), name: "Pat Quinn", title: "Vice President", email: "vp@example.org", phone: "(555) 010-1001", sort_order: 2 },
       { id: uuid(), profile_id: USERS.admin, name: "Alex Rivera", title: "Secretary", email: "secretary@example.org", phone: "", sort_order: 3 },
       { id: uuid(), name: "Sam Ortiz", title: "Treasurer", email: "treasurer@example.org", phone: "(555) 010-1002", sort_order: 4 },
-      { id: uuid(), profile_id: "u6", name: "Drew Patel", title: "Chief Steward", email: "", phone: "(555) 010-1003", sort_order: 5 }
+      { id: uuid(), profile_id: "u6", name: "Drew Patel", title: "Dispatch Trustee", email: "", phone: "(555) 010-1003", sort_order: 5 }
     ],
     invites: [
       { code: code(), full_name: "Jamie Fox", badge_number: "2231", role: "member", created_at: hrs(-10), used_by: null, revoked: false },
@@ -436,7 +436,7 @@ export const api = {
     async updateMember(id, role, active, title) {
       const p = db.profiles.find(x => x.id === id);
       need(!(p.role === "admin" && (role !== "admin" || !active) && db.profiles.filter(x => x.role === "admin" && x.active).length <= 1), "You cannot remove the last administrator.");
-      log("member.updated", { member: p.full_name, role: p.role + " → " + role }); Object.assign(p, { role, active, title }); save();
+      log("member.updated", { member: p.full_name, role: p.role + " → " + role }); Object.assign(p, { role, active, title: role === "member" ? null : title || null }); const dl = (db.board || []).find(b => b.profile_id === id); if (dl) dl.title = p.title; save();
     },
     async signOutMember(id) { need(isBoard(), "Only board members can do this."); const p = db.profiles.find(x => x.id === id); need(isAdmin() || p.role === "member", "Only an administrator can sign out a board member or administrator."); log("member.signed_out", { member: p.full_name }); save(); return wait(1); },
     async sendReset() { need(isBoard(), "Not allowed"); await wait(); },

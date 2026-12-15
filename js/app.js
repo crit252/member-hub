@@ -107,6 +107,9 @@ const isBoard = () => ["board", "admin"].includes(effRole());
 const isAdmin = () => effRole() === "admin";
 // Executive board = President, Vice President, Secretary, Treasurer (by title). Hidden while previewing another role.
 const EXEC_TITLES = ["president", "vice president", "secretary", "treasurer", "secretary treasurer"];
+// Board titles, chosen by an administrator. The first four are the executive board; trustees are the other board members.
+const BOARD_TITLES = ["President", "Vice President", "Secretary", "Treasurer", "Road Patrol Trustee", "Dispatch Trustee"];
+const titleSelect = (id, cur, none = "No title") => html`<select id="${id}"><option value="">${none}</option>${BOARD_TITLES.map(t => html`<option ${t === cur ? "selected" : ""}>${t}</option>`)}${cur && !BOARD_TITLES.includes(cur) ? html`<option selected value="${cur}">${cur} (old title, pick a new one)</option>` : ""}</select>`;
 const execTitle = t => EXEC_TITLES.includes(String(t || "").replace(/[^A-Za-z]+/g, " ").trim().toLowerCase());
 const isExec = () => isBoard() && !viewAs() && execTitle(S.me?.title);
 // "Bob Smith" when Robert Smith prefers Bob. Same rule as public.display_name() in the database.
@@ -1151,14 +1154,14 @@ async function viewDirectory() {
   const mine = list.find(b => b.profile_id && b.profile_id === S.me.id);
   const edit = (e = {}) => modal(html`<h2>${e.id ? "Edit listing" : "Add a listing"}</h2>
       ${e.id ? "" : html`<p class="small muted">For someone who won't use the app. To give a board member their own login, use <b>Invite a board member</b> instead.</p>`}<form id="f">
-      <label for="n">Name</label><input id="n" value="${e.name || ""}" required ${e.profile_id ? "disabled" : ""}><label for="t">Title</label><input id="t" value="${e.title || ""}" placeholder="President">
+      <label for="n">Name</label><input id="n" value="${e.name || ""}" required ${e.profile_id ? "disabled" : ""}><label for="t">Title</label>${e.profile_id ? html`<input id="t" value="${e.title || ""}" disabled><div class="hint">Set in Admin → Members & roles.</div>` : titleSelect("t", e.title)}
       <label for="em">Contact email</label><input id="em" type="email" value="${e.email || ""}"><label for="ph">Phone</label><input id="ph" type="tel" value="${e.phone || ""}">
       <label for="no">Note</label><input id="no" maxlength="300" value="${e.note || ""}" placeholder="e.g. Day shift, North Sub. Text first.">
       <label for="so">Order (1 = top)</label><input id="so" type="number" value="${e.sort_order ?? 100}">
       <div class="btn-row" style="margin-top:12px"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary">Save</button></div></form>`,
     (m, close) => $("#f", m).onsubmit = async ev => { ev.preventDefault(); await busy(ev.submitter, () => api.board.save({ id: e.id, name: e.profile_id ? e.name : $("#n", m).value.trim(), title: $("#t", m).value.trim(), email: $("#em", m).value.trim(), phone: $("#ph", m).value.trim(), note: $("#no", m).value.trim(), sort_order: $("#so", m).value })); close(); render(); });
   const invite = () => modal(html`<h2>Invite a board member</h2>
-      <p class="small muted">Enter their name and email. The app makes them a personal invite code and opens your email with a ready-to-send message. When they join, they fill in their own title, phone and contact info.</p>
+      <p class="small muted">Enter their name and email. The app makes them a personal invite code and opens your email with a ready-to-send message. When they join, they fill in their phone and contact info. Set their title in Members &amp; roles once they've joined.</p>
       <form id="f"><label for="n">Name</label><input id="n" required maxlength="120" autocomplete="off" placeholder="First and last name">
       <label for="em">Email</label><input id="em" type="email" required autocomplete="off" placeholder="Where to send the invite">
       <div class="btn-row" style="margin-top:12px"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary">Create invite</button></div></form>`,
@@ -1272,12 +1275,12 @@ function viewProfile() {
       $("#pw", root).onsubmit = async e => { e.preventDefault(); await busy(e.submitter, () => api.updatePassword($("#p1", root).value)); $("#p1", root).value = ""; toast("Password updated"); };
       if (isBoard()) api.board.list().then(list => {
         const l = list.find(b => b.profile_id === S.me.id) || {}; const lf = $("#lf", root); if (!lf) return;
-        $("#lfx", root).outerHTML = rend(html`<label for="lt">Title</label><input id="lt" maxlength="80" value="${l.title || S.me.title || ""}" placeholder="e.g. Vice President, Steward">
+        $("#lfx", root).outerHTML = rend(html`<label>Title</label><div class="small" style="margin:2px 0 4px"><b>${S.me.title || "No title yet"}</b> <span class="muted">· set by an administrator</span></div>
           <label for="lp">Phone <span class="muted">(shown to members)</span></label><input id="lp" type="tel" maxlength="40" value="${l.phone || ""}">
           <label for="le">Contact email <span class="muted">(shown to members)</span></label><input id="le" type="email" maxlength="200" value="${l.email || ""}" placeholder="Can be different from your login email">
           <label for="ln">Short note</label><input id="ln" maxlength="300" value="${l.note || ""}" placeholder="e.g. Day shift, North Sub. Best reached by text.">
           <button class="btn btn-primary btn-block" style="margin-top:14px">Save listing</button>`);
-        lf.onsubmit = async e => { e.preventDefault(); await busy(e.submitter, () => api.board.updateMine({ title: $("#lt", root).value.trim(), phone: $("#lp", root).value.trim(), email: $("#le", root).value.trim(), note: $("#ln", root).value.trim() })); await loadMe(); toast("Listing saved"); };
+        lf.onsubmit = async e => { e.preventDefault(); await busy(e.submitter, () => api.board.updateMine({ phone: $("#lp", root).value.trim(), email: $("#le", root).value.trim(), note: $("#ln", root).value.trim() })); await loadMe(); toast("Listing saved"); };
       }).catch(() => {});
     }
   };
@@ -2558,7 +2561,8 @@ async function viewAdminMembers() {
         const m = members.find(x => x.id === b.dataset.id);
         modal(html`<h2>${m.full_name}</h2>${m.preferred_name ? html`<p class="small" style="margin:-6px 0 6px">Goes by <b>${m.preferred_name}</b></p>` : ""}<p class="small muted">${m.email || ""}${m.phone ? " · " + m.phone : ""}${m.badge_number ? " · #" + m.badge_number : ""}<br>Joined ${fmtDay(m.created_at)}<br>Seniority date: <b>${m.seniority_date ? fmtDate0(m.seniority_date) : "not entered"}</b>${m.seniority_check === "matched" ? html` <span class="badge b-open">Matches ${m.seniority_list_name || "list"}</span>` : m.seniority_check === "differs" ? html` <span class="badge b-pending">${m.seniority_list_name || "List"} says ${fmtDate0(m.seniority_list_date)}</span>` : m.seniority_date ? html` <span class="badge b-closed">Not found on lists</span>` : ""}</p>
           ${isAdmin() ? html`<form id="f"><label for="r">Role</label><select id="r">${["member", "board", "admin"].map(r => html`<option value="${r}" ${m.role === r ? "selected" : ""}>${roleLabel(r)}</option>`)}</select>
-          <label for="t">Title <span class="muted">(optional)</span></label><input id="t" value="${m.title || ""}" placeholder="e.g. Steward, Treasurer">
+          <label for="t">Board title</label>${titleSelect("t", m.title)}
+          <div class="hint">President, Vice President, Secretary and Treasurer are the executive board. Trustees are the other board members. Picking a title makes the person a Board member.</div>
           <label class="check"><input type="checkbox" id="a" ${m.active ? "checked" : ""}> Active member (can sign in and vote)</label>
           <div class="hint">Unchecking this blocks access right away and signs them out of every device, for example if someone leaves the unit. Their past votes still count. You can turn them back on later.</div>
           <div class="btn-row" style="margin-top:12px"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary">Save</button></div></form>` : ""}
@@ -2571,6 +2575,8 @@ async function viewAdminMembers() {
           ${isAdmin() ? html`<div class="section-title" style="margin-top:18px"><h2>Record</h2><span class="small muted">Admins only</span></div><div id="mrec"><div class="small muted">Loading…</div></div>` : ""}
           ${isAdmin() ? "" : html`<button class="btn btn-ghost btn-block" style="margin-top:12px" data-close>Close</button>`}`,
           (md, close) => {
+          $("#t", md)?.addEventListener("change", e => { const r = $("#r", md); if (e.target.value && r.value === "member") r.value = "board"; });
+          $("#r", md)?.addEventListener("change", e => { if (e.target.value === "member") $("#t", md).value = ""; });
           if (isAdmin()) memberRecord(m, $("#mrec", md), close);
           $("#mso", md)?.addEventListener("click", async () => {
             if (!await confirmBox(`Sign ${m.full_name} out everywhere?`, "Every device they're signed in on will be signed out. They can sign in again with their password. A device that was already open can keep working for up to an hour; uncheck Active member to block them completely.", "Sign out everywhere", true)) return;

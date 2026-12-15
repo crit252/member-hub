@@ -370,17 +370,24 @@ begin
      and (select count(*) from public.profiles where role = 'admin' and active) <= 1 then
     raise exception 'You cannot remove the last administrator.';
   end if;
-  update public.profiles set role = p_role, active = p_active, title = nullif(trim(p_title),'') where id = p_id;
+  if nullif(trim(coalesce(p_title,'')),'') is not null and trim(p_title) not in
+     ('President','Vice President','Secretary','Treasurer','Road Patrol Trustee','Dispatch Trustee')
+     and trim(p_title) is distinct from old.title then
+    raise exception 'Choose a title from the list.';
+  end if;
+  if p_role = 'member' then p_title := null; end if;
+  update public.profiles set role = p_role, active = p_active, title = nullif(trim(coalesce(p_title,'')),'') where id = p_id;
   -- Disabling someone also signs them out of every device.
   if old.active and not p_active then delete from auth.sessions where user_id = p_id; end if;
   if p_active and p_role in ('board','admin') then
     perform public.ensure_board_listing(p_id);
-    update public.board_directory set title = nullif(trim(p_title),'') where profile_id = p_id and p_title is not null;
+    update public.board_directory set title = nullif(trim(coalesce(p_title,'')),'') where profile_id = p_id;
   else
     delete from public.board_directory where profile_id = p_id;
   end if;
   perform public.log_action('member.updated', jsonb_build_object(
-    'member', old.full_name, 'role', old.role || ' → ' || p_role, 'active', old.active || ' → ' || p_active));
+    'member', old.full_name, 'role', old.role || ' → ' || p_role, 'active', old.active || ' → ' || p_active,
+    'title', coalesce(old.title, 'none') || ' → ' || coalesce(nullif(trim(coalesce(p_title,'')),''), 'none')));
 end $$;
 
 -- ---------- Board directory: invites and self-managed listings ----------
@@ -419,12 +426,12 @@ begin
      or length(coalesce(p_email,'')) > 200 or length(coalesce(p_note,'')) > 300 then
     raise exception 'One of the fields is too long.';
   end if;
+  -- Titles are assigned by an administrator in Members & roles; p_title is ignored here.
   perform public.ensure_board_listing(auth.uid());
-  update public.board_directory set title = nullif(trim(p_title),''), phone = nullif(trim(p_phone),''),
+  update public.board_directory set phone = nullif(trim(p_phone),''),
          email = nullif(lower(trim(p_email)),''), note = nullif(trim(p_note),'')
    where profile_id = auth.uid();
-  update public.profiles set title = nullif(trim(p_title),'') where id = auth.uid();
-  perform public.log_action('directory.updated', jsonb_build_object('title', nullif(trim(p_title),'')));
+  perform public.log_action('directory.updated', '{}'::jsonb);
 end $$;
 grant execute on function public.update_my_listing(text, text, text, text) to authenticated;
 
