@@ -1050,11 +1050,20 @@ create or replace function public.try_uuid(p text) returns uuid language plpgsql
 begin return p::uuid; exception when others then return null; end $$;
 create or replace function public.can_edit_case(p_case uuid) returns boolean
 language sql stable security definer set search_path = public as $$
-  select public.is_admin() or exists (select 1 from public.ia_cases c where c.id = p_case and c.rep_id = auth.uid() and public.is_board())
+  select public.is_admin() or exists (select 1 from public.ia_cases c where c.id = p_case and public.is_board()
+    and (c.rep_id = auth.uid() or (c.rep_id is null and c.created_by = auth.uid())))
 $$;
 
 -- Keep who/when fields honest and record every change.
 alter table public.ia_cases add column if not exists disposition text;
+alter table public.ia_cases add column if not exists interview_at timestamptz;
+alter table public.ia_cases add column if not exists interview_location text;
+alter table public.ia_cases add column if not exists coverage text not null default 'none';
+alter table public.ia_cases add column if not exists coverage_requested_by uuid references public.profiles(id) on delete set null;
+alter table public.ia_cases add column if not exists coverage_requested_at timestamptz;
+do $$ begin
+  alter table public.ia_cases add constraint ia_cases_coverage_check check (coverage in ('none','requested','covered'));
+exception when duplicate_object then null; end $$;
 
 create or replace function public.ia_case_track() returns trigger
 language plpgsql security definer set search_path = public as $$
@@ -1063,15 +1072,22 @@ begin
   if tg_op = 'INSERT' then
     new.created_by := auth.uid(); new.created_at := now(); new.updated_by := auth.uid(); new.updated_at := now();
     new.rep_name := coalesce((select full_name from public.profiles where id = new.rep_id), nullif(trim(new.rep_name), ''));
+    new.coverage := case when new.rep_id is not null then 'covered' else 'none' end;
+    new.coverage_requested_by := null; new.coverage_requested_at := null;
     return new;
   elsif tg_op = 'UPDATE' then
     new.created_by := old.created_by; new.created_at := old.created_at; new.updated_by := auth.uid(); new.updated_at := now();
     if new.rep_id is distinct from old.rep_id then
       new.rep_name := coalesce((select full_name from public.profiles where id = new.rep_id), nullif(trim(new.rep_name), ''));
     end if;
+    if new.rep_id is not null and new.rep_id is distinct from old.rep_id then
+      new.coverage := 'covered';
+      update public.ia_rep_requests set response = 'closed', responded_at = coalesce(responded_at, now())
+       where case_id = new.id and response = 'pending';
+    end if;
     o := to_jsonb(old); n := to_jsonb(new);
     for k in select jsonb_object_keys(n) loop
-      if k not in ('updated_at','updated_by','created_at','created_by','id','member_id','rep_id') and (o -> k) is distinct from (n -> k) then
+      if k not in ('updated_at','updated_by','created_at','created_by','id','member_id','rep_id','coverage_requested_by','coverage_requested_at') and (o -> k) is distinct from (n -> k) then
         ch := ch || jsonb_build_object(k, jsonb_build_array(o -> k, n -> k));
       end if;
     end loop;
@@ -1292,6 +1308,72 @@ begin
 end $$;
 revoke execute on function public.handle_invite_request(uuid, boolean) from public, anon;
 grant execute on function public.handle_invite_request(uuid, boolean) to authenticated;
+
+-- =====================================================================
+-- 13. IA REP COVERAGE
+--     The board member who enters a new IA asks chosen board members (or the
+--     whole board) to cover the interview. The first to accept becomes the rep.
+-- =====================================================================
+create table if not exists public.ia_rep_requests (
+  case_id      uuid not null references public.ia_cases(id) on delete cascade,
+  user_id      uuid not null references public.profiles(id) on delete cascade,
+  response     text not null default 'pending' check (response in ('pending','accepted','declined','closed')),
+  asked_at     timestamptz not null default now(),
+  responded_at timestamptz,
+  primary key (case_id, user_id)
+);
+alter table public.ia_rep_requests enable row level security;
+drop policy if exists "rep requests read" on public.ia_rep_requests;
+create policy "rep requests read" on public.ia_rep_requests for select using (public.is_board());
+
+-- Ask board members to cover. p_users null = the whole board. Returns how many were newly asked.
+create or replace function public.request_rep(p_case uuid, p_users uuid[] default null) returns int
+language plpgsql security definer set search_path = public as $$
+declare c record; n int;
+begin
+  if not public.is_board() then raise exception 'Board members only.'; end if;
+  select * into c from public.ia_cases where id = p_case for update;
+  if not found then raise exception 'This case was not found.'; end if;
+  if c.rep_id is not null then raise exception 'This IA already has a rep.'; end if;
+  insert into public.ia_rep_requests(case_id, user_id)
+  select p_case, p.id from public.profiles p
+   where p.active and p.role in ('board','admin') and p.id <> auth.uid()
+     and (p_users is null or p.id = any(p_users))
+  on conflict (case_id, user_id) do nothing;
+  get diagnostics n = row_count;
+  update public.ia_cases set coverage = 'requested', coverage_requested_by = auth.uid(), coverage_requested_at = now() where id = p_case;
+  insert into public.ia_history(case_id, actor_id, action, changes)
+  values (p_case, auth.uid(), 'rep_requested', jsonb_build_object('asked', n, 'whole_board', p_users is null));
+  return n;
+end $$;
+
+-- Answer a request. Returns 'assigned', 'already_covered', 'declined' or 'nobody' (everyone asked said no).
+create or replace function public.respond_rep_request(p_case uuid, p_accept boolean) returns text
+language plpgsql security definer set search_path = public as $$
+declare c record; r record;
+begin
+  if not public.is_board() then raise exception 'Board members only.'; end if;
+  select * into r from public.ia_rep_requests where case_id = p_case and user_id = auth.uid();
+  if not found then raise exception 'You were not asked to cover this IA.'; end if;
+  select * into c from public.ia_cases where id = p_case for update;
+  if c.rep_id is not null then
+    update public.ia_rep_requests set response = 'closed', responded_at = coalesce(responded_at, now())
+     where case_id = p_case and user_id = auth.uid() and response = 'pending';
+    return case when c.rep_id = auth.uid() then 'assigned' else 'already_covered' end;
+  end if;
+  if p_accept then
+    update public.ia_rep_requests set response = 'accepted', responded_at = now() where case_id = p_case and user_id = auth.uid();
+    update public.ia_cases set rep_id = auth.uid(), rep_name = null where id = p_case;  -- trigger marks it covered and closes the rest
+    return 'assigned';
+  end if;
+  update public.ia_rep_requests set response = 'declined', responded_at = now() where case_id = p_case and user_id = auth.uid();
+  if not exists (select 1 from public.ia_rep_requests where case_id = p_case and response = 'pending') then return 'nobody'; end if;
+  return 'declined';
+end $$;
+revoke all on function public.request_rep(uuid, uuid[]) from public, anon;
+revoke all on function public.respond_rep_request(uuid, boolean) from public, anon;
+grant execute on function public.request_rep(uuid, uuid[]) to authenticated;
+grant execute on function public.respond_rep_request(uuid, boolean) to authenticated;
 
 -- Give every current board member/admin a directory listing they can edit.
 do $$ begin perform public.ensure_board_listing(id) from public.profiles where active and role in ('board','admin'); end $$;

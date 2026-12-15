@@ -46,8 +46,9 @@ Deno.serve(async (req) => {
     const isAdmin = me.role === "admin";
 
     const { type, id } = await req.json();
-    let audience: "all" | "board" | "admins" | "user" = "all";
+    let audience: "all" | "board" | "admins" | "user" | "users" = "all";
     let target: string | null = null;
+    let targets: string[] = [];
     let msg: { title: string; body: string; url: string; tag?: string };
 
     if (type === "announcement") {
@@ -80,6 +81,34 @@ Deno.serve(async (req) => {
       if (!e) return json({ error: "Not found" }, 404);
       const when = new Date(e.starts_at).toLocaleString("en-US", { timeZone: "America/Detroit", weekday: "short", month: "short", day: "numeric", ...(e.all_day ? {} : { hour: "numeric", minute: "2-digit" }) });
       msg = { title: "📅 " + e.title, body: when + (e.location ? " · " + e.location : ""), url: "#/events", tag: "event-" + id };
+    } else if (type === "ia_request" || type === "ia_covered" || type === "ia_nobody") {
+      // IA rep coverage. The member's name is never put in a notification.
+      if (!isBoard) return json({ error: "Not allowed" }, 403);
+      const { data: c } = await db.from("ia_cases").select("rep_id, rep_name, nature, interview_at, coverage_requested_by, coverage_requested_at").eq("id", id).single();
+      if (!c) return json({ error: "Not found" }, 404);
+      const { data: reqs } = await db.from("ia_rep_requests").select("user_id, response, asked_at, responded_at").eq("case_id", id);
+      const when = c.interview_at
+        ? new Date(c.interview_at).toLocaleString("en-US", { timeZone: "America/Detroit", weekday: "short", month: "numeric", day: "numeric", hour: "numeric", minute: "2-digit" })
+        : "Date not set";
+      const what = when + (c.nature ? " – " + short(c.nature, 80) : "");
+      const mine = (reqs ?? []).find((r) => r.user_id === me.id);
+      audience = "users";
+      if (type === "ia_request") {
+        if (c.coverage_requested_by !== me.id || !c.coverage_requested_at || !recent(c.coverage_requested_at)) return json({ error: "Not allowed" }, 403);
+        targets = (reqs ?? []).filter((r) => r.response === "pending" && recent(r.asked_at)).map((r) => r.user_id);
+        msg = { title: "🛡️ IA needs a rep. Can you cover?", body: what, url: "#/discipline/" + id, tag: "ia-" + id };
+      } else if (type === "ia_covered") {
+        if (c.rep_id !== me.id || mine?.response !== "accepted" || !recent(mine.responded_at)) return json({ error: "Not allowed" }, 403);
+        targets = [c.coverage_requested_by, ...(reqs ?? []).map((r) => r.user_id)].filter((u): u is string => !!u && u !== me.id);
+        msg = { title: "✅ IA covered by " + (c.rep_name || me.full_name), body: what, url: "#/discipline/" + id, tag: "ia-" + id };
+      } else {
+        const pending = (reqs ?? []).some((r) => r.response === "pending");
+        if (c.rep_id || pending || mine?.response !== "declined" || !recent(mine.responded_at) || !c.coverage_requested_by) return json({ error: "Not allowed" }, 403);
+        targets = [c.coverage_requested_by];
+        msg = { title: "⚠️ No one asked can cover this IA", body: what + ". Open it to ask the whole board.", url: "#/discipline/" + id, tag: "ia-" + id };
+      }
+      targets = [...new Set(targets)];
+      if (!targets.length) return json({ sent: 0, removed: 0 });
     } else if (type === "moderation") {
       const { data: mine } = await db.from("posts").select("created_at").eq("author_id", me.id).eq("status", "pending").order("created_at", { ascending: false }).limit(1);
       if (!mine?.length || !recent(mine[0].created_at)) return json({ error: "Not allowed" }, 403);
@@ -94,6 +123,7 @@ Deno.serve(async (req) => {
     if (audience === "board") q = q.in("profiles.role", ["board", "admin"]);
     if (audience === "admins") q = q.eq("profiles.role", "admin");
     if (audience === "user") q = q.eq("user_id", target!);
+    if (audience === "users") q = q.in("user_id", targets).in("profiles.role", ["board", "admin"]);
     const { data: subs, error } = await q;
     if (error) throw error;
 

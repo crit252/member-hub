@@ -217,12 +217,13 @@ export const api = {
   discipline: {
     async list() { return check(await sb.from("ia_cases").select("*").order("case_date", { ascending: false, nullsFirst: false }).order("created_at", { ascending: false })); },
     async get(id) {
-      const [c, notes, files, history] = await Promise.all([
+      const [c, notes, files, history, requests] = await Promise.all([
         sb.from("ia_cases").select("*").eq("id", id).maybeSingle(),
         sb.from("ia_notes").select("*").eq("case_id", id).order("created_at"),
         sb.from("ia_files").select("*").eq("case_id", id).order("created_at"),
-        sb.from("ia_history").select("*").eq("case_id", id).order("at", { ascending: false })]);
-      return { case: check(c), notes: check(notes), files: check(files), history: check(history) };
+        sb.from("ia_history").select("*").eq("case_id", id).order("at", { ascending: false }),
+        sb.from("ia_rep_requests").select("*").eq("case_id", id).order("asked_at")]);
+      return { case: check(c), notes: check(notes), files: check(files), history: check(history), requests: check(requests) };
     },
     async save(id, f) {
       if (!id) return check(await sb.from("ia_cases").insert(f).select("id").single()).id;
@@ -243,6 +244,21 @@ export const api = {
       catch (e) { await sb.storage.from("discipline").remove([path]); throw e; }
     },
     async fileUrl(f) { return check(await sb.storage.from("discipline").createSignedUrl(f.path, 300)).signedUrl; },
+    // IA rep coverage
+    async requestRep(id, users) { return check(await sb.rpc("request_rep", { p_case: id, p_users: users && users.length ? users : null })); },
+    async respond(id, accept) { return check(await sb.rpc("respond_rep_request", { p_case: id, p_accept: accept })); },
+    async myRequests() {
+      return check(await sb.from("ia_rep_requests").select("case_id, asked_at, ia_cases(id, member_name, nature, interview_at, interview_location, rep_id)")
+        .eq("user_id", uid).eq("response", "pending").order("asked_at"));
+    },
+    async myUncovered() {
+      return check(await sb.from("ia_cases").select("id, member_name, nature, interview_at, ia_rep_requests(response)")
+        .eq("coverage_requested_by", uid).is("rep_id", null).eq("coverage", "requested"));
+    },
+    async upcoming() {
+      return check(await sb.from("ia_cases").select("id, member_name, nature, interview_at, interview_location, rep_id, rep_name, coverage")
+        .gte("interview_at", new Date(Date.now() - 6 * 36e5).toISOString()).order("interview_at"));
+    },
     async removeFile(f) {
       const rows = check(await sb.from("ia_files").delete().eq("id", f.id).select("id"));
       if (!rows.length) throw new Error("Only the assigned union rep or an administrator can remove files.");

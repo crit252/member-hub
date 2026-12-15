@@ -99,10 +99,10 @@ const DEMO_LISTS = {
     { id: 3, category: "Legal", name: "FOP Legal Defense Plan", phone: "(555) 010-3000", url: "https://example.org", note: "DEMO. Call before giving any statement after a critical incident.", sort_order: 1 },
     { id: 4, category: "Benefits", name: "County HR / benefits", phone: "(555) 010-4000", url: null, note: "DEMO number.", sort_order: 1 }],
   reps: () => [
-    { id: 1, name: "Pat Quinn", role: "Steward", phone: "(555) 010-1001", email: "", area: "Road patrol, days", note: "", on_call: true, sort_order: 1 },
+    { id: 1, name: "Pat Quinn", role: "Peer support", title: "Enforcement Deputy", phone: "(555) 010-1001", email: "", area: "Road patrol, days", note: "", on_call: true, sort_order: 1 },
     { id: 2, name: "Morgan Hayes", role: "Peer support", title: "Corrections Deputy", phone: "(555) 010-1005", email: "", area: "B Letter | Corrections", note: "", on_call: false, sort_order: 2,
       bio: "DEMO: Ten years in corrections and five on the peer support team. Married with two kids.", interests: "Fishing, camping and Lions football." },
-    { id: 3, name: "Drew Patel", role: "Steward", phone: "(555) 010-1003", email: "", area: "Courts", note: "", on_call: false, sort_order: 3 }]
+    { id: 3, name: "Drew Patel", role: "Peer support", title: "Dispatcher", phone: "(555) 010-1003", email: "", area: "Courts", note: "", on_call: false, sort_order: 3 }]
 };
 function demoList(key, sort) {
   const rows = () => (db[key] ||= DEMO_LISTS[key]());
@@ -322,13 +322,14 @@ export const api = {
     async get(id) {
       need(isBoard(), "Board members only."); db.ia ||= demoCases();
       return wait({ case: db.ia.find(c => c.id === id) || null, notes: (db.iaNotes || []).filter(n => n.case_id === id), files: (db.iaFiles || []).filter(f => f.case_id === id),
-        history: (db.iaHist || []).filter(h => h.case_id === id).sort((a, b) => b.at.localeCompare(a.at)) });
+        history: (db.iaHist || []).filter(h => h.case_id === id).sort((a, b) => b.at.localeCompare(a.at)), requests: (db.iaReq || []).filter(r => r.case_id === id) });
     },
     async save(id, f) {
       need(isBoard(), "Board members only."); db.ia ||= demoCases(); db.iaHist ||= [];
       const rep_name = db.profiles.find(p => p.id === f.rep_id)?.full_name || f.rep_name || null;
-      if (!id) { const c = { id: uuid(), ...f, rep_name, created_by: db.me, created_at: now(), updated_at: now() }; db.ia.push(c); db.iaHist.push({ case_id: c.id, at: now(), actor_id: db.me, action: "created", changes: {} }); save(); return c.id; }
-      const c = db.ia.find(x => x.id === id); need(isAdmin() || c.rep_id === db.me, "Only the assigned union rep or an administrator can edit this case.");
+      if (!id) { const c = { id: uuid(), ...f, rep_name, coverage: f.rep_id ? "covered" : "none", created_by: db.me, created_at: now(), updated_at: now() }; db.ia.push(c); db.iaHist.push({ case_id: c.id, at: now(), actor_id: db.me, action: "created", changes: {} }); save(); return c.id; }
+      const c = db.ia.find(x => x.id === id); need(isAdmin() || c.rep_id === db.me || (!c.rep_id && c.created_by === db.me), "Only the assigned union rep or an administrator can edit this case.");
+      if (f.rep_id && f.rep_id !== c.rep_id) { f.coverage = "covered"; (db.iaReq || []).forEach(r => { if (r.case_id === id && r.response === "pending") r.response = "closed"; }); }
       const changes = {}; Object.entries({ ...f, rep_name }).forEach(([k, v]) => { if (!["member_id", "rep_id"].includes(k) && (c[k] ?? null) !== (v ?? null)) changes[k] = [c[k] ?? null, v ?? null]; });
       Object.assign(c, f, { rep_name, updated_by: db.me, updated_at: now() }); if (Object.keys(changes).length) db.iaHist.push({ case_id: id, at: now(), actor_id: db.me, action: "edited", changes }); save(); return id;
     },
@@ -336,6 +337,26 @@ export const api = {
     async addNote(id, body) { db.iaNotes ||= []; db.iaNotes.push({ id: Date.now(), case_id: id, author_id: db.me, body, created_at: now() }); (db.iaHist ||= []).push({ case_id: id, at: now(), actor_id: db.me, action: "note_added", changes: {} }); save(); },
     async upload(id, file) { db.iaFiles ||= []; db.iaFiles.push({ id: Date.now(), case_id: id, name: file.name, path: id + "/" + file.name, size: file.size, uploaded_by: db.me, created_at: now() }); (db.iaHist ||= []).push({ case_id: id, at: now(), actor_id: db.me, action: "file_added", changes: { name: file.name } }); save(); },
     async fileUrl() { return "data:text/plain,DEMO%20MODE%3A%20files%20are%20stored%20privately%20in%20the%20live%20app."; },
+    async requestRep(id, users) {
+      need(isBoard(), "Board members only."); db.iaReq ||= []; const c = db.ia.find(x => x.id === id); need(!c.rep_id, "This IA already has a rep.");
+      let n = 0;
+      db.profiles.filter(p => ["board", "admin"].includes(p.role) && p.active !== false && p.id !== db.me && (!users?.length || users.includes(p.id))).forEach(p => {
+        if (!db.iaReq.some(r => r.case_id === id && r.user_id === p.id)) { db.iaReq.push({ case_id: id, user_id: p.id, response: "pending", asked_at: now() }); n++; } });
+      Object.assign(c, { coverage: "requested", coverage_requested_by: db.me, coverage_requested_at: now() });
+      (db.iaHist ||= []).push({ case_id: id, at: now(), actor_id: db.me, action: "rep_requested", changes: { asked: n, whole_board: !users?.length } }); save(); return n;
+    },
+    async respond(id, accept) {
+      need(isBoard(), "Board members only."); const r = (db.iaReq || []).find(x => x.case_id === id && x.user_id === db.me); need(r, "You were not asked to cover this IA.");
+      const c = db.ia.find(x => x.id === id);
+      if (c.rep_id) { if (r.response === "pending") r.response = "closed"; save(); return c.rep_id === db.me ? "assigned" : "already_covered"; }
+      if (accept) { Object.assign(r, { response: "accepted", responded_at: now() }); db.iaReq.forEach(x => { if (x.case_id === id && x.response === "pending") x.response = "closed"; });
+        Object.assign(c, { rep_id: db.me, rep_name: db.profiles.find(p => p.id === db.me)?.full_name, coverage: "covered" }); save(); return "assigned"; }
+      Object.assign(r, { response: "declined", responded_at: now() }); save();
+      return db.iaReq.some(x => x.case_id === id && x.response === "pending") ? "declined" : "nobody";
+    },
+    async myRequests() { db.ia ||= demoCases(); return wait((db.iaReq || []).filter(r => r.user_id === db.me && r.response === "pending").map(r => ({ ...r, ia_cases: db.ia.find(c => c.id === r.case_id) })).filter(r => r.ia_cases)); },
+    async myUncovered() { db.ia ||= demoCases(); return wait(db.ia.filter(c => c.coverage_requested_by === db.me && !c.rep_id && c.coverage === "requested").map(c => ({ ...c, ia_rep_requests: (db.iaReq || []).filter(r => r.case_id === c.id) }))); },
+    async upcoming() { if (!isBoard()) return []; db.ia ||= demoCases(); const cut = Date.now() - 6 * 36e5; return wait(db.ia.filter(c => c.interview_at && new Date(c.interview_at) >= cut).sort((a, b) => a.interview_at.localeCompare(b.interview_at))); },
     async removeFile(f) { db.iaFiles = db.iaFiles.filter(x => x.id !== f.id); (db.iaHist ||= []).push({ case_id: f.case_id, at: now(), actor_id: db.me, action: "file_removed", changes: { name: f.name } }); save(); }
   },
 

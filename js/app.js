@@ -324,9 +324,12 @@ function renderInactive() {
 async function viewHome() {
   const [anns, polls, events, threads, reqs, pending] = await Promise.all([api.announcements.list(), api.polls.list(), api.events.list().catch(() => []),
     isBoard() ? api.threads.list().catch(() => []) : [], isBoard() ? api.inviteRequests.list().catch(() => []) : [], isAdmin() ? api.posts.pending().catch(() => []) : []]);
+  const [iaAsks, iaMine, iaSoon] = isBoard() ? await Promise.all([api.discipline.myRequests().catch(() => []), api.discipline.myUncovered().catch(() => []), api.discipline.upcoming().catch(() => [])]) : [[], [], []];
+  const iaNobody = iaMine.filter(c => !(c.ia_rep_requests || []).some(r => r.response === "pending"));
   const nextEvent = events.find(e => new Date(e.ends_at || e.starts_at) >= new Date(Date.now() - 36e5));
   const needs = threads.filter(t => t.awaiting_board && t.status === "open");
   const reqWaiting = reqs.filter(r => r.status === "pending");
+  const needCount = needs.length + reqWaiting.length + pending.length + iaAsks.length + iaNobody.length;
   const waiting = polls.filter(p => p.status === "open" && !p.my_receipt);
   const hour = new Date().getHours();
   const greet = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
@@ -339,12 +342,18 @@ async function viewHome() {
         <div class="btn-row" style="margin-top:12px"><a class="btn btn-sm btn-primary" href="#/install">Show me how</a><button class="btn btn-sm btn-ghost" id="hideInst">Not now</button></div></div>` : ""}
       ${isBoard() && !S.me.title ? html`<a class="card install tap" href="#/profile"><div class="row"><div class="icon-bubble">${I.user}</div><div class="grow"><b>Finish your Board directory listing</b><div class="small muted">Add your title, phone and contact info so members know how to reach you.</div></div></div></a>` : ""}
       ${pushOff ? html`<div class="card install"><div class="row"><div class="icon-bubble">${I.bell}</div><div class="grow"><b>Turn on notifications</b><div class="small muted">Get alerted when a vote opens or the board replies.</div></div><a class="btn btn-sm btn-primary" href="#/notifications">Turn on</a></div></div>` : ""}
-      ${isBoard() ? html`<div class="card needs"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Needs a response</h2><span class="badge ${needs.length + reqWaiting.length + pending.length ? "b-rejected" : "b-open"}">${needs.length + reqWaiting.length + pending.length || "All clear"}</span></div>
-        <div class="list needs-list">${needs.length ? html`${needs.slice(0, 5).map(t => html`<a class="item" href="#/board/${t.id}"><div class="icon-bubble">${I.board}</div><div class="grow"><b>${nameOf(t.member_id)}</b><div class="small muted">${t.subject} · ${ago(t.last_activity_at)}</div></div>${I.chev}</a>`)}
+      ${isBoard() ? html`<div class="card needs"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Needs a response</h2><span class="badge ${needCount ? "b-rejected" : "b-open"}">${needCount || "All clear"}</span></div>
+        <div class="list needs-list">${iaAsks.map(r => html`<div class="item" style="flex-wrap:wrap"><div class="icon-bubble">${I.lock}</div><a class="grow" href="#/discipline/${r.case_id}" style="color:inherit;text-decoration:none"><b>IA needs a rep. Can you cover?</b><div class="small muted">${iaWhen(r.ia_cases?.interview_at)}${r.ia_cases?.nature ? " · " + r.ia_cases.nature : ""}</div></a>
+            <div class="btn-row" style="width:100%;justify-content:flex-end"><button class="btn btn-sm btn-ghost" data-cant="${r.case_id}">Can't make it</button><button class="btn btn-sm btn-primary" data-can="${r.case_id}">${I.check} I can cover</button></div></div>`)}
+          ${iaNobody.map(c => html`<a class="item" href="#/discipline/${c.id}"><div class="icon-bubble">${I.lock}</div><div class="grow"><b>No one asked can cover an IA</b><div class="small muted">${iaWhen(c.interview_at)} · Tap to ask more board members</div></div>${I.chev}</a>`)}
+          ${needs.length ? html`${needs.slice(0, 5).map(t => html`<a class="item" href="#/board/${t.id}"><div class="icon-bubble">${I.board}</div><div class="grow"><b>${nameOf(t.member_id)}</b><div class="small muted">${t.subject} · ${ago(t.last_activity_at)}</div></div>${I.chev}</a>`)}
           ${needs.length > 5 ? html`<a class="item" href="#/board"><div class="grow small">See all ${needs.length} messages</div>${I.chev}</a>` : ""}` : ""}
         ${reqWaiting.length ? html`<a class="item" href="#/admin/requests"><div class="icon-bubble">${I.key}</div><div class="grow"><b>${reqWaiting.length} invite request${reqWaiting.length === 1 ? "" : "s"}</b><div class="small muted">Approve or decline</div></div>${I.chev}</a>` : ""}
         ${pending.length ? html`<a class="item" href="#/admin/moderation"><div class="icon-bubble">${I.community}</div><div class="grow"><b>${pending.length} post${pending.length === 1 ? "" : "s"} to approve</b></div>${I.chev}</a>` : ""}</div>
-        ${needs.length + reqWaiting.length + pending.length ? "" : html`<p class="small muted" style="margin:6px 0 0">${I.check} No member messages or requests waiting.</p>`}</div>` : ""}
+        ${needCount ? "" : html`<p class="small muted" style="margin:6px 0 0">${I.check} No member messages or requests waiting.</p>`}</div>
+      ${iaSoon.length ? html`<div class="card"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Upcoming IA interviews</h2><span class="badge b-closed">${I.lock} Board only</span></div>
+        <div class="list needs-list">${iaSoon.slice(0, 5).map(c => html`<a class="item" href="#/discipline/${c.id}"><div class="grow"><b>${iaWhen(c.interview_at)}</b><div class="small muted">${c.member_name}${c.nature ? " · " + c.nature : ""}</div></div>
+          <span class="badge ${c.rep_id || c.rep_name ? "b-open" : "b-rejected"}">${c.rep_name || "Needs a rep"}</span></a>`)}</div></div>` : ""}` : ""}
       ${waiting.map(p => html`<div class="card callout"><div class="small" style="opacity:.8">VOTE OPEN · closes in ${until(p.closes_at)}</div><h2 style="margin:6px 0 12px">${p.title}</h2><a class="btn btn-sm" href="#/votes/${p.id}">Cast your secret ballot</a></div>`)}
       <div class="tiles">
         ${tileBtn("#/votes", I.vote, "Votes", S.counts.votes || waiting.length)}
@@ -353,7 +362,7 @@ async function viewHome() {
         ${isBoard() ? tileBtn("#/ask", I.doc, "Ask the Contract") : ""}
         ${tileBtn("#/events", I.cal, "Events")}
         ${tileBtn("#/resources", I.life, "Resources")}
-        ${tileBtn("#/reps", I.reps, "Reps & Peer Support")}
+        ${tileBtn("#/reps", I.reps, "Peer Support")}
         ${tileBtn("#/directory", I.people, "Board directory")}
         ${tileBtn("#/community", I.community, "Community")}
         ${tileBtn("#/card", I.card, "Member card")}
@@ -371,6 +380,8 @@ async function viewHome() {
           ${isBoard() ? html`<div class="btn-row" style="margin-top:10px"><button class="btn btn-sm btn-ghost" data-pin="${a.id}" data-v="${a.pinned ? "" : "1"}">${a.pinned ? "Unpin" : "Pin to top"}</button><button class="btn btn-sm btn-danger" data-del="${a.id}">Delete</button></div>` : ""}
         </article>`) : html`<div class="empty">No announcements yet.</div>`}`,
     mount(root) {
+      $$("[data-can]", root).forEach(b => b.onclick = () => answerRep(b.dataset.can, true, b));
+      $$("[data-cant]", root).forEach(b => b.onclick = () => answerRep(b.dataset.cant, false, b));
       $("#hideInst", root)?.addEventListener("click", () => { localStorage.setItem("hideInstall", "1"); render(); });
       $$(".body.clamp", root).forEach(b => b.addEventListener("click", () => b.classList.toggle("clamp")));
       $("#newAnn", root)?.addEventListener("click", newAnnouncement);
@@ -867,7 +878,7 @@ function viewMore() {
         ${item("#/docs", I.doc, "Documents (contract, bylaws, minutes)")}
         ${item("#/events", I.cal, "Events")}
         ${item("#/resources", I.life, "Resources")}
-        ${item("#/reps", I.reps, "Reps & Peer Support")}
+        ${item("#/reps", I.reps, "Peer Support")}
         ${item("#/directory", I.people, "Board directory")}
         ${item("#/notifications", I.bell, "Notifications")}
         ${isBoard() ? item("#/ask", I.doc, "Ask the contract (AI answers, board only)") : ""}
@@ -1178,6 +1189,7 @@ function eventForm(e = {}) {
 let showPast = false;
 async function viewEvents() {
   const all = await api.events.list();
+  const ias = isBoard() ? await api.discipline.upcoming().catch(() => []) : [];
   const cut = Date.now() - 36e5;
   const upcoming = all.filter(e => new Date(e.ends_at || e.starts_at).getTime() >= cut);
   const past = all.filter(e => new Date(e.ends_at || e.starts_at).getTime() < cut).reverse().slice(0, 20);
@@ -1186,11 +1198,15 @@ async function viewEvents() {
     ${e.details ? html`<div class="body small" style="margin-top:6px">${text(e.details)}</div>` : ""}
     <div class="btn-row" style="margin-top:10px"><button class="btn btn-sm btn-ghost" data-ics="${e.id}">${I.cal} Add to my calendar</button>
       ${isBoard() ? html`<button class="btn btn-sm btn-ghost" data-edit="${e.id}">Edit</button><button class="btn btn-sm btn-danger" data-del="${e.id}">Delete</button>` : ""}</div></div></div></div>`;
+  const iaCard = c => html`<a class="card tap" href="#/discipline/${c.id}"><div class="row" style="gap:12px;align-items:flex-start"><div class="datebox"><b>${new Date(c.interview_at).getDate()}</b><span>${new Date(c.interview_at).toLocaleDateString(undefined, { month: "short" })}</span></div>
+    <div class="grow"><div class="meta"><span class="badge b-closed">${I.lock} Board only</span><span class="badge ${c.rep_id || c.rep_name ? "b-open" : "b-rejected"}">${c.rep_name ? "Rep: " + c.rep_name : "Needs a rep"}</span></div>
+    <b>IA interview: ${c.member_name}</b><div class="small muted">${iaWhen(c.interview_at)}${c.interview_location ? " · " + c.interview_location : ""}</div>${c.nature ? html`<div class="small">${c.nature}</div>` : ""}</div>${I.chev}</div></a>`;
+  const items = [...upcoming.map(e => ({ at: e.starts_at, e })), ...ias.map(c => ({ at: c.interview_at, c }))].sort((a, b) => a.at.localeCompare(b.at));
   let lastMonth = "";
   return {
     title: "Events", back: true,
     body: html`${isBoard() ? html`<button class="btn btn-primary btn-block" id="addE">+ Add an event</button>` : ""}
-      ${upcoming.length ? upcoming.map(e => { const mo = new Date(e.starts_at).toLocaleDateString(undefined, { month: "long", year: "numeric" }); const head = mo !== lastMonth ? html`<div class="section-title"><h2>${mo}</h2></div>` : ""; lastMonth = mo; return html`${head}${card(e)}`; })
+      ${items.length ? items.map(it => { const mo = new Date(it.at).toLocaleDateString(undefined, { month: "long", year: "numeric" }); const head = mo !== lastMonth ? html`<div class="section-title"><h2>${mo}</h2></div>` : ""; lastMonth = mo; return html`${head}${it.e ? card(it.e) : iaCard(it.c)}`; })
         : html`<div class="empty">No upcoming events.${isBoard() ? " Tap Add an event to post one." : ""}</div>`}
       ${past.length ? html`<button class="btn btn-ghost btn-block btn-sm" id="past" style="margin-top:10px">${showPast ? "Hide" : "Show"} past events</button>${showPast ? past.map(card) : ""}` : ""}`,
     mount(root) {
@@ -1248,10 +1264,8 @@ async function shrinkPhoto(file) {
   return new Promise(ok => c.toBlob(ok, "image/jpeg", 0.85));
 }
 function repForm(r = {}) {
-  const roles = ["Steward", "Peer support", "Alternate steward"];
-  modal(html`<h2>${r.id ? "Edit listing" : "Add a rep or peer supporter"}</h2><form id="f">
+  modal(html`<h2>${r.id ? "Edit peer support member" : "Add a peer support member"}</h2><form id="f">
     <label for="pn">Name</label><input id="pn" required maxlength="200" value="${r.name || ""}">
-    <label for="pr">Listed as</label><input id="pr" list="prl" required value="${r.role || "Steward"}"><datalist id="prl">${roles.map(x => html`<option value="${x}">`)}</datalist>
     <label for="pj">Job title</label><input id="pj" maxlength="120" value="${r.title || ""}" placeholder="e.g. Corrections Deputy">
     <label for="pa">Assignment / shift</label><input id="pa" value="${r.area || ""}" placeholder="e.g. B Letter | Corrections">
     <label for="pp">Phone</label><input id="pp" type="tel" value="${r.phone || ""}">
@@ -1271,7 +1285,7 @@ function repForm(r = {}) {
       const file = $("#ph", m).files[0];
       if (file || $("#phx", m)?.checked) { await api.reps.removePhoto(photo_path); photo_path = null; }
       if (file) photo_path = await api.reps.uploadPhoto(await shrinkPhoto(file));
-      await api.reps.save({ id: r.id, name: $("#pn", m).value.trim(), role: $("#pr", m).value.trim() || "Steward", title: $("#pj", m).value.trim() || null, area: $("#pa", m).value.trim() || null,
+      await api.reps.save({ id: r.id, name: $("#pn", m).value.trim(), role: "Peer support", title: $("#pj", m).value.trim() || null, area: $("#pa", m).value.trim() || null,
         phone: $("#pp", m).value.trim() || null, email: $("#pe", m).value.trim() || null, bio: $("#pb", m).value.trim() || null, interests: $("#pi", m).value.trim() || null,
         note: $("#pt", m).value.trim() || null, photo_path, on_call: $("#pc", m).checked, sort_order: +$("#po", m).value || 100 });
     });
@@ -1288,7 +1302,6 @@ function repBio(r, urls) {
   modal(html`<div class="center"><div style="display:flex;justify-content:center">${avatar(r, urls, 132)}</div><h2 style="margin:10px 0 2px">${r.name}</h2>
       <div class="muted">${r.title || r.role}</div>${r.on_call ? html`<div style="margin-top:6px"><span class="badge b-open">On call</span></div>` : ""}</div>
     <table class="simple" style="margin-top:12px">
-      ${r.role ? html`<tr><th>Listed as</th><td>${r.role}</td></tr>` : ""}
       ${r.area ? html`<tr><th>Assignment</th><td>${r.area}</td></tr>` : ""}
       ${r.phone ? html`<tr><th>Preferred contact</th><td><a href="${telHref(r.phone)}">${r.phone}</a></td></tr>` : ""}
       ${r.email ? html`<tr><th>Email</th><td><a href="mailto:${r.email}">${r.email}</a></td></tr>` : ""}</table>
@@ -1298,20 +1311,17 @@ function repBio(r, urls) {
     <div class="btn-row" style="margin-top:16px">${repContact(r)}</div>
     <button class="btn btn-ghost btn-block" data-close style="margin-top:10px">Close</button>`);
 }
-let repFilter = "all", repQuery = "";
+let repQuery = "";
 async function viewReps() {
-  const list = await api.reps.list();
+  const list = (await api.reps.list()).filter(r => /peer/i.test(r.role || ""));
   const urls = await api.reps.photoUrls(list.map(r => r.photo_path)).catch(() => ({}));
-  const roles = [...new Set(list.map(r => r.role))];
   const q = repQuery.trim().toLowerCase();
-  const shown = list.filter(r => (repFilter === "all" || r.role === repFilter) && (!q || [r.name, r.title, r.area, r.role].join(" ").toLowerCase().includes(q)));
-  const peerShown = repFilter === "Peer support" || (repFilter === "all" && roles.includes("Peer support"));
+  const shown = list.filter(r => !q || [r.name, r.title, r.area].join(" ").toLowerCase().includes(q));
   return {
-    title: "Reps & Peer Support", back: true,
-    body: html`${isBoard() ? html`<button class="btn btn-primary btn-block" id="addP">+ Add a rep or peer supporter</button>` : ""}
-      ${peerShown ? html`<div class="card callout" style="padding:14px"><b>You don't have to carry it alone.</b><div class="small" style="margin-top:4px">Whether it's a difficult call, work stress or something outside of work, you can reach out to a peer. Choose someone you feel comfortable talking with. Peer support values privacy and confidentiality, within its limits. In a crisis, call or text <a href="tel:988" style="color:var(--gold)"><b>988</b></a>.</div></div>`
-        : html`<p class="small muted" style="margin:10px 2px">Contact a rep for help with an IA interview, discipline or a contract question.</p>`}
-      ${roles.length > 1 ? html`<div class="seg">${[["all", "All"], ...roles.map(r => [r, r])].map(([k, l]) => html`<button data-f="${k}" class="${repFilter === k ? "on" : ""}">${l}</button>`)}</div>` : ""}
+    title: "Peer Support", back: true,
+    body: html`${isBoard() ? html`<button class="btn btn-primary btn-block" id="addP">+ Add a peer support member</button>` : ""}
+      ${true ? html`<div class="card callout" style="padding:14px"><b>You don't have to carry it alone.</b><div class="small" style="margin-top:4px">Whether it's a difficult call, work stress or something outside of work, you can reach out to a peer. Choose someone you feel comfortable talking with. Peer support values privacy and confidentiality, within its limits. In a crisis, call or text <a href="tel:988" style="color:var(--gold)"><b>988</b></a>.</div></div>`
+        : ""}
       ${list.length > 8 ? html`<input id="rq" type="search" placeholder="Search by name, job or assignment" value="${repQuery}" style="margin-bottom:10px">` : ""}
       ${shown.length ? html`<div class="card list">${shown.map(r => html`<div class="item" data-bio="${r.id}" style="flex-wrap:wrap">
           ${avatar(r, urls)}
@@ -1319,11 +1329,10 @@ async function viewReps() {
             <div class="small muted">${r.title || r.role}${r.area ? " · " + r.area : ""}</div>${r.note ? html`<div class="small">${r.note}</div>` : ""}</div>
           ${I.chev}
           ${isBoard() ? html`<div class="btn-row" style="width:100%;justify-content:flex-end"><button class="btn btn-sm btn-ghost" data-edit="${r.id}">Edit</button><button class="btn btn-sm btn-danger" data-del="${r.id}">Delete</button></div>` : ""}</div>`)}</div>`
-        : html`<div class="empty">${list.length ? "No one matches that search." : "No reps listed yet."}</div>`}
-      <p class="small muted center">Board members are listed in the <a href="#/directory">Board directory</a>.</p>`,
+        : html`<div class="empty">${list.length ? "No one matches that search." : "No peer support members listed yet."}</div>`}
+      <p class="small muted center">${list.length} peer support member${list.length === 1 ? "" : "s"}${isBoard() ? " · Board members can add, edit or remove listings." : ""}</p>`,
     mount(root) {
       $("#addP", root)?.addEventListener("click", () => repForm());
-      $$("[data-f]", root).forEach(b => b.onclick = () => { repFilter = b.dataset.f; render(); });
       const rq = $("#rq", root);
       if (rq) rq.oninput = () => { repQuery = rq.value; clearTimeout(window._rqT); window._rqT = setTimeout(async () => { await render(); const n = $("#rq"); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }, 250); };
       $$("[data-bio]", root).forEach(el => el.onclick = e => { if (e.target.closest("button,a")) return; repBio(list.find(r => String(r.id) === el.dataset.bio), urls); });
@@ -1393,8 +1402,57 @@ async function viewInviteRequests() {
 const boardOnlyView = title => ({ title, back: true, body: html`<div class="err">Board members only.</div>` });
 const caseDate = d => { if (!d) return ""; const [y, m, day] = d.split("-").map(Number); return new Date(y, m - 1, day).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }); };
 const CASE_FIELDS = { member_name: "Member", case_date: "Date", ia_number: "IA number", ia_administrator: "IA administrator", rep_name: "Union rep", nature: "Nature",
-  disposition: "Disposition", punishment: "Punishment", narrative: "Narrative", status: "Status", grievance_filed: "Grievance filed", grievance_number: "Grievance number", grievance_outcome: "Grievance outcome" };
-const canEditCase = c => isAdmin() || (isBoard() && c.rep_id === S.me.id);
+  disposition: "Disposition", punishment: "Punishment", narrative: "Narrative", status: "Status", grievance_filed: "Grievance filed", grievance_number: "Grievance number", grievance_outcome: "Grievance outcome", interview_at: "Interview", interview_location: "Interview location", coverage: "Rep coverage" };
+// ---------- IA rep coverage ----------
+const iaWhen = d => d ? new Date(d).toLocaleString(undefined, { weekday: "short", month: "numeric", day: "numeric", hour: "numeric", minute: "2-digit" }) : "Date not set";
+const toLocalInput = d => { if (!d) return ""; const x = new Date(d); x.setMinutes(x.getMinutes() - x.getTimezoneOffset()); return x.toISOString().slice(0, 16); };
+const boardPeople = () => [...S.names.values()].filter(n => ["board", "admin"].includes(n.role) && n.id !== S.me.id && n.active !== false).sort((a, b) => a.full_name.localeCompare(b.full_name));
+const RESP = { pending: ["Waiting", "b-pending"], accepted: ["Covering", "b-open"], declined: ["Can't", "b-rejected"], closed: ["—", "b-closed"] };
+async function askBoard(caseId, users) {
+  const n = await api.discipline.requestRep(caseId, users);
+  if (n) api.push.notify("ia_request", caseId);
+  toast(n ? `Asked ${n} board member${n === 1 ? "" : "s"}. The first to accept becomes the rep.` : "Everyone on that list has already been asked.");
+  return n;
+}
+async function answerRep(caseId, accept, btn) {
+  const r = await busy(btn, () => api.discipline.respond(caseId, accept));
+  if (r === "assigned") { api.push.notify("ia_covered", caseId); toast("Thanks. You're the rep for this IA."); }
+  else if (r === "already_covered") toast("Someone already took this one. Thanks anyway.");
+  else if (r === "nobody") { api.push.notify("ia_nobody", caseId); toast("Got it. The person who asked will be told no one can cover."); }
+  else toast("Got it. Thanks for answering.");
+  render();
+}
+function askModal(caseId, alreadyAsked = []) {
+  const people = boardPeople().filter(p => !alreadyAsked.includes(p.id));
+  modal(html`<h2>Who should cover this IA?</h2>
+    <p class="small muted">They get a notification with the date, time and nature (not the member's name). The first to tap <b>I can cover</b> becomes the rep.</p>
+    <label class="check"><input type="radio" name="who" value="all" checked> Ask the whole board</label>
+    <label class="check"><input type="radio" name="who" value="some"> Ask specific board members</label>
+    <div id="pick" style="display:none;margin-left:8px">${people.length ? people.map(p => html`<label class="check"><input type="checkbox" value="${p.id}"> ${p.full_name}</label>`) : html`<p class="small muted">Everyone on the board has already been asked.</p>`}</div>
+    <div class="btn-row" style="margin-top:12px"><button class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary" id="askGo">Send request</button></div>`,
+  (m, close) => {
+    $$("[name=who]", m).forEach(r => r.onchange = () => $("#pick", m).style.display = $("[name=who]:checked", m).value === "some" ? "" : "none");
+    $("#askGo", m).onclick = async ev => {
+      const some = $("[name=who]:checked", m).value === "some";
+      const users = some ? $$("#pick input:checked", m).map(x => x.value) : null;
+      if (some && !users.length) return toast("Pick at least one board member.");
+      await busy(ev.target, () => askBoard(caseId, users)); close(); render();
+    };
+  });
+}
+function coveragePanel(c, reqs) {
+  if (c.rep_id) return "";
+  const mine = reqs.find(r => r.user_id === S.me.id);
+  const pending = reqs.filter(r => r.response === "pending").length;
+  const canAsk = isAdmin() || c.coverage_requested_by === S.me.id || c.created_by === S.me.id;
+  return html`<div class="card needs"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Rep coverage</h2>
+      <span class="badge ${reqs.length ? (pending ? "b-pending" : "b-rejected") : "b-closed"}">${reqs.length ? (pending ? "Waiting for answers" : "No one available") : "No rep yet"}</span></div>
+    ${c.interview_at ? html`<p class="small" style="margin:6px 0 0">Interview: <b>${iaWhen(c.interview_at)}</b>${c.interview_location ? " · " + c.interview_location : ""}</p>` : ""}
+    ${mine?.response === "pending" || mine?.response === "declined" ? html`<div class="btn-row" style="margin-top:10px"><button class="btn btn-primary" id="canCover">${I.check} I can cover</button>${mine.response === "pending" ? html`<button class="btn btn-ghost" id="cantCover">Can't make it</button>` : ""}</div>` : ""}
+    ${reqs.length ? html`<table class="simple" style="margin-top:10px">${reqs.map(r => html`<tr><td>${nameOf(r.user_id)}</td><td style="text-align:right"><span class="badge ${RESP[r.response][1]}">${RESP[r.response][0]}</span></td></tr>`)}</table>` : ""}
+    ${canAsk ? html`<div class="btn-row" style="margin-top:10px"><button class="btn btn-ghost btn-sm" id="askMore">${reqs.length ? "Ask more board members" : "Ask board members to cover"}</button></div>` : ""}</div>`;
+}
+const canEditCase = c => isAdmin() || (isBoard() && (c.rep_id === S.me.id || (!c.rep_id && c.created_by === S.me.id)));
 const confidential = html`<div class="secret-seal">${I.lock}<div><b>Confidential.</b> Only board members and administrators can see these records. Don't share them outside the board.</div></div>`;
 let discFilter = "open", discQuery = "";
 
@@ -1411,8 +1469,8 @@ async function viewDiscipline() {
       <input type="search" id="dq" placeholder="Search name, IA #, nature, rep…" value="${discQuery}" style="margin:12px 0 8px">
       <div class="seg">${[["open", "Open"], ["closed", "Closed"], ["all", "All"]].map(([k, l]) => html`<button data-f="${k}" class="${discFilter === k ? "on" : ""}">${l} (${count(k)})</button>`)}</div>
       ${list.length ? list.map(c => html`<a class="card" href="#/discipline/${c.id}" style="display:block;color:inherit;text-decoration:none">
-          <div class="meta"><span class="badge ${c.status === "open" ? "b-open" : "b-closed"}">${c.status === "open" ? "Open" : "Closed"}</span>${c.grievance_filed ? html`<span class="badge b-gold">Grievance</span>` : ""}<span>${caseDate(c.case_date)}</span></div>
-          <h3 style="margin:6px 0 2px">${c.member_name}</h3>
+          <div class="meta"><span class="badge ${c.status === "open" ? "b-open" : "b-closed"}">${c.status === "open" ? "Open" : "Closed"}</span>${c.grievance_filed ? html`<span class="badge b-gold">Grievance</span>` : ""}${!c.rep_id && c.coverage === "requested" ? html`<span class="badge b-rejected">Needs a rep</span>` : ""}<span>${caseDate(c.case_date)}</span></div>
+          <h3 style="margin:6px 0 2px">${c.member_name}</h3>${c.interview_at && new Date(c.interview_at) > new Date() ? html`<div class="small">Interview ${iaWhen(c.interview_at)}</div>` : ""}
           <div class="small">${c.ia_number ? html`<b>${c.ia_number}</b> · ` : ""}${c.nature || "No nature entered"}</div>
           <div class="small muted">Rep: ${c.rep_name || "—"}${c.punishment ? " · " + c.punishment : ""}</div></a>`)
         : html`<div class="empty">${all.length ? "No cases match." : "No IA cases yet. Tap New IA case to add the first one."}</div>`}`,
@@ -1432,12 +1490,13 @@ async function viewDiscipline() {
 
 async function viewCaseForm(id) {
   if (!isBoard()) return boardOnlyView("IA case");
-  const c = id ? (await api.discipline.get(id)).case : { status: "open", rep_id: S.me.id, grievance_filed: false };
+  const c = id ? (await api.discipline.get(id)).case : { status: "open", rep_id: null, grievance_filed: false, case_date: dayKey(new Date()) };
   if (!c) return { title: "IA case", back: true, body: html`<div class="empty">This case wasn't found.</div>` };
   if (id && !canEditCase(c)) return { title: "Edit IA case", back: true, body: html`<div class="err">Only the assigned union rep or an administrator can edit this case.</div>` };
   const reps = [...S.names.values()].filter(n => ["board", "admin"].includes(n.role)).sort((a, b) => a.full_name.localeCompare(b.full_name));
   if (!reps.some(r => r.id === S.me.id)) reps.unshift({ id: S.me.id, full_name: S.me.full_name });
   const other = c.rep_id && !reps.some(r => r.id === c.rep_id) ? false : !c.rep_id && c.rep_name;
+  const askSel = !c.rep_id && !c.rep_name;
   const members = [...S.names.values()].sort((a, b) => a.full_name.localeCompare(b.full_name));
   return {
     title: id ? "Edit IA case" : "New IA case", back: true,
@@ -1446,11 +1505,20 @@ async function viewCaseForm(id) {
       <datalist id="cml">${members.map(m => html`<option value="${m.full_name}">`)}</datalist>
       <div class="row" style="gap:10px"><div class="grow"><label for="cd">Date</label><input id="cd" type="date" value="${c.case_date || ""}"></div>
         <div class="grow"><label for="ci">IA number</label><input id="ci" value="${c.ia_number || ""}" placeholder="e.g. IA-26-014"></div></div>
+      <div class="row" style="gap:10px"><div class="grow"><label for="civ">Interview date & time</label><input id="civ" type="datetime-local" value="${toLocalInput(c.interview_at)}"></div></div>
+      <label for="cil">Interview location</label><input id="cil" value="${c.interview_location || ""}" placeholder="e.g. IA office, Main">
       <label for="ca">IA administrator</label><input id="ca" value="${c.ia_administrator || ""}" placeholder="e.g. Lt. Smith">
-      <label for="cr">Union rep (board member)</label><select id="cr">${reps.map(r => html`<option value="${r.id}" ${c.rep_id === r.id ? "selected" : ""}>${r.full_name}</option>`)}
+      <label for="cr">Union rep (board member)</label><select id="cr"><option value="__ask" ${askSel ? "selected" : ""}>Not set yet: ask board members to cover</option>${reps.map(r => html`<option value="${r.id}" ${c.rep_id === r.id ? "selected" : ""}>${r.id === S.me.id ? r.full_name + " (me)" : r.full_name}</option>`)}
         <option value="" ${other ? "selected" : ""}>Someone else (type name)</option></select>
       <input id="crn" placeholder="Rep's name" value="${other ? c.rep_name : ""}" style="${other ? "" : "display:none"}">
-      <p class="hint">The union rep and administrators can edit this case later.</p>
+      <div id="askBox" class="card" style="${askSel && c.coverage !== "requested" ? "" : "display:none"};margin-top:8px;background:var(--bg)">
+        <b class="small">Who should cover?</b>
+        <label class="check"><input type="radio" name="cwho" value="all" checked> Ask the whole board</label>
+        <label class="check"><input type="radio" name="cwho" value="some"> Ask specific board members</label>
+        <div id="cpick" style="display:none;margin-left:8px">${boardPeople().map(p => html`<label class="check"><input type="checkbox" value="${p.id}"> ${p.full_name}</label>`)}</div>
+        <label class="check"><input type="radio" name="cwho" value="none"> Don't ask anyone yet</label>
+        <p class="hint" style="margin:4px 0 0">Board members get a notification with the date, time and nature, not the member's name. The first to accept becomes the rep.</p></div>
+      <p class="hint">The union rep and administrators can edit this case later. Until a rep is assigned, you can too.</p>
       <label for="cn">Nature of complaint</label><input id="cn" value="${c.nature || ""}" placeholder="e.g. Use of force, tardiness, vehicle damage">
       <label for="cd2">Disposition</label><input id="cd2" value="${c.disposition || ""}" placeholder="e.g. Responsible, Not responsible, Unfounded, Exonerated">
       <label for="cp">Punishment</label><input id="cp" value="${c.punishment || ""}" placeholder="e.g. Written reprimand, 1-day suspension (blank if pending)">
@@ -1462,7 +1530,9 @@ async function viewCaseForm(id) {
       <div class="btn-row" style="margin-top:14px"><a class="btn btn-ghost" href="${id ? "#/discipline/" + id : "#/discipline"}">Cancel</a><button class="btn btn-primary">${id ? "Save changes" : "Save case"}</button></div></form>`,
     mount(root) {
       const cr = $("#cr", root), crn = $("#crn", root);
-      cr.onchange = () => { crn.style.display = cr.value ? "none" : ""; if (!cr.value) crn.focus(); };
+      const askBox = $("#askBox", root);
+      cr.onchange = () => { crn.style.display = cr.value ? "none" : ""; if (!cr.value) crn.focus(); askBox.style.display = cr.value === "__ask" && c.coverage !== "requested" ? "" : "none"; };
+      $$("[name=cwho]", root).forEach(r => r.onchange = () => $("#cpick", root).style.display = $("[name=cwho]:checked", root).value === "some" ? "" : "none");
       $("#cg", root).onchange = e => $("#gbox", root).style.display = e.target.checked ? "" : "none";
       $("#cf", root).onsubmit = async e => {
         e.preventDefault();
@@ -1470,18 +1540,25 @@ async function viewCaseForm(id) {
         const match = members.find(m => m.full_name.toLowerCase() === name.toLowerCase());
         const g = $("#cg", root).checked;
         const f = { member_name: name, member_id: match?.id || null, case_date: $("#cd", root).value || null, ia_number: $("#ci", root).value.trim() || null,
-          ia_administrator: $("#ca", root).value.trim() || null, rep_id: cr.value || null, rep_name: cr.value ? null : (crn.value.trim() || null),
+          ia_administrator: $("#ca", root).value.trim() || null, rep_id: cr.value && cr.value !== "__ask" ? cr.value : null, rep_name: cr.value ? null : (crn.value.trim() || null),
+          interview_at: $("#civ", root).value ? new Date($("#civ", root).value).toISOString() : null, interview_location: $("#cil", root).value.trim() || null,
           nature: $("#cn", root).value.trim() || null, disposition: $("#cd2", root).value.trim() || null, punishment: $("#cp", root).value.trim() || null, narrative: $("#cx", root).value.trim() || null,
           status: $("#cs", root).value, grievance_filed: g, grievance_number: g ? $("#cgn", root).value.trim() || null : null, grievance_outcome: g ? $("#cgo", root).value.trim() || null : null };
+        const who = cr.value === "__ask" && askBox.style.display !== "none" ? $("[name=cwho]:checked", root).value : "none";
+        const users = who === "some" ? $$("#cpick input:checked", root).map(x => x.value) : null;
+        if (who === "some" && !users.length) return toast("Pick at least one board member, or choose another option.");
         const newId = await busy(e.submitter, () => api.discipline.save(id, f));
-        toast(id ? "Changes saved" : "Case saved"); location.hash = "#/discipline/" + newId;
+        if (who !== "none") { try { await askBoard(newId, users); } catch (err) { toast(err.message); } }
+        else toast(id ? "Changes saved" : "Case saved");
+        location.hash = "#/discipline/" + newId;
       };
     }
   };
 }
 
 const histText = h => h.action === "created" ? "Created the case" : h.action === "note_added" ? "Added a note" : h.action === "file_added" ? `Attached ${h.changes?.name || "a file"}`
-  : h.action === "file_removed" ? `Removed ${h.changes?.name || "a file"}` : h.action === "deleted" ? "Deleted the case" : "Edited " + Object.keys(h.changes || {}).map(k => CASE_FIELDS[k] || k).join(", ");
+  : h.action === "file_removed" ? `Removed ${h.changes?.name || "a file"}` : h.action === "deleted" ? "Deleted the case"
+  : h.action === "rep_requested" ? (h.changes?.whole_board ? `Asked the whole board to cover (${h.changes?.asked ?? 0} asked)` : `Asked ${h.changes?.asked ?? 0} board member${h.changes?.asked === 1 ? "" : "s"} to cover`) : "Edited " + Object.keys(h.changes || {}).map(k => CASE_FIELDS[k] || k).join(", ");
 const kb = n => n > 1048576 ? (n / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round((n || 0) / 1024)) + " KB";
 
 async function viewCase(id) {
@@ -1496,7 +1573,8 @@ async function viewCase(id) {
     body: html`${confidential}
       <div class="meta"><span class="badge ${c.status === "open" ? "b-open" : "b-closed"}">${c.status === "open" ? "Open" : "Closed"}</span>${c.grievance_filed ? html`<span class="badge b-gold">Grievance filed</span>` : ""}</div>
       <h1>${c.member_name}</h1>
-      <div class="card"><table class="simple">${row("case_date", caseDate(c.case_date))}${row("ia_number", c.ia_number)}${row("ia_administrator", c.ia_administrator)}${row("rep_name", c.rep_name)}${row("nature", c.nature)}${row("disposition", c.disposition)}${row("punishment", c.punishment || (c.status === "open" ? "Pending" : ""))}</table></div>
+      ${coveragePanel(c, d.requests || [])}
+      <div class="card"><table class="simple">${row("case_date", caseDate(c.case_date))}${row("interview_at", c.interview_at ? iaWhen(c.interview_at) : "")}${row("interview_location", c.interview_location)}${row("ia_number", c.ia_number)}${row("ia_administrator", c.ia_administrator)}${row("rep_name", c.rep_name)}${row("nature", c.nature)}${row("disposition", c.disposition)}${row("punishment", c.punishment || (c.status === "open" ? "Pending" : ""))}</table></div>
       <div class="section-title"><h2>Narrative</h2></div><div class="card"><div class="body">${c.narrative ? text(c.narrative) : html`<span class="muted">None written yet.</span>`}</div></div>
       ${c.grievance_filed ? html`<div class="section-title"><h2>Grievance / appeal</h2></div><div class="card"><table class="simple">${row("grievance_number", c.grievance_number)}${row("grievance_outcome", c.grievance_outcome || "Pending")}</table></div>` : ""}
       ${can ? html`<a class="btn btn-primary btn-block" href="#/discipline/${c.id}/edit">Edit case</a>` : html`<p class="hint center">Only ${c.rep_name || "the assigned rep"} or an administrator can change this case.</p>`}
@@ -1514,6 +1592,9 @@ async function viewCase(id) {
           ${h.action === "edited" ? html`<div class="muted">${Object.entries(h.changes || {}).filter(([k]) => k !== "narrative").map(([k, [o, n]]) => `${CASE_FIELDS[k] || k}: "${o ?? ""}" → "${n ?? ""}"`).join(" · ")}${h.changes?.narrative ? " · Narrative rewritten" : ""}</div>` : ""}</td></tr>`)}</table></details>
       ${isAdmin() ? html`<button class="btn btn-danger btn-block" id="cdel" style="margin-top:16px">Delete this case</button>` : ""}`,
     mount(root) {
+      $("#canCover", root)?.addEventListener("click", e => answerRep(c.id, true, e.currentTarget));
+      $("#cantCover", root)?.addEventListener("click", e => answerRep(c.id, false, e.currentTarget));
+      $("#askMore", root)?.addEventListener("click", () => askModal(c.id, (d.requests || []).map(r => r.user_id)));
       $("#nf", root)?.addEventListener("submit", async e => { e.preventDefault(); await busy(e.submitter, () => api.discipline.addNote(c.id, $("#nt", root).value.trim())); toast("Note added"); render(); });
       $$("[data-open]", root).forEach(b => b.onclick = async () => { const f = d.files.find(x => String(x.id) === b.dataset.open); const url = await busy(b, () => api.discipline.fileUrl(f)); window.open(url, "_blank", "noopener"); });
       $$("[data-rm]", root).forEach(b => b.onclick = async () => { const f = d.files.find(x => String(x.id) === b.dataset.rm); if (!await confirmBox("Remove this file?", f.name + " will be deleted. The case history records that it was removed.", "Remove", true)) return; await api.discipline.removeFile(f); toast("File removed"); render(); });
