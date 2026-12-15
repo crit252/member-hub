@@ -274,14 +274,21 @@ begin
   if not found then
     raise exception 'INVALID_INVITE: This invite code is not valid or has already been used.';
   end if;
+  if length(regexp_replace(coalesce(new.raw_user_meta_data->>'phone', ''), '\D', '', 'g')) < 10 then
+    raise exception 'PHONE_REQUIRED: Please enter your mobile phone number.';
+  end if;
+  if coalesce(trim(new.email), '') = '' then
+    raise exception 'EMAIL_REQUIRED: Please enter your email address.';
+  end if;
 
-  insert into public.profiles(id, full_name, badge_number, email, role, preferred_name)
+  insert into public.profiles(id, full_name, badge_number, email, role, preferred_name, phone)
   values (new.id,
           coalesce(nullif(inv.full_name,''), nullif(new.raw_user_meta_data->>'full_name',''), split_part(new.email,'@',1)),
           coalesce(nullif(inv.badge_number,''), nullif(new.raw_user_meta_data->>'badge_number','')),
           new.email,
           inv.role,
-          left(nullif(trim(new.raw_user_meta_data->>'preferred_name'),''), 60));
+          left(nullif(trim(new.raw_user_meta_data->>'preferred_name'),''), 60),
+          left(trim(new.raw_user_meta_data->>'phone'), 30));
 
   update public.invite_codes set used_by = new.id, used_at = now() where code = inv.code;
   begin
@@ -1323,6 +1330,7 @@ begin
   p_name := left(trim(coalesce(p_name, '')), 120); p_email := lower(left(trim(coalesce(p_email, '')), 200));
   if length(p_name) < 2 then raise exception 'Please enter your full name.'; end if;
   if p_email !~ '^[^@\s]+@[^@\s]+\.[^@\s]+$' then raise exception 'Please enter a valid email address.'; end if;
+  if length(regexp_replace(coalesce(p_phone, ''), '\D', '', 'g')) < 10 then raise exception 'Please enter your mobile phone number.'; end if;
   -- Same answer whether or not the email has an account, so this can't be used to find out who's a member.
   if exists (select 1 from public.profiles where lower(email) = p_email)
      or exists (select 1 from public.invite_requests where email = p_email and status = 'pending') then

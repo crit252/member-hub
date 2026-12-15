@@ -329,6 +329,8 @@ function showJoinDetails(panel, code, inv) {
       <label for="bd">Badge / employee # <span class="muted">(optional)</span></label><input id="bd" value="${inv.badge_number || ""}" ${inv.badge_number ? "readonly" : ""}>
       <label for="sd">Seniority date</label><input id="sd" type="date" required max="${new Date().toISOString().slice(0, 10)}">
       <div class="hint">${SEN_HINT}</div>
+      <label for="mph">Mobile phone</label><input id="mph" type="tel" autocomplete="tel" required pattern="[^0-9]*([0-9][^0-9]*){10,15}" title="Enter a 10-digit phone number" placeholder="616-555-0100">
+      <div class="hint">Only the board can see your phone number. It's how they reach you about IAs and union business.</div>
       <label for="em">Email</label><input id="em" type="email" autocomplete="email" required>
       <div class="hint">Use a personal email, not a work email.</div>
       <label for="p1">Create password</label><input id="p1" type="password" minlength="8" autocomplete="new-password" required>
@@ -345,7 +347,7 @@ function showJoinDetails(panel, code, inv) {
       const sd = $("#sd").value;
       const st = await busy(e.submitter, () => api.checkSeniority(code, $("#nm").value.trim(), sd));
       if (!await confirmSeniority(st)) { $("#sd").focus(); return; }
-      const r = await busy(e.submitter, () => api.signUp({ code, email: $("#em").value, password: $("#p1").value, full_name: $("#nm").value.trim(), preferred_name: $("#pn").value.trim(), badge_number: $("#bd").value.trim(), seniority_date: sd }));
+      const r = await busy(e.submitter, () => api.signUp({ code, email: $("#em").value, password: $("#p1").value, full_name: $("#nm").value.trim(), preferred_name: $("#pn").value.trim(), phone: $("#mph").value.trim(), badge_number: $("#bd").value.trim(), seniority_date: sd }));
       if (!r.needsConfirm) setTimeout(() => api.push.notify("new_member", null).catch(() => {}), 1500);
       if (r.needsConfirm) panel.innerHTML = rend(html`<h2>Check your email</h2><p>We sent a confirmation link to <b>${$("#em").value}</b>. Tap it to finish, then sign in.</p>`);
     } catch (err) { $("#msg").innerHTML = rend(html`<div class="err">${err.message}</div>`); }
@@ -1161,7 +1163,7 @@ function viewProfile() {
     body: html`<form class="card" id="pf"><label for="n">Legal name</label><input id="n" value="${S.me.full_name}" required>
         <label for="pn">What do you like to be called? <span class="muted">(optional)</span></label><input id="pn" maxlength="60" value="${S.me.preferred_name || ""}" placeholder="e.g. Bob">
         <div class="hint">Other members will see you as <b id="pnv">${dispName(S.me)}</b>.</div>
-        <label for="ph">Phone <span class="muted">(visible to board only)</span></label><input id="ph" type="tel" value="${S.me.phone || ""}">
+        <label for="ph">Mobile phone <span class="muted">(visible to board only)</span></label><input id="ph" value="${S.me.phone || ""}" type="tel" autocomplete="tel" required pattern="[^0-9]*([0-9][^0-9]*){10,15}" title="Enter a 10-digit phone number" placeholder="616-555-0100">
         <label>Email</label><input value="${S.me.email || ""}" disabled><div class="hint">To change your email or badge number, contact an administrator.</div>
         <button class="btn btn-primary btn-block" style="margin-top:14px">Save</button></form>
       ${isBoard() ? html`<form class="card" id="lf"><h2>My Board directory listing</h2><p class="small muted">Members see this in the Board directory.</p><div id="lfx" class="small muted">Loading…</div></form>` : ""}
@@ -1630,7 +1632,7 @@ function showRequest(panel) {
     <form id="rf"><label for="rn">Full name</label><input id="rn" required maxlength="120" autocomplete="name">
     <label for="rb">Badge number</label><input id="rb" maxlength="30">
     <label for="re">Email</label><input id="re" type="email" required autocomplete="email">
-    <label for="rp">Phone <span class="muted">(optional)</span></label><input id="rp" type="tel" autocomplete="tel">
+    <label for="rp">Mobile phone</label><input id="rp" type="tel" autocomplete="tel" required pattern="[^0-9]*([0-9][^0-9]*){10,15}" title="Enter a 10-digit phone number" placeholder="616-555-0100">
     <label for="rt">Anything the board should know? <span class="muted">(optional)</span></label><input id="rt" maxlength="500" placeholder="e.g. Hired in October, road patrol">
     <div id="msg"></div>
     <button class="btn btn-primary btn-block" style="margin-top:16px">Send request</button></form>
