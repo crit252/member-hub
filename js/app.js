@@ -1391,15 +1391,12 @@ async function callUnionCard() {
     <a class="btn btn-sm btn-ghost-light" href="#/board">Message the board</a><a class="btn btn-sm btn-ghost-light" href="#/directory">All board members</a></div></div>`;
 }
 async function viewGuides() {
-  const [list, card] = await Promise.all([api.guides.list(), callUnionCard()]);
+  const list = await api.guides.list();
   return {
     title: "What do I do now?", back: true,
-    body: html`${card}
-      <p class="small muted" style="margin:4px 2px 12px">Step-by-step help for the moments that matter. Tap a situation.</p>
-      ${list.length ? html`<div class="card list">${list.map(g => html`<a class="item" href="#/guides/${g.id}"><div class="icon-bubble" style="font-size:20px">${g.icon || "📘"}</div><div class="grow"><b>${g.title}</b>${g.summary ? html`<div class="small muted">${g.summary}</div>` : ""}</div>${I.chev}</a>`)}</div>`
+    body: html`${list.length ? html`<div class="card list">${list.map(g => html`<a class="item" href="#/guides/${g.id}"><div class="icon-bubble" style="font-size:20px">${g.icon || "📘"}</div><div class="grow"><b>${g.title}</b></div>${I.chev}</a>`)}</div>`
         : html`<div class="empty">No guides yet.</div>`}
-      ${isBoard() ? html`<button class="btn btn-primary btn-block" id="addG" style="margin-top:12px">+ Add a guide</button>` : ""}
-      <p class="small muted" style="margin:12px 2px">General information for KCSO FOPLC members, not legal advice. Every situation is different: call the union.</p>`,
+      ${isBoard() ? html`<button class="btn btn-primary btn-block" id="addG" style="margin-top:12px">+ Add a guide</button>` : ""}`,
     mount(root) { $("#addG", root)?.addEventListener("click", () => guideForm({})); }
   };
 }
