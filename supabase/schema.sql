@@ -134,6 +134,13 @@ create table if not exists public.board_directory (
   phone       text,
   sort_order  int not null default 100
 );
+-- Board directory entries can belong to a board member's own account, who
+-- then keeps their own title, phone, contact email and note up to date.
+alter table public.board_directory add column if not exists profile_id uuid unique references public.profiles(id) on delete cascade;
+alter table public.board_directory add column if not exists invite_code text;  -- set while the invite is unused
+alter table public.board_directory add column if not exists note text;
+alter table public.board_directory alter column title drop not null;
+alter table public.invite_codes add column if not exists email text;           -- where the invite was sent (admins only)
 
 create table if not exists public.push_subscriptions (
   id          uuid primary key default gen_random_uuid(),
@@ -244,6 +251,12 @@ begin
           inv.role);
 
   update public.invite_codes set used_by = new.id, used_at = now() where code = inv.code;
+  if inv.role in ('board','admin') then
+    update public.board_directory d set profile_id = new.id, invite_code = null,
+           name = (select full_name from public.profiles where id = new.id)
+     where d.invite_code = inv.code and d.profile_id is null;
+    if not found then perform public.ensure_board_listing(new.id); end if;
+  end if;
   insert into public.audit_log(actor_id, action, details)
   values (new.id, 'member.joined', jsonb_build_object('code', inv.code, 'role', inv.role));
   return new;
@@ -301,9 +314,71 @@ begin
     raise exception 'You cannot remove the last administrator.';
   end if;
   update public.profiles set role = p_role, active = p_active, title = nullif(trim(p_title),'') where id = p_id;
+  if p_active and p_role in ('board','admin') then
+    perform public.ensure_board_listing(p_id);
+    update public.board_directory set title = nullif(trim(p_title),'') where profile_id = p_id and p_title is not null;
+  else
+    delete from public.board_directory where profile_id = p_id;
+  end if;
   perform public.log_action('member.updated', jsonb_build_object(
     'member', old.full_name, 'role', old.role || ' → ' || p_role, 'active', old.active || ' → ' || p_active));
 end $$;
+
+-- ---------- Board directory: invites and self-managed listings ----------
+-- Internal: make sure a board member/admin has a directory entry.
+create or replace function public.ensure_board_listing(p_profile uuid) returns void
+language sql security definer set search_path = public as $$
+  insert into public.board_directory(name, profile_id, title)
+  select p.full_name, p.id, p.title from public.profiles p
+  where p.id = p_profile and p.active and p.role in ('board','admin')
+    and not exists (select 1 from public.board_directory d where d.profile_id = p.id)
+$$;
+revoke execute on function public.ensure_board_listing(uuid) from public, anon, authenticated;
+
+-- Admin: invite a board member by name and email. Returns their invite code.
+create or replace function public.invite_board_member(p_name text, p_email text) returns text
+language plpgsql security definer set search_path = public as $$
+declare v_code text := public.random_code();
+begin
+  if not public.is_admin() then raise exception 'Only an administrator can invite board members.'; end if;
+  if coalesce(trim(p_name),'') = '' then raise exception 'Please enter a name.'; end if;
+  if coalesce(trim(p_email),'') !~ '^[^@\s]+@[^@\s]+\.[^@\s]+$' then raise exception 'Please enter a valid email address.'; end if;
+  insert into public.invite_codes(code, full_name, role, created_by, email)
+  values (v_code, left(trim(p_name), 120), 'board', auth.uid(), lower(trim(p_email)));
+  insert into public.board_directory(name, invite_code) values (left(trim(p_name), 120), v_code);
+  perform public.log_action('board.invited', jsonb_build_object('name', trim(p_name)));
+  return v_code;
+end $$;
+grant execute on function public.invite_board_member(text, text) to authenticated;
+
+-- Board member: update your own directory listing (also sets your title).
+create or replace function public.update_my_listing(p_title text, p_phone text, p_email text, p_note text) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if not public.is_board() then raise exception 'Only board members have a directory listing.'; end if;
+  if length(coalesce(p_title,'')) > 80 or length(coalesce(p_phone,'')) > 40
+     or length(coalesce(p_email,'')) > 200 or length(coalesce(p_note,'')) > 300 then
+    raise exception 'One of the fields is too long.';
+  end if;
+  perform public.ensure_board_listing(auth.uid());
+  update public.board_directory set title = nullif(trim(p_title),''), phone = nullif(trim(p_phone),''),
+         email = nullif(lower(trim(p_email)),''), note = nullif(trim(p_note),'')
+   where profile_id = auth.uid();
+  update public.profiles set title = nullif(trim(p_title),'') where id = auth.uid();
+  perform public.log_action('directory.updated', jsonb_build_object('title', nullif(trim(p_title),'')));
+end $$;
+grant execute on function public.update_my_listing(text, text, text, text) to authenticated;
+
+-- Keep a listing's name in step with the person's profile name.
+create or replace function public.sync_listing_name() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  update public.board_directory set name = new.full_name where profile_id = new.id and name is distinct from new.full_name;
+  return new;
+end $$;
+drop trigger if exists sync_listing_name on public.profiles;
+create trigger sync_listing_name after update of full_name on public.profiles
+  for each row execute function public.sync_listing_name();
 
 -- Stop members from changing their own role/active/badge directly.
 -- (runs as the caller, so admin functions above are allowed through)
@@ -538,7 +613,9 @@ create policy "posts delete" on public.posts for delete using (author_id = auth.
 -- documents & directory
 create policy "docs read"   on public.documents for select using (public.is_member());
 create policy "docs write"  on public.documents for all using (public.is_admin()) with check (public.is_admin());
-create policy "dir read"    on public.board_directory for select using (public.is_member());
+-- Members see joined board members and manual entries; only admins see unanswered invites.
+create policy "dir read"    on public.board_directory for select
+  using (public.is_member() and (profile_id is not null or invite_code is null or public.is_admin()));
 create policy "dir write"   on public.board_directory for all using (public.is_admin()) with check (public.is_admin());
 
 -- push subscriptions: your own only
@@ -678,6 +755,21 @@ create policy "sections read" on public.doc_sections for select using (public.is
 create policy "ask read"      on public.ask_log for select using (user_id = auth.uid() or public.is_board());
 create policy "settings read" on public.app_settings for select using (public.is_member());
 -- (ask_log rows are written only by the "ask" server function)
+
+-- Give every current board member/admin a directory listing they can edit.
+do $$ begin perform public.ensure_board_listing(id) from public.profiles where active and role in ('board','admin'); end $$;
+
+-- ---------------------------------------------------------------------
+-- TABLE PERMISSIONS
+--   Newer Supabase projects don't give the app's users access to new tables
+--   automatically. Signed-in users and the server get table access here;
+--   the row-level security rules above still decide which rows each person
+--   can see or change. Visitors who aren't signed in get no table access.
+-- ---------------------------------------------------------------------
+grant usage on schema public to anon, authenticated, service_role;
+grant select, insert, update, delete on all tables in schema public to authenticated, service_role;
+grant usage, select on all sequences in schema public to authenticated, service_role;
+revoke all on all tables in schema public from anon;
 
 -- ---------------------------------------------------------------------
 -- 9. YOUR FIRST ADMIN INVITE CODE

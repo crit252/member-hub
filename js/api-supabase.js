@@ -122,8 +122,11 @@ export const api = {
 
   board: {
     async list() { return check(await sb.from("board_directory").select("*").order("sort_order").order("name")); },
+    async invite(name, email) { return check(await sb.rpc("invite_board_member", { p_name: name, p_email: email })); },
+    async inviteEmail(code) { return (check(await sb.from("invite_codes").select("email").eq("code", code).maybeSingle()) || {}).email || ""; },
+    async updateMine(f) { check(await sb.rpc("update_my_listing", { p_title: f.title || "", p_phone: f.phone || "", p_email: f.email || "", p_note: f.note || "" })); },
     async save(e) {
-      const row = { name: e.name, title: e.title, email: e.email || null, phone: e.phone || null, sort_order: Number(e.sort_order) || 100 };
+      const row = { name: e.name, title: e.title || null, email: e.email || null, phone: e.phone || null, note: e.note || null, sort_order: Number(e.sort_order) || 100 };
       if (e.id) check(await sb.from("board_directory").update(row).eq("id", e.id));
       else check(await sb.from("board_directory").insert(row));
     },

@@ -309,6 +309,7 @@ async function viewHome() {
       <h1 style="margin-top:4px">${greet}, ${(S.me.full_name || "").split(" ")[0]}</h1>
       ${showInstall ? html`<div class="card install"><div class="row"><div class="icon-bubble">${I.download}</div><div class="grow"><b>Add this app to your home screen</b><div class="small muted">One tap to open, and you'll get vote alerts.</div></div></div>
         <div class="btn-row" style="margin-top:12px"><a class="btn btn-sm btn-primary" href="#/install">Show me how</a><button class="btn btn-sm btn-ghost" id="hideInst">Not now</button></div></div>` : ""}
+      ${isBoard() && !S.me.title ? html`<a class="card install tap" href="#/profile"><div class="row"><div class="icon-bubble">${I.user}</div><div class="grow"><b>Finish your Board directory listing</b><div class="small muted">Add your title, phone and contact info so members know how to reach you.</div></div></div></a>` : ""}
       ${pushOff ? html`<div class="card install"><div class="row"><div class="icon-bubble">${I.bell}</div><div class="grow"><b>Turn on notifications</b><div class="small muted">Get alerted when a vote opens or the board replies.</div></div><a class="btn btn-sm btn-primary" href="#/notifications">Turn on</a></div></div>` : ""}
       ${waiting.map(p => html`<div class="card callout"><div class="small" style="opacity:.8">VOTE OPEN · closes in ${until(p.closes_at)}</div><h2 style="margin:6px 0 12px">${p.title}</h2><a class="btn btn-sm" href="#/votes/${p.id}">Cast your secret ballot</a></div>`)}
       <div class="section-title"><h2>Announcements</h2>${isBoard() ? html`<button class="btn btn-sm btn-primary" id="newAnn">+ New</button>` : ""}</div>
@@ -851,28 +852,82 @@ async function viewDocs() {
   };
 }
 
+function boardInviteMessage(name, code) {
+  const first = (name || "").trim().split(" ")[0] || "there";
+  const subject = `Your ${C.appName} board member invite`;
+  const body = `Hi ${first},\n\nYou've been added as a board member on the ${C.appName}, our union's member app.\n\n` +
+    `1. Open: ${appUrl()}\n2. Tap "Join with invite code" and enter your code: ${code}\n3. Create your password.\n` +
+    `4. Go to More → My profile and fill in your Board directory listing: your title, phone, contact email and a short note.\n\n` +
+    `Tip: add the app to your phone's home screen so you get vote alerts and member messages.\n\n` +
+    `This code works once and is just for you.\n\n${S.me.full_name || ""}`;
+  return { subject, body };
+}
+function sendBoardInvite(name, email, code) {
+  const { subject, body } = boardInviteMessage(name, code);
+  const mailto = `mailto:${encodeURIComponent(email || "")}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+  modal(html`<h2>Send ${name}'s invite</h2>
+      <p class="small muted">Their personal code is <b>${code}</b>. It works once and signs them up as a board member. After joining, they fill in their own title, phone and contact info.</p>
+      <a class="btn btn-primary btn-block" id="mail" href="${mailto}">✉️ Open email${email ? ` to ${email}` : ""}</a>
+      ${navigator.share ? html`<button class="btn btn-ghost btn-block" id="shr" style="margin-top:8px">Share another way (text message…)</button>` : ""}
+      <button class="btn btn-ghost btn-block" id="cpy" style="margin-top:8px">Copy the message</button>
+      <button class="btn btn-ghost btn-block" data-close style="margin-top:8px">Done</button>`,
+    m => {
+      $("#shr", m)?.addEventListener("click", () => navigator.share({ title: subject, text: body }).catch(() => {}));
+      $("#cpy", m).onclick = async () => { await navigator.clipboard.writeText(`${subject}\n\n${body}`); toast("Invite copied. Paste it into an email or text."); };
+    });
+}
+
 async function viewDirectory() {
   const list = await api.board.list();
-  const edit = (e = {}) => modal(html`<h2>${e.id ? "Edit" : "Add"} board member</h2><form id="f">
-      <label for="n">Name</label><input id="n" value="${e.name || ""}" required><label for="t">Title</label><input id="t" value="${e.title || ""}" required placeholder="President">
-      <label for="em">Email</label><input id="em" type="email" value="${e.email || ""}"><label for="ph">Phone</label><input id="ph" type="tel" value="${e.phone || ""}">
+  const mine = list.find(b => b.profile_id && b.profile_id === S.me.id);
+  const edit = (e = {}) => modal(html`<h2>${e.id ? "Edit listing" : "Add a listing"}</h2>
+      ${e.id ? "" : html`<p class="small muted">For someone who won't use the app. To give a board member their own login, use <b>Invite a board member</b> instead.</p>`}<form id="f">
+      <label for="n">Name</label><input id="n" value="${e.name || ""}" required ${e.profile_id ? "disabled" : ""}><label for="t">Title</label><input id="t" value="${e.title || ""}" placeholder="President">
+      <label for="em">Contact email</label><input id="em" type="email" value="${e.email || ""}"><label for="ph">Phone</label><input id="ph" type="tel" value="${e.phone || ""}">
+      <label for="no">Note</label><input id="no" maxlength="300" value="${e.note || ""}" placeholder="e.g. Day shift, North Sub. Text first.">
       <label for="so">Order (1 = top)</label><input id="so" type="number" value="${e.sort_order ?? 100}">
       <div class="btn-row" style="margin-top:12px"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary">Save</button></div></form>`,
-    (m, close) => $("#f", m).onsubmit = async ev => { ev.preventDefault(); await busy(ev.submitter, () => api.board.save({ id: e.id, name: $("#n", m).value.trim(), title: $("#t", m).value.trim(), email: $("#em", m).value.trim(), phone: $("#ph", m).value.trim(), sort_order: $("#so", m).value })); close(); render(); });
+    (m, close) => $("#f", m).onsubmit = async ev => { ev.preventDefault(); await busy(ev.submitter, () => api.board.save({ id: e.id, name: e.profile_id ? e.name : $("#n", m).value.trim(), title: $("#t", m).value.trim(), email: $("#em", m).value.trim(), phone: $("#ph", m).value.trim(), note: $("#no", m).value.trim(), sort_order: $("#so", m).value })); close(); render(); });
+  const invite = () => modal(html`<h2>Invite a board member</h2>
+      <p class="small muted">Enter their name and email. The app makes them a personal invite code and opens your email with a ready-to-send message. When they join, they fill in their own title, phone and contact info.</p>
+      <form id="f"><label for="n">Name</label><input id="n" required maxlength="120" autocomplete="off" placeholder="First and last name">
+      <label for="em">Email</label><input id="em" type="email" required autocomplete="off" placeholder="Where to send the invite">
+      <div class="btn-row" style="margin-top:12px"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary">Create invite</button></div></form>`,
+    (m, close) => $("#f", m).onsubmit = async ev => {
+      ev.preventDefault(); const name = $("#n", m).value.trim(), email = $("#em", m).value.trim();
+      const code = await busy(ev.submitter, () => api.board.invite(name, email)); close(); await render(); sendBoardInvite(name, email, code);
+    });
+  const initials = n => (n || "?").split(" ").filter(Boolean).map(w => w[0]).slice(0, 2).join("").toUpperCase();
   return {
     title: "Board directory", back: true,
-    body: html`${isAdmin() ? html`<button class="btn btn-primary btn-block" id="add">+ Add board member</button>` : ""}
-      <p class="small muted" style="margin:12px 2px">For private questions, use <a href="#/board">Ask the Board</a>. Every board member sees it, so you'll get a faster answer.</p>
-      ${list.map(b => html`<div class="card"><div class="row"><div class="icon-bubble" style="font-weight:800">${b.name.split(" ").map(w => w[0]).slice(0, 2).join("")}</div>
-        <div class="grow"><b>${b.name}</b><div class="small muted">${b.title}</div></div>
-        ${b.phone ? html`<a class="btn btn-sm btn-ghost" href="tel:${b.phone.replace(/[^\d+]/g, "")}" aria-label="Call">${I.phone}</a>` : ""}
-        ${b.email ? html`<a class="btn btn-sm btn-ghost" href="mailto:${b.email}" aria-label="Email">${I.mail}</a>` : ""}</div>
-        ${isAdmin() ? html`<div class="btn-row" style="margin-top:10px"><button class="btn btn-sm btn-ghost" data-ed="${b.id}">Edit</button><button class="btn btn-sm btn-danger" data-rm="${b.id}">Remove</button></div>` : ""}</div>`)}
-      ${list.length ? "" : html`<div class="empty">No board members listed yet.</div>`}`,
+    body: html`${isAdmin() ? html`<button class="btn btn-primary btn-block" id="inv">+ Invite a board member</button>
+        <button class="btn btn-ghost btn-block btn-sm" id="add" style="margin-top:6px">Add a listing without an app account</button>` : ""}
+      ${isBoard() && !mine ? html`<a class="card tap" href="#/profile"><b>Add yourself to the directory →</b><div class="small muted">Fill in your title, phone and contact info.</div></a>` : ""}
+      <p class="small muted" style="margin:12px 2px">For private questions, use <a href="#/board">Message the board</a>. Every board member sees it, so you'll get a faster answer.</p>
+      ${list.map(b => html`<div class="card"><div class="row"><div class="icon-bubble" style="font-weight:800">${initials(b.name)}</div>
+        <div class="grow"><b>${b.name}</b>${b.invite_code ? html` <span class="badge b-pending">Invited</span>` : ""}
+          <div class="small muted">${b.invite_code ? "Hasn't joined yet" : b.title || "Board member"}</div>
+          ${b.note ? html`<div class="small" style="margin-top:4px">${b.note}</div>` : ""}</div>
+        ${b.phone ? html`<a class="btn btn-sm btn-ghost" href="tel:${b.phone.replace(/[^\d+]/g, "")}" aria-label="Call ${b.name}">${I.phone}</a>` : ""}
+        ${b.email ? html`<a class="btn btn-sm btn-ghost" href="mailto:${b.email}" aria-label="Email ${b.name}">${I.mail}</a>` : ""}</div>
+        ${b === mine ? html`<div class="btn-row" style="margin-top:10px"><a class="btn btn-sm btn-ghost" href="#/profile">Edit my listing</a></div>`
+          : isAdmin() ? (b.invite_code
+            ? html`<div class="btn-row" style="margin-top:10px"><button class="btn btn-sm btn-ghost" data-resend="${b.id}">Resend invite</button><button class="btn btn-sm btn-danger" data-cancel="${b.id}">Cancel invite</button></div>`
+            : html`<div class="btn-row" style="margin-top:10px"><button class="btn btn-sm btn-ghost" data-ed="${b.id}">Edit</button>${b.profile_id ? "" : html`<button class="btn btn-sm btn-danger" data-rm="${b.id}">Remove</button>`}</div>`) : ""}</div>`)}
+      ${list.length ? "" : html`<div class="empty">No board members listed yet.</div>`}
+      ${isAdmin() ? html`<p class="small muted center">Board members with their own login are listed automatically. To take someone off the board, change their role in Admin → Members &amp; roles.</p>` : ""}`,
     mount(root) {
+      $("#inv", root)?.addEventListener("click", invite);
       $("#add", root)?.addEventListener("click", () => edit());
-      $$("[data-ed]", root).forEach(b => b.onclick = () => edit(list.find(x => x.id === b.dataset.ed)));
+      const row = el => list.find(x => x.id === el.dataset.ed || x.id === el.dataset.rm || x.id === el.dataset.resend || x.id === el.dataset.cancel);
+      $$("[data-ed]", root).forEach(b => b.onclick = () => edit(row(b)));
       $$("[data-rm]", root).forEach(b => b.onclick = async () => { if (await confirmBox("Remove from directory?", "", "Remove", true)) { await api.board.remove(b.dataset.rm); render(); } });
+      $$("[data-resend]", root).forEach(b => b.onclick = async () => { const r = row(b); sendBoardInvite(r.name, await api.board.inviteEmail(r.invite_code), r.invite_code); });
+      $$("[data-cancel]", root).forEach(b => b.onclick = async () => {
+        const r = row(b);
+        if (!await confirmBox(`Cancel ${r.name}'s invite?`, "Their code will stop working and they'll be removed from the directory.", "Cancel invite", true)) return;
+        await api.admin.revokeInvite(r.invite_code).catch(() => {}); await api.board.remove(r.id); toast("Invite canceled"); render();
+      });
     }
   };
 }
@@ -910,11 +965,21 @@ function viewProfile() {
         <label for="ph">Phone <span class="muted">(visible to board only)</span></label><input id="ph" type="tel" value="${S.me.phone || ""}">
         <label>Email</label><input value="${S.me.email || ""}" disabled><div class="hint">To change your email or badge number, contact an administrator.</div>
         <button class="btn btn-primary btn-block" style="margin-top:14px">Save</button></form>
+      ${isBoard() ? html`<form class="card" id="lf"><h2>My Board directory listing</h2><p class="small muted">Members see this in the Board directory.</p><div id="lfx" class="small muted">Loading…</div></form>` : ""}
       <form class="card" id="pw"><h2>Change password</h2><label for="p1">New password</label><input id="p1" type="password" minlength="8" autocomplete="new-password" required>
         <button class="btn btn-ghost btn-block" style="margin-top:14px">Update password</button></form>`,
     mount(root) {
       $("#pf", root).onsubmit = async e => { e.preventDefault(); await busy(e.submitter, () => api.updateMe({ full_name: $("#n", root).value.trim(), phone: $("#ph", root).value.trim() })); await loadMe(); toast("Saved"); };
       $("#pw", root).onsubmit = async e => { e.preventDefault(); await busy(e.submitter, () => api.updatePassword($("#p1", root).value)); $("#p1", root).value = ""; toast("Password updated"); };
+      if (isBoard()) api.board.list().then(list => {
+        const l = list.find(b => b.profile_id === S.me.id) || {}; const lf = $("#lf", root); if (!lf) return;
+        $("#lfx", root).outerHTML = rend(html`<label for="lt">Title</label><input id="lt" maxlength="80" value="${l.title || S.me.title || ""}" placeholder="e.g. Vice President, Steward">
+          <label for="lp">Phone <span class="muted">(shown to members)</span></label><input id="lp" type="tel" maxlength="40" value="${l.phone || ""}">
+          <label for="le">Contact email <span class="muted">(shown to members)</span></label><input id="le" type="email" maxlength="200" value="${l.email || ""}" placeholder="Can be different from your login email">
+          <label for="ln">Short note</label><input id="ln" maxlength="300" value="${l.note || ""}" placeholder="e.g. Day shift, North Sub. Best reached by text.">
+          <button class="btn btn-primary btn-block" style="margin-top:14px">Save listing</button>`);
+        lf.onsubmit = async e => { e.preventDefault(); await busy(e.submitter, () => api.board.updateMine({ title: $("#lt", root).value.trim(), phone: $("#lp", root).value.trim(), email: $("#le", root).value.trim(), note: $("#ln", root).value.trim() })); await loadMe(); toast("Listing saved"); };
+      }).catch(() => {});
     }
   };
 }

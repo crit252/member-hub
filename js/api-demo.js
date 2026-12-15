@@ -51,7 +51,7 @@ function seed() {
       { id: uuid(), title: "November meeting minutes", category: "Minutes", url: "#", created_at: hrs(-300) }
     ],
     board: [
-      { id: uuid(), name: "Jordan Lee", title: "President", email: "president@example.org", phone: "(555) 010-1000", sort_order: 1 },
+      { id: uuid(), profile_id: USERS.board, name: "Jordan Lee", title: "President", email: "president@example.org", phone: "(555) 010-1000", note: "Days, Main. Text anytime.", sort_order: 1 },
       { id: uuid(), name: "Pat Quinn", title: "Vice President", email: "vp@example.org", phone: "(555) 010-1001", sort_order: 2 },
       { id: uuid(), name: "Alex Rivera", title: "Secretary", email: "secretary@example.org", phone: "", sort_order: 3 },
       { id: uuid(), name: "Drew Patel", title: "Chief Steward", email: "", phone: "(555) 010-1003", sort_order: 4 }
@@ -165,7 +165,18 @@ export const api = {
   },
 
   board: {
-    async list() { return wait([...db.board].sort((a, b) => a.sort_order - b.sort_order)); },
+    async list() { return wait(db.board.filter(b => !b.invite_code || isAdmin()).sort((a, b) => a.sort_order - b.sort_order)); },
+    async invite(name, email) {
+      const code = Array.from({ length: 3 }, () => Math.random().toString(36).slice(2, 6).toUpperCase().padEnd(4, "X")).join("-");
+      db.board.push({ id: uuid(), name, title: null, invite_code: code, invite_email: email, sort_order: 100 }); save(); return wait(code);
+    },
+    async inviteEmail(code) { return wait((db.board.find(b => b.invite_code === code) || {}).invite_email || ""); },
+    async updateMine(f) {
+      let row = db.board.find(b => b.profile_id === me().id);
+      if (!row) { row = { id: uuid(), profile_id: me().id, name: me().full_name, sort_order: 100 }; db.board.push(row); }
+      Object.assign(row, { title: f.title || null, phone: f.phone || null, email: f.email || null, note: f.note || null });
+      me().title = f.title || null; save(); return wait();
+    },
     async save(e) { if (e.id) Object.assign(db.board.find(b => b.id === e.id), e); else db.board.push({ ...e, id: uuid() }); save(); },
     async remove(id) { db.board = db.board.filter(b => b.id !== id); save(); }
   },
