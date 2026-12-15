@@ -468,7 +468,7 @@ async function viewHome() {
         ${myIA.length ? html`<div class="card"><div class="row" style="justify-content:space-between"><h2 style="margin:0">My IA interviews</h2><span class="badge b-gold">${myIA.length}</span></div>
           <div class="list needs-list">${myIA.map(c => html`<a class="item" href="#/discipline/${c.id}"><div class="icon-bubble">${I.lock}</div><div class="grow"><b>${iaWhen(c.interview_at)}</b><div class="small muted">${c.member_name || "Member"}${c.nature ? " · " + c.nature : ""}${c.interview_location ? " · " + c.interview_location : ""}</div></div>${I.chev}</a>`)}</div></div>` : ""}
         <div class="tiles bz-tiles ${isAdmin() ? "four" : "three"}">
-          ${tileBtn("#/board", I.board, "Member messages", needs.length)}
+          ${tileBtn(needs.length === 1 ? "#/board/" + needs[0].id : "#/board", I.board, "Member messages", needs.length)}
           ${tileBtn("#/discipline", I.lock, "Discipline")}
           ${tileBtn("#/admin/invites", I.key, "Invites & Requests", reqWaiting.length)}
           ${isAdmin() ? tileBtn("#/admin", I.gear, "Admin", pending.length) : ""}
@@ -496,6 +496,7 @@ async function viewHome() {
           ${isBoard() ? html`<div class="btn-row" style="margin-top:10px"><button class="btn btn-sm btn-ghost" data-pin="${a.id}" data-v="${a.pinned ? "" : "1"}">${a.pinned ? "Unpin" : "Pin to top"}</button><button class="btn btn-sm btn-danger" data-del="${a.id}">Delete</button></div>` : ""}
         </article>`) : html`<div class="empty">No announcements yet.</div>`}`,
     mount(root) {
+      $$('.bz-tiles a[href="#/board"]', root).forEach(a => a.addEventListener("click", () => { threadFilter = "waiting"; }));
       $$("[data-jump]", root).forEach(a => a.onclick = e => { e.preventDefault(); $("#bz-needs", root)?.scrollIntoView({ behavior: "smooth", block: "center" }); });
       $("#joinedOk", root)?.addEventListener("click", () => { localStorage.setItem(seenKey, Date.now()); toast("Dismissed"); render(); });
       $$("[data-can]", root).forEach(b => b.onclick = () => answerRep(b.dataset.can, true, b));
@@ -704,8 +705,8 @@ async function viewThreads() {
   if (isBoard()) list = threadFilter === "waiting" ? all.filter(t => t.awaiting_board && t.status === "open") : threadFilter === "mine" ? all.filter(t => t.member_id === S.me.id) : threadFilter === "closed" ? all.filter(t => t.status === "closed") : all;
   return {
     body: html`
-      <div class="card"><div class="row"><div class="icon-bubble">${I.lock}</div><div class="grow"><b>Private line to the board</b><div class="small muted">Ask a question or raise a concern. Send it to the whole board, or to one board member by name. Other members can't see your messages.</div></div></div>
-      <button class="btn btn-primary btn-block" style="margin-top:12px" id="newT">+ New message to the board</button></div>
+${isBoard() ? html`<h1 style="margin:4px 0 10px">Member messages</h1>` : html`<div class="card"><div class="row"><div class="icon-bubble">${I.lock}</div><div class="grow"><b>Private line to the board</b><div class="small muted">Ask a question or raise a concern. Send it to the whole board, or to one board member by name. Other members can't see your messages.</div></div></div>
+      <button class="btn btn-primary btn-block" style="margin-top:12px" id="newT">+ New message to the board</button></div>`}
       ${isBoard() ? html`<div class="seg">${[["waiting", "Needs reply"], ["all", "All"], ["mine", "My own"], ["closed", "Closed"]].map(([k, l]) => html`<button data-f="${k}" class="${threadFilter === k ? "on" : ""}">${l}</button>`)}</div>` : html`<div class="section-title"><h2>Your conversations</h2></div>`}
       ${list.length ? html`<div class="card list">${list.map(t => html`<a class="item" href="#/board/${t.id}">
           <div class="grow"><div style="font-weight:700">${t.subject}</div>
@@ -716,7 +717,7 @@ async function viewThreads() {
     mount(root) {
       bindSeg(root);
       $$("[data-f]", root).forEach(b => b.onclick = () => { threadFilter = b.dataset.f; render(); });
-      $("#newT", root).onclick = () => newBoardMessage();
+      $("#newT", root)?.addEventListener("click", () => newBoardMessage());
     }
   };
 }
