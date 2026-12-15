@@ -989,7 +989,7 @@ async function viewDocs() {
   return {
     title: "Contract & documents", back: true,
     body: html`<div class="section-title" style="margin-top:4px"><h2>Union documents</h2></div>
-      <div class="card list">${LIB_ORDER.filter(k => k !== "Seniority" || isBoard()).map(k => html`<a class="item" href="#/library/${k}"><div class="icon-bubble">${I.doc}</div><div class="grow"><b>${LIB_NAME[k]}</b>${k === "Seniority" ? html` <span class="badge b-gold">Board only</span>` : ""}<div class="small muted">${LIB_NOTE[k]}</div></div>${I.chev}</a>`)}</div>
+      <div class="card list">${LIB_ORDER.map(k => html`<a class="item" href="#/library/${k}"><div class="icon-bubble">${I.doc}</div><div class="grow"><b>${LIB_NAME[k]}</b>${k === "Seniority" && isBoard() ? html` <span class="badge b-gold">Board can edit</span>` : ""}<div class="small muted">${LIB_NOTE[k]}</div></div>${I.chev}</a>`)}</div>
       ${docs.length || isAdmin() ? html`<div class="section-title"><h2>Other files</h2></div>` : ""}
       ${isAdmin() ? html`<button class="btn btn-primary btn-block" id="add">+ Add document</button>` : ""}
       ${docs.length ? cats.map(c => html`<div class="section-title"><h2>${c}</h2></div><div class="card list">${docs.filter(d => d.category === c).map(d => html`
@@ -1480,14 +1480,14 @@ async function viewSeniorityLists() {
       <b>${r.name}</b>
       <div class="small">${DATES.filter(([k]) => r.f[k]).map(([k, l]) => html`<span class="sen-date">${l} <b>${r.f[k]}</b></span>`)}${ret ? (ret.year <= new Date().getFullYear() && !ret.post2015 ? html`<span class="sen-date sen-retire">Retire <b>eligible now</b> (${ret.year})</span>` : html`<span class="sen-date sen-retire">Retire <b>${ret.year}</b>${ret.post2015 ? " (and age 50)" : ""}</span>`) : ""}</div>
       ${["job title", "division", "area"].some(k => r.f[k]) || r.f.letter ? html`<div class="small muted">${[r.f["job title"], r.f.division, r.f.area, r.f.letter ? r.f.letter + " letter" : ""].filter(Boolean).join(" · ")}</div>` : ""}
-    </div><button class="btn btn-sm btn-danger sen-del" data-del="${r.rank}" aria-label="Remove ${r.name}">Remove</button></div>`; };
+    </div>${isBoard() ? html`<button class="btn btn-sm btn-danger sen-del" data-del="${r.rank}" aria-label="Remove ${r.name}">Remove</button>` : ""}</div>`; };
   return {
     title: "Seniority lists", back: true,
     body: lists.length ? html`<div class="card"><label for="sl">List</label><select id="sl">${lists.map((l, i) => html`<option value="${i}" ${i === senList ? "selected" : ""}>${l.name} (${l.rows.length})</option>`)}</select>
         <input id="sq" type="search" placeholder="Find a name…" autocomplete="off" style="margin-top:10px">
         ${L.note ? html`<p class="small muted" style="margin:8px 0 0">${L.note}</p>` : ""}
         <p class="small muted" style="margin:8px 0 0"><b>Retire</b> = the year they reach 25 years of service, counted from the ${L.rows.some(r => r.f["company date"]) ? "company" : "hire"} date (CBA §12.6). Hired 2015 or later also need to be age 50. Estimate only: leaves, breaks in service or purchased time can change it. The pension plan has the official date.</p></div>
-      <button class="btn btn-primary btn-block" id="senAdd" style="margin-bottom:12px">+ Add a person to this list</button>
+      ${isBoard() ? html`<button class="btn btn-primary btn-block" id="senAdd" style="margin-bottom:12px">+ Add a person to this list</button>` : ""}
       <div class="card list" id="sr" style="padding:0">${L.rows.length ? L.rows.map(row) : html`<div class="empty">No one is on this list.</div>`}</div>
       <p class="small muted" style="margin:12px 2px">If an entry looks wrong, tell the board so the list can be corrected.</p>`
       : html`<div class="empty">The seniority lists haven't been loaded yet.</div>`,
@@ -1502,7 +1502,7 @@ async function viewSeniorityLists() {
         await busy(b, () => api.seniority.edit(L.title, "remove", +r.rank));
         done(`${r.name} removed from the ${L.name} list`);
       });
-      $("#senAdd", root).onclick = () => senAddForm(L, done);
+      $("#senAdd", root)?.addEventListener("click", () => senAddForm(L, done));
     }
   };
 }
@@ -1530,7 +1530,6 @@ function senAddForm(L, done) {
     });
 }
 async function viewLibrary(src) {
-  if (src === "Seniority" && !isBoard()) return { title: "Union documents", back: true, body: html`<div class="empty">This document isn't available.</div>` };
   if (src === "Seniority") return viewSeniorityLists();
   const toc = libCache[src] ||= await api.library.toc(src);
   return {

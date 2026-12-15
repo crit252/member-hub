@@ -832,10 +832,11 @@ alter table public.doc_sections enable row level security;
 alter table public.ask_log      enable row level security;
 alter table public.app_settings enable row level security;
 -- Ask the Contract is for board members and admins only (each answer costs money).
--- Signed-in members can read the union documents; the seniority lists are board-only.
+-- Signed-in members can read the union documents, including the seniority lists (read only;
+-- only board members can change a list, through seniority_edit).
 -- (Ask the Contract's AI search stays board-only.)
 create policy "sections read" on public.doc_sections for select
-  using (public.is_member() and (source <> 'Seniority' or public.is_board()));
+  using (public.is_member());
 create policy "ask read"      on public.ask_log for select using (user_id = auth.uid() or public.is_board());
 create policy "settings read" on public.app_settings for select using (public.is_member());
 -- (ask_log rows are written only by the "ask" server function)
