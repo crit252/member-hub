@@ -442,10 +442,10 @@ async function viewHome() {
     }
   };
 }
-function newAnnouncement() {
-  modal(html`<h2>New announcement</h2><form id="f">
-    <label for="t">Title</label><input id="t" maxlength="200" required>
-    <label for="b">Message</label><textarea id="b" required></textarea>
+function newAnnouncement(pre = {}) {
+  modal(html`<h2>${pre.heading || "New announcement"}</h2><form id="f">
+    <label for="t">Title</label><input id="t" maxlength="200" required value="${pre.title || ""}">
+    <label for="b">Message</label><textarea id="b" required style="${pre.body ? "min-height:220px" : ""}">${pre.body || ""}</textarea>
     <label class="check"><input type="checkbox" id="pin"> Pin to top</label>
     ${C.vapidPublicKey ? html`<label class="check"><input type="checkbox" id="push" checked> Send a push notification to all members</label>` : ""}
     <div class="btn-row"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary">Post</button></div></form>`,
@@ -479,6 +479,16 @@ async function viewVotes() {
 }
 
 const maskEmail = e => { const [u, d] = String(e || "").split("@"); return d ? u.slice(0, 1) + "•••@" + d : "your email"; };
+// Plain-text results for an announcement.
+function resultsText(p) {
+  const res = p.results || [];
+  const total = res.reduce((a, b) => a + b, 0), max = Math.max(0, ...res);
+  const lines = p.options.map((o, i) => { const n = res[i] || 0; return `${n === max && n > 0 ? "✓ " : "• "}${o}: ${n} vote${n === 1 ? "" : "s"} (${total ? Math.round(100 * n / total) : 0}%)`; });
+  const tie = max > 0 && res.filter(n => n === max).length > 1;
+  const lead = !total ? "No ballots were cast." : tie ? "The vote ended in a tie." : `"${p.options[res.indexOf(max)]}" received the most votes.`;
+  const pct = p.eligible ? Math.round(100 * p.turnout / p.eligible) : 0;
+  return `Voting on "${p.title}" has closed. ${lead}\n\n${lines.join("\n")}\n\nBallots cast: ${total}\nTurnout: ${p.turnout} of ${p.eligible} members (${pct}%)\nVoting closed ${fmtDate(p.closed_early_at || p.closes_at)}.\n\nFull results are in the app under Votes. Ballots are secret: no one can see how any member voted.`;
+}
 async function viewPoll(id) {
   const [polls, settings] = await Promise.all([api.polls.list(), api.ask.settings().catch(() => ({}))]);
   const needLink = settings.vote_email_link === true && !api.voteLink.fresh();
@@ -486,6 +496,8 @@ async function viewPoll(id) {
   if (!p) return { title: "Vote", back: true, body: html`<div class="empty">This vote wasn't found.</div>` };
   let body;
   const tl = html`<div class="small muted" style="margin:6px 0 12px">Opens ${fmtDate(p.opens_at)}<br>${p.closed_early_at ? `Closed early ${fmtDate(p.closed_early_at)}` : `Closes ${fmtDate(p.closes_at)}`}</div>`;
+  const resTitle = "Vote results: " + p.title;
+  const posted = p.status === "closed" && isBoard() && (await api.announcements.list().catch(() => [])).some(a => a.title === resTitle);
   if (p.status === "closed") {
     const total = (p.results || []).reduce((a, b) => a + b, 0);
     const max = Math.max(...(p.results || [0]));
@@ -493,7 +505,9 @@ async function viewPoll(id) {
       <div class="card">${p.options.map((o, i) => { const n = p.results?.[i] || 0; const pct = total ? Math.round(100 * n / total) : 0;
         return html`<div class="result"><div class="lbl"><span>${o}${n === max && n > 0 ? " ✓" : ""}</span><span>${n} · ${pct}%</span></div><div class="bar ${n === max && n > 0 ? "win" : ""}"><span style="width:${pct}%"></span></div></div>`; })}
       <div class="turnout"><span>${total} ballots cast</span><span>${p.turnout} of ${p.eligible} members (${p.eligible ? Math.round(100 * p.turnout / p.eligible) : 0}%)</span></div></div>
-      ${p.my_receipt ? html`<p class="small muted center">You voted · receipt <span class="receipt">${p.my_receipt}</span></p>` : ""}`;
+      ${p.my_receipt ? html`<p class="small muted center">You voted · receipt <span class="receipt">${p.my_receipt}</span></p>` : ""}
+      ${isBoard() ? (posted ? html`<p class="small muted center">${I.check} Results were posted to Announcements.</p>`
+        : html`<button class="btn btn-gold btn-block" id="postRes" style="margin-top:10px">📣 Post results to Announcements</button>`) : ""}`;
   } else if (p.status === "upcoming") {
     body = html`<div class="card center"><p><b>Voting opens ${fmtDate(p.opens_at)}</b></p><p class="muted small">Choices: ${p.options.join(" · ")}</p></div>`;
   } else if (p.my_receipt) {
@@ -524,6 +538,7 @@ async function viewPoll(id) {
         ${p.turnout === 0 ? html`<button class="btn btn-sm btn-danger" id="delP">Delete</button>` : ""}</div>
         <p class="hint">The voter list shows names only. Choices are never stored with names.</p>` : ""}`,
     mount(root) {
+      $("#postRes", root)?.addEventListener("click", () => newAnnouncement({ heading: "Post vote results", title: resTitle, body: resultsText(p) }));
       $$(".option input", root).forEach(r => r.onchange = () => $$(".option", root).forEach(o => o.classList.toggle("sel", o.contains(r) ? r.checked : false)));
       const vl = $("#vl", root);
       if (vl) {
