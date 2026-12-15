@@ -2014,6 +2014,25 @@ revoke all on function public.board_chat_unread() from public, anon;
 grant execute on function public.board_chat_unread() to authenticated;
 grant select, insert, update, delete on public.board_topics, public.board_posts, public.board_reads to authenticated;
 
+-- =====================================================================
+-- 20. READER-FRIENDLY DOCUMENT EXTRAS
+-- =====================================================================
+-- Cleaned-up versions of hard-to-read parts of the documents (e.g. the
+-- health plan chart in Appendix B). Members can read; only admins change.
+-- The content itself is loaded separately and is not part of this file.
+create table if not exists public.doc_extras (
+  key text primary key,
+  data jsonb not null,
+  updated_at timestamptz not null default now()
+);
+alter table public.doc_extras enable row level security;
+drop policy if exists "dx read" on public.doc_extras;
+drop policy if exists "dx admin" on public.doc_extras;
+create policy "dx read"  on public.doc_extras for select using (public.is_member());
+create policy "dx admin" on public.doc_extras for all using (public.is_admin()) with check (public.is_admin());
+revoke all on public.doc_extras from anon;
+grant select, insert, update, delete on public.doc_extras to authenticated;
+
 -- Give every current board member/admin a directory listing they can edit.
 do $$ begin perform public.ensure_board_listing(id) from public.profiles where active and role in ('board','admin'); end $$;
 

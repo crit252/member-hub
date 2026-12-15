@@ -232,6 +232,7 @@ export const api = {
   },
 
   library: {
+    async extra(key) { return check(await sb.from("doc_extras").select("data").eq("key", key).maybeSingle())?.data || null; },
     async toc(source) {
       const out = [];
       for (let from = 0; ; from += 1000) {

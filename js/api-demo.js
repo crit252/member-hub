@@ -360,6 +360,7 @@ export const api = {
   },
 
   library: {
+    async extra() { return null; },
     async toc(source) { return wait(demoLibrary(source).map(({ id, citation, title, page }) => ({ id, citation, title, page }))); },
     async section(id) { return wait(Object.keys(DEMO_LIB).flatMap(demoLibrary).find(x => x.id === id)); },
     async sections(ids) { return wait(Object.keys(DEMO_LIB).flatMap(demoLibrary).filter(x => ids.includes(x.id))); },

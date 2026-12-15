@@ -393,3 +393,17 @@ mark { background: color-mix(in srgb, var(--gold) 45%, transparent); color: inhe
 .pay-years { display: flex; }
 .pay-notes { margin-top: 12px; }
 .pay-notes summary { cursor: pointer; color: var(--gold); font-weight: 600; padding: 6px 0; }
+
+.plan-pick, .plan-tier { display: flex; }
+.plan-pick button, .plan-tier button { flex: 1; }
+.plan-table td { white-space: normal; text-align: left; font-size: 13px; }
+.plan-table th { white-space: normal; }
+.plan-table thead th { text-align: left; }
+.lou { padding: 12px 14px; }
+.lou > summary { cursor: pointer; list-style: none; display: flex; align-items: flex-start; gap: 8px; }
+.lou > summary::-webkit-details-marker { display: none; }
+.lou-arrow { color: var(--gold); font-weight: 700; font-size: 18px; line-height: 1.2; transition: transform .2s; }
+.lou[open] .lou-arrow { transform: rotate(90deg); }
+.lou .pay-table { font-size: 13px; }
+.lou .pay-table th, .lou .pay-table td { padding: 8px 4px; }
+.lou-sum { margin: 10px 0 4px; line-height: 1.5; }

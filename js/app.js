@@ -1633,6 +1633,7 @@ function libGroupOf(src, x) {
   const c = noPart(x.citation || ""), t = x.title || "";
   let m;
   if (src === "CBA" && (m = c.match(/Art\.\s*([IVXL]+)/))) { const name = (t.match(/\(([^)]+)\)\s*$/) || [])[1]; return { key: "Art. " + m[1], label: name ? name.replace(/Assocation/g, "Association").replace(/Layofff/g, "Layoff").replace(/ (And|Of|The|To|For|In)(?= )/g, w => w.toLowerCase()) : `Article ${romanNum(m[1])}`, sort: romanNum(m[1]) }; }
+  if (src === "CBA" && /Appendix\s+B/i.test(c) && +((x.citation || "").match(/part (\d+)\//i) || [0, 1])[1] > 1) return { key: "LOU", label: "Letters of Understanding", sort: 990 };
   if (src === "CBA" && (m = c.match(/Appendix\s+(\w+)/i))) return { key: "Appendix " + m[1], label: { A: "Pay scales (Appendix A)", B: "Health insurance plans (Appendix B)" }[m[1].toUpperCase()] || `Appendix ${m[1]}`, sort: 900 + m[1].charCodeAt(0) };
   if (src === "HR" && (m = c.match(/§\s*(\d+|Intro)/i))) return { key: "§" + m[1], label: m[1].toLowerCase() === "intro" ? "Introduction" : `Section ${m[1]}`, sort: m[1].toLowerCase() === "intro" ? 0 : +m[1] };
   if (src === "KCSO" && (m = c.match(/Policy\s+(\d+)\.(\d+)\.(\d+)/))) return { key: `Policy ${m[1]}.${m[2]}.${m[3]}`, label: `${m[1]}.${m[2]}.${m[3]} ${t}`, chapter: +m[1], sort: +m[1] * 1e6 + +m[2] * 1e3 + +m[3] };
@@ -1735,6 +1736,41 @@ function parsePay(textAll) {
   return { data, notes: reflow(notes.join("\n")) };
 }
 let payCls = "", payYear = "";
+// Appendix B health plans: shown from the cleaned-up chart kept in the database (doc_extras).
+let planPick = "", planTier = "single";
+function plansView(d) {
+  if (!d?.plans?.length) return null;
+  if (!d.plans.some(p => p.id === planPick)) planPick = d.plans[0].id;
+  const p = d.plans.find(x => x.id === planPick);
+  const cell = v => v == null || v === "" ? html`<span class="muted">—</span>` : v;
+  const rows = (p.rows || []).map(r => ({ ...r, in: r.tiers ? r.tiers[planTier]?.[0] : r.in, out: r.tiers ? r.tiers[planTier]?.[1] : r.out }));
+  return html`<div class="pay">
+    <div class="seg plan-pick">${d.plans.map(x => html`<button type="button" data-plan="${x.id}" class="${x.id === planPick ? "on" : ""}">${x.short}</button>`)}</div>
+    <h2 style="margin:14px 0 2px">${p.name}</h2>
+    ${p.blurb ? html`<p class="small muted" style="margin:0 0 8px">${p.blurb}</p>` : ""}
+    <div class="seg plan-tier" style="margin-top:6px"><button type="button" data-tier="single" class="${planTier === "single" ? "on" : ""}">Just me</button><button type="button" data-tier="family" class="${planTier === "family" ? "on" : ""}">Two-person / family</button></div>
+    ${(p.groups || []).map(gr => { const rs = rows.filter(r => r.group === gr), out = p.out && rs.some(r => r.out);
+      return html`<div class="section-title" style="margin-top:14px"><h2 style="font-size:15px">${gr}</h2></div>
+      <table class="pay-table plan-table"><thead><tr><th></th><th>${out ? "In network" : ""}</th>${out ? html`<th>Out of network</th>` : ""}</tr></thead>
+      <tbody>${rs.map(r => html`<tr><th>${r.label}${r.note ? html`<div class="small muted" style="font-weight:400">${r.note}</div>` : ""}</th><td>${cell(r.in)}</td>${out ? html`<td>${cell(r.out)}</td>` : ""}</tr>`)}</tbody></table>`; })}
+    ${p.out ? "" : html`<p class="small muted">This plan has no out-of-network coverage.</p>`}
+    ${(d.notes || []).length ? html`<div class="card" style="margin-top:12px">${d.notes.map(n => html`<p class="small" style="margin:4px 0">${n}</p>`)}</div>` : ""}
+  </div>`;
+}
+// Letters of Understanding: split into one card per letter, with a plain-language summary when the database has one.
+function lousView(textAll, d) {
+  const parts = String(textAll).replace(/^\s*LETTERS OF UNDERSTANDING\s*/i, "").split(/\n(?=\s*LETTER OF UNDERSTAND(?:ING)?\b)/).map(x => x.trim()).filter(Boolean);
+  if (parts.length < 2) return null;
+  const meta = d?.lous || [];
+  return html`<div class="lou-list">${parts.map((t, i) => {
+    const m = meta[i] || {}; const subj = (t.match(/Subject:\s*([^\n]+)/i) || [])[1];
+    const body = t.replace(/^\s*LETTER OF UNDERSTAND(?:ING)?[^\n]*\n?/i, "").replace(/^\s*Subject:[^\n]*\n?/i, "");
+    return html`<details class="card lou" ${i === 0 ? "" : ""}><summary><span class="lou-arrow">›</span><span class="grow"><b>${m.title || subj || "Letter of Understanding " + (i + 1)}</b>${m.status ? html`<br><span class="badge ${m.statusTone === "off" ? "b-rejected" : "b-gold"}" style="margin-top:6px">${m.status}</span>` : ""}</span></summary>
+      ${m.summary ? html`<p class="lou-sum">${m.summary}</p>` : ""}
+      ${m.table ? html`<table class="pay-table"><thead><tr>${m.table.head.map(h => html`<th>${h}</th>`)}</tr></thead><tbody>${m.table.rows.map(r => html`<tr>${r.map((c, j) => j ? html`<td>${c}</td>` : html`<th>${c}</th>`)}</tr>`)}</tbody></table>` : ""}
+      <details class="pay-notes"><summary>Full text of this letter</summary><div class="lib-text">${text(reflow(body))}</div></details>
+    </details>`; })}</div>`;
+}
 function payView(textAll) {
   const { data, notes } = parsePay(textAll);
   const classes = Object.keys(data); if (!classes.length) return null;
@@ -1766,7 +1802,11 @@ async function viewLibGroup(src, key) {
   const terms = libTerms;
   const merged = []; secs.forEach(x => { const t = libSecTitle(src, x), last = merged[merged.length - 1];
     if (last && last.t === t) last.body += "\n" + x.body; else merged.push({ t, body: x.body, page: x.page }); });
-  const pay = src === "CBA" && key === "Appendix A" ? payView(secs.map(x => x.body).join("\n")) : null;
+  const allText = secs.map(x => x.body).join("\n");
+  const extra = src === "CBA" && (key === "Appendix B" || key === "LOU") ? await api.library.extra("CBA " + key).catch(() => null) : null;
+  const pay = src !== "CBA" ? null : key === "Appendix A" ? payView(allText) : key === "Appendix B" ? plansView(extra) : key === "LOU" ? lousView(allText, extra) : null;
+  const payIntro = key === "Appendix A" ? "Pick a job and a year to see the pay for each step. Implements Section 13.1 of the contract."
+    : key === "Appendix B" ? `Pick a plan to see what you pay.${extra?.effective ? " Effective " + extra.effective + "." : ""}` : "Agreements added to the contract. Tap one to see a plain-language summary and its full text.";
   const nav = (x, dir) => x ? html`<a class="btn btn-ghost lib-nav" href="#/library/${src}/g/${encodeURIComponent(x.key)}">${dir === "prev" ? "‹ " : ""}<span>${x.label}</span>${dir === "next" ? " ›" : ""}</a>` : html`<span></span>`;
   return {
     title: LIB_NAME[src], back: true,
@@ -1774,7 +1814,7 @@ async function viewLibGroup(src, key) {
         <div class="small muted">${LIB_NAME[src]}</div>
         <h1>${g.label}</h1>
         ${terms ? html`<div class="lib-terms small">Highlighting <mark>${terms}</mark> · <button type="button" class="link small" id="clrT">clear</button></div>` : ""}
-        ${pay ? html`<p class="small muted" style="margin-top:0">Pick a job and a year to see the pay for each step. Implements Section 13.1 of the contract.</p>${pay}
+        ${pay ? html`<p class="small muted" style="margin-top:0">${payIntro}</p>${pay}
           <details class="pay-notes"><summary>Show the original text from the contract</summary>` : ""}
         ${merged.map(x => html`<section class="lib-sec">${!pay && (merged.length > 1 || x.t !== g.label) ? html`<h3>${x.t}</h3>` : ""}${x.page ? html`<div class="small muted">Page ${x.page}</div>` : ""}
           <div class="lib-text">${highlight(text(reflow(x.body.replace(/^\s*#+\s*/gm, ""))), terms)}</div></section>`)}
@@ -1788,6 +1828,8 @@ async function viewLibGroup(src, key) {
       $("#clrT", root)?.addEventListener("click", () => { libTerms = ""; render(); });
       $("#payC", root)?.addEventListener("change", e => { payCls = e.target.value; render(); });
       $$("[data-year]", root).forEach(b => b.onclick = () => { payYear = b.dataset.year; render(); });
+      $$("[data-plan]", root).forEach(b => b.onclick = () => { planPick = b.dataset.plan; render(); });
+      $$("[data-tier]", root).forEach(b => b.onclick = () => { planTier = b.dataset.tier; render(); });
       $("mark", $(".lib-text", root) || root)?.scrollIntoView({ block: "center" });
     }
   };
