@@ -72,7 +72,7 @@ Deno.serve(async (req) => {
       msg = { title: later ? "🗳️ Vote scheduled" : "🗳️ New vote is open", body: p.title, url: "#/votes/" + id, tag: "poll-" + id };
     } else if (type === "board_message") {
       // A member wrote to the board. Only allowed right after they actually posted in their own thread.
-      const { data: t } = await db.from("threads").select("member_id, subject, to_user").eq("id", id).single();
+      const { data: t } = await db.from("threads").select("member_id, subject, to_user, to_exec").eq("id", id).single();
       const { data: last } = await db.from("thread_messages").select("sender_id, created_at").eq("thread_id", id).order("created_at", { ascending: false }).limit(1).single();
       if (!t || t.member_id !== me.id || !last || last.sender_id !== me.id || !recent(last.created_at)) return json({ error: "Not allowed" }, 403);
       // Sent to one board member: notify only them, unless they've left the board.
@@ -81,8 +81,15 @@ Deno.serve(async (req) => {
         const { data: r } = await db.from("profiles").select("role, active").eq("id", t.to_user).maybeSingle();
         direct = !!r && r.active && (r.role === "board" || r.role === "admin");
       }
-      if (direct) { audience = "users"; targets = [t.to_user]; } else audience = "board";
-      msg = { title: direct ? "New message for you" : "New message for the board", body: `${me.full_name}: ${t.subject}`, url: "#/board/" + id, tag: "thread-" + id };
+      // Sent to the executive board: only the President, Vice President, Secretary and Treasurer (whole board if none hold those titles).
+      let execIds: string[] = [];
+      if (!direct && t.to_exec) {
+        const { data: bd } = await db.from("profiles").select("id, title").eq("active", true).in("role", ["board", "admin"]);
+        const execT = (x: string | null) => ["president", "vice president", "secretary", "treasurer", "secretary treasurer"].includes((x ?? "").replace(/[^A-Za-z]+/g, " ").trim().toLowerCase());
+        execIds = (bd ?? []).filter((b: { title: string | null }) => execT(b.title)).map((b: { id: string }) => b.id);
+      }
+      if (direct) { audience = "users"; targets = [t.to_user]; } else if (execIds.length) { audience = "users"; targets = execIds; } else audience = "board";
+      msg = { title: direct ? "New message for you" : execIds.length ? "New message for the executive board" : "New message for the board", body: `${me.full_name}: ${t.subject}`, url: "#/board/" + id, tag: "thread-" + id };
     } else if (type === "board_chat") {
       // A board member posted in board chat. Notify the rest of the board, except anyone who muted the topic.
       if (!isBoard) return json({ error: "Not allowed" }, 403);

@@ -125,6 +125,8 @@ create table if not exists public.threads (
   awaiting_board       boolean not null default true
 );
 alter table public.threads add column if not exists to_user uuid references public.profiles(id) on delete set null;
+-- Sent to the executive board (President, Vice President, Secretary, Treasurer) instead of the whole board.
+alter table public.threads add column if not exists to_exec boolean not null default false;
 
 create table if not exists public.thread_messages (
   id          uuid primary key default gen_random_uuid(),
@@ -672,6 +674,26 @@ language sql stable security definer set search_path = public as $$
 $$;
 revoke all on function public.board_can_see(uuid) from public, anon;
 grant execute on function public.board_can_see(uuid) to authenticated;
+-- Executive board = active board members/admins titled President, Vice President, Secretary or Treasurer.
+create or replace function public.exec_title(t text) returns boolean
+language sql immutable as $$
+  select lower(regexp_replace(trim(coalesce(t, '')), '[^A-Za-z]+', ' ', 'g')) in ('president', 'vice president', 'secretary', 'treasurer', 'secretary treasurer')
+$$;
+create or replace function public.is_exec() returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.profiles where id = auth.uid() and active and role in ('board', 'admin') and public.exec_title(title))
+$$;
+revoke all on function public.is_exec() from public, anon;
+grant execute on function public.is_exec() to authenticated;
+-- Board members who may see a member's message: to one person, to the executive board, or to everyone.
+-- If no one currently holds an executive title, an executive-board message goes to the whole board so it isn't lost.
+create or replace function public.board_can_see_thread(p_to uuid, p_exec boolean) returns boolean
+language sql stable security definer set search_path = public as $$
+  select public.board_can_see(p_to) and (not coalesce(p_exec, false) or public.is_exec()
+    or not exists (select 1 from public.profiles p where p.active and p.role in ('board','admin') and public.exec_title(p.title)));
+$$;
+revoke all on function public.board_can_see_thread(uuid, boolean) from public, anon;
+grant execute on function public.board_can_see_thread(uuid, boolean) to authenticated;
 create or replace function public.is_board_recipient(p_to uuid) returns boolean
 language sql stable security definer set search_path = public as $$
   select p_to is null or exists (select 1 from public.profiles p where p.id = p_to and p.active and p.role in ('board','admin'));
@@ -679,15 +701,16 @@ $$;
 revoke all on function public.is_board_recipient(uuid) from public, anon;
 grant execute on function public.is_board_recipient(uuid) to authenticated;
 
-create policy "threads read"   on public.threads for select using (member_id = auth.uid() or public.board_can_see(to_user));
+create policy "threads read"   on public.threads for select using (member_id = auth.uid() or public.board_can_see_thread(to_user, to_exec));
 create policy "threads insert" on public.threads for insert with check (
-  member_id = auth.uid() and public.is_member() and (to_user is null or (to_user <> auth.uid() and public.is_board_recipient(to_user))));
-create policy "threads update" on public.threads for update using (member_id = auth.uid() or public.board_can_see(to_user));
+  member_id = auth.uid() and public.is_member() and not (to_exec and to_user is not null)
+  and (to_user is null or (to_user <> auth.uid() and public.is_board_recipient(to_user))));
+create policy "threads update" on public.threads for update using (member_id = auth.uid() or public.board_can_see_thread(to_user, to_exec));
 create policy "msgs read" on public.thread_messages for select using (
-  exists (select 1 from public.threads t where t.id = thread_id and (t.member_id = auth.uid() or public.board_can_see(t.to_user))));
+  exists (select 1 from public.threads t where t.id = thread_id and (t.member_id = auth.uid() or public.board_can_see_thread(t.to_user, t.to_exec))));
 create policy "msgs insert" on public.thread_messages for insert with check (
   sender_id = auth.uid() and public.is_member() and
-  exists (select 1 from public.threads t where t.id = thread_id and (t.member_id = auth.uid() or public.board_can_see(t.to_user))));
+  exists (select 1 from public.threads t where t.id = thread_id and (t.member_id = auth.uid() or public.board_can_see_thread(t.to_user, t.to_exec))));
 
 -- community posts: approved posts for everyone; your own pending posts; admins see all
 create policy "posts read" on public.posts for select using (
@@ -1534,6 +1557,7 @@ language plpgsql as $$
 begin
   if new.to_user is distinct from old.to_user and old.to_user is not null then new.to_user := old.to_user; end if;
   if new.member_id is distinct from old.member_id then new.member_id := old.member_id; end if;
+  new.to_exec := old.to_exec;
   return new;
 end $$;
 drop trigger if exists thread_lock_to on public.threads;
@@ -1971,16 +1995,6 @@ create table if not exists public.board_reads (
 alter table public.board_topics add column if not exists audience text not null default 'board';
 alter table public.board_topics drop constraint if exists board_topics_audience_check;
 alter table public.board_topics add constraint board_topics_audience_check check (audience in ('board', 'exec'));
-create or replace function public.exec_title(t text) returns boolean
-language sql immutable as $$
-  select lower(regexp_replace(trim(coalesce(t, '')), '[^A-Za-z]+', ' ', 'g')) in ('president', 'vice president', 'secretary', 'treasurer', 'secretary treasurer')
-$$;
-create or replace function public.is_exec() returns boolean
-language sql stable security definer set search_path = public as $$
-  select exists (select 1 from public.profiles where id = auth.uid() and active and role in ('board', 'admin') and public.exec_title(title))
-$$;
-revoke all on function public.is_exec() from public, anon;
-grant execute on function public.is_exec() to authenticated;
 alter table public.board_topics enable row level security;
 alter table public.board_posts  enable row level security;
 alter table public.board_reads  enable row level security;

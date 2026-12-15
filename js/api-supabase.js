@@ -116,7 +116,8 @@ export const api = {
   threads: {
     async list() { return check(await sb.from("threads").select("*").order("last_activity_at", { ascending: false })); },
     async create(subject, body, to) {
-      const t = check(await sb.from("threads").insert({ subject, member_id: uid, to_user: to || null }).select().single());
+      const exec = to === "exec";
+      const t = check(await sb.from("threads").insert({ subject, member_id: uid, to_user: exec ? null : to || null, to_exec: exec }).select().single());
       check(await sb.from("thread_messages").insert({ thread_id: t.id, body, sender_id: uid }));
       return t.id;
     },

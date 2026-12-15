@@ -694,6 +694,7 @@ async function boardRecipients() {
   return list.filter(b => b.profile_id && b.profile_id !== S.me.id && ["board", "admin"].includes(S.names.get(b.profile_id)?.role ?? "board"));
 }
 function toLabel(t) {
+  if (t.to_exec) return "To: executive board";
   if (!t.to_user) return "To: entire board";
   if (t.to_user === S.me.id) return "To: you";
   const n = S.names.get(t.to_user);
@@ -1462,18 +1463,18 @@ function guideHtml(src) {
 // New message to the whole board or one board member. Used by Messages and by the guides.
 async function newBoardMessage(subject = "") {
   const people = await boardRecipients(); modal(html`<h2>Message the board</h2><form id="f">
-          <label for="to">Send to</label><select id="to"><option value="">Entire board</option>${people.map(b => html`<option value="${b.profile_id}">${b.name}${b.title ? " – " + b.title : ""}</option>`)}</select>
+          <label for="to">Send to</label><select id="to"><option value="">Entire board</option><option value="exec">Executive board (President, Vice President, Secretary, Treasurer)</option>${people.map(b => html`<option value="${b.profile_id}">${b.name}${b.title ? " – " + b.title : ""}</option>`)}</select>
           <p class="small muted" id="toHint" style="margin:6px 0 0">Every board member will see this.</p>
           <label for="s">Subject</label><input id="s" maxlength="200" required placeholder="e.g. Question about shift bid" value="${subject}">
           <label for="b">Message</label><textarea id="b" required></textarea>
           <div class="btn-row" style="margin-top:12px"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary">Send</button></div></form>`,
         (m, close) => {
           const to = $("#to", m);
-          to.onchange = () => { $("#toHint", m).textContent = to.value ? `Only ${to.selectedOptions[0].textContent.split(" – ")[0]} will see this.` : "Every board member will see this."; };
+          to.onchange = () => { $("#toHint", m).textContent = to.value === "exec" ? "Only the President, Vice President, Secretary and Treasurer will see this." : to.value ? `Only ${to.selectedOptions[0].textContent.split(" – ")[0]} will see this.` : "Every board member will see this."; };
           $("#f", m).onsubmit = async e => {
             e.preventDefault();
             const id = await busy(e.submitter, () => api.threads.create($("#s", m).value.trim(), $("#b", m).value.trim(), to.value || null));
-            api.push.notify("board_message", id); close(); toast(to.value ? "Sent to " + to.selectedOptions[0].textContent.split(" – ")[0] : "Sent to the board"); location.hash = "#/board/" + id;
+            api.push.notify("board_message", id); close(); toast(to.value === "exec" ? "Sent to the executive board" : to.value ? "Sent to " + to.selectedOptions[0].textContent.split(" – ")[0] : "Sent to the board"); location.hash = "#/board/" + id;
           };
         });
 }

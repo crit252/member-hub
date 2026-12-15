@@ -147,6 +147,7 @@ function demoLibrary(source) {
 function canSeeThread(t) {
   if (t.member_id === db.me) return true;
   if (!isBoard()) return false;
+  if (t.to_exec && !isExec() && db.profiles.some(p => p.active !== false && ["board", "admin"].includes(p.role) && execT(p.title))) return false;
   if (!t.to_user || t.to_user === db.me) return true;
   const r = db.profiles.find(p => p.id === t.to_user);
   return !r || !r.active || !["board", "admin"].includes(r.role);
@@ -156,7 +157,8 @@ const wait = (v) => new Promise(r => setTimeout(() => r(structuredClone(v)), 120
 const me = () => db.profiles.find(p => p.id === db.me);
 const isAdmin = () => me()?.role === "admin";
 const isBoard = () => ["board", "admin"].includes(me()?.role);
-const isExec = () => isBoard() && ["president", "vice president", "secretary", "treasurer", "secretary treasurer"].includes((me()?.title || "").replace(/[^A-Za-z]+/g, " ").trim().toLowerCase());
+const execT = t => ["president", "vice president", "secretary", "treasurer", "secretary treasurer"].includes((t || "").replace(/[^A-Za-z]+/g, " ").trim().toLowerCase());
+const isExec = () => isBoard() && execT(me()?.title);
 const need = (ok, msg) => { if (!ok) throw new Error(msg); };
 const status = p => (p.closed_early_at || new Date(p.closes_at) <= new Date()) ? "closed" : (new Date(p.opens_at) > new Date() ? "upcoming" : "open");
 const log = (action, details) => db.audit.unshift({ id: Date.now(), at: now(), actor_id: db.me, action, details });
@@ -300,7 +302,7 @@ export const api = {
   threads: {
     async list() { return wait(db.threads.filter(canSeeThread).sort((a, b) => b.last_activity_at.localeCompare(a.last_activity_at))); },
     async create(subject, body, to) {
-      const id = uuid(); db.threads.push({ id, member_id: db.me, to_user: to || null, subject, status: "open", created_at: now(), last_activity_at: now(), awaiting_board: true });
+      const id = uuid(); db.threads.push({ id, member_id: db.me, to_user: to === "exec" ? null : to || null, to_exec: to === "exec", subject, status: "open", created_at: now(), last_activity_at: now(), awaiting_board: true });
       db.messages.push({ id: uuid(), thread_id: id, sender_id: db.me, body, created_at: now() }); save(); return id;
     },
     async get(id) { const thread = db.threads.find(t => t.id === id && canSeeThread(t)); return wait({ thread, messages: thread ? db.messages.filter(m => m.thread_id === id) : [] }); },
