@@ -225,7 +225,7 @@ const ROUTES = [
   [/^#\/notifications$/, () => viewNotifications()], [/^#\/about$/, () => viewAbout()], [/^#\/profile$/, () => viewProfile()], [/^#\/install$/, () => viewInstall()],
   [/^#\/admin$/, () => viewAdmin()], [/^#\/admin\/members$/, () => viewAdminMembers()], [/^#\/admin\/invites$/, () => viewAdminInvites()],
   [/^#\/admin\/moderation$/, () => viewModeration()], [/^#\/admin\/audit$/, () => viewAudit()], [/^#\/admin\/push$/, () => viewPushSetup()],
-  [/^#\/security$/, () => viewSecurity()], [/^#\/boardchat$/, () => viewBoardChat()], [/^#\/boardchat\/([0-9a-z-]+)$/, m => viewBoardTopic(m[1])],
+  [/^#\/security$/, () => viewSecurity()], [/^#\/boardchat$/, () => viewBoardChat()], [/^#\/boardchat\/new$/, () => viewBoardChat(true)], [/^#\/boardchat\/([0-9a-z-]+)$/, m => viewBoardTopic(m[1])],
   [/^#\/events$/, () => viewEvents()], [/^#\/resources$/, () => viewResources()], [/^#\/guides$/, () => viewGuides()], [/^#\/guides\/([^/]+)$/, m => viewGuide(m[1])], [/^#\/library\/(CBA|HR|Bylaws|Seniority|KCSO)$/, m => viewLibrary(m[1])], [/^#\/library\/(CBA|HR|Bylaws|KCSO)\/g\/(.+)$/, m => viewLibGroup(m[1], decodeURIComponent(m[2]))], [/^#\/reps$/, () => viewReps()], [/^#\/admin\/requests$/, () => viewInviteRequests()],
   [/^#\/discipline$/, () => viewDiscipline()], [/^#\/discipline\/new$/, () => viewCaseForm(null)],
   [/^#\/discipline\/([^/]+)\/edit$/, m => viewCaseForm(m[1])], [/^#\/discipline\/([^/]+)$/, m => viewCase(m[1])]
@@ -410,6 +410,9 @@ async function viewHome() {
   const [iaAsks, iaMine, iaSoon] = isBoard() ? await Promise.all([api.discipline.myRequests().catch(() => []), api.discipline.myUncovered().catch(() => []), api.discipline.upcoming().catch(() => [])]) : [[], [], []];
   const myIA = iaSoon.filter(c => c.rep_id === S.me.id && new Date(c.interview_at) >= new Date(Date.now() - 2 * 36e5));
   const openCases = isBoard() ? (await api.discipline.list().catch(() => [])).filter(c => c.status === "open").length : 0;
+  const chat = isBoard() ? await api.boardChat.recent(3).catch(() => []) : [];
+  const chatUnread = t => t.message_count > 0 && t.last_message_by !== S.me.id && (!t.read_at || t.last_activity_at > t.read_at);
+  const chatNew = chat.filter(chatUnread).length;
   const seenKey = "joinedSeen:" + S.me.id, seenAt = +localStorage.getItem(seenKey) || 0;
   const joined = isAdmin() ? (await api.admin.members().catch(() => [])).filter(m => m.id !== S.me.id && m.created_at && Date.now() - new Date(m.created_at) < 7 * 864e5 && new Date(m.created_at) > seenAt) : [];
   const iaNobody = iaMine.filter(c => !(c.ia_rep_requests || []).some(r => r.response === "pending"));
@@ -432,6 +435,15 @@ async function viewHome() {
       ${waiting.map(p => html`<div class="card callout"><div class="small" style="opacity:.8">VOTE OPEN · closes in ${until(p.closes_at)}</div><h2 style="margin:6px 0 12px">${p.title}</h2><a class="btn btn-sm" href="#/votes/${p.id}">Cast your secret ballot</a></div>`)}
       ${isBoard() ? html`<section class="board-zone" aria-label="Board only">
         <div class="board-zone-head">${I.lock}<b>Board only</b><span class="grow">Visible to board members and administrators</span></div>
+        <div class="bz-msgs">
+          <div class="bz-msgs-head"><span class="row" style="gap:8px">${I.board}<b>Board chat</b>${S.counts.bchat ? html`<span class="badge b-rejected">${S.counts.bchat} new</span>` : ""}</span>
+            <span class="row" style="gap:12px"><a href="#/boardchat/new" class="small">+ New topic</a><a href="#/boardchat" class="small">See all ›</a></span></div>
+          ${chat.length ? chat.map(t => html`<a class="bz-msg ${chatUnread(t) ? "unread" : ""}" href="#/boardchat/${t.id}">
+              <span class="dot"></span>
+              <span class="grow"><b>${t.title}</b><span class="snip">${t.last ? (t.last.author_id === S.me.id ? "You" : firstName({ full_name: nameOf(t.last.author_id) })) + ": " + t.last.body.replace(/\s+/g, " ").slice(0, 90) : "No messages yet"}</span></span>
+              <span class="when">${ago(t.last_activity_at)}</span></a>`)
+            : html`<a class="bz-msg" href="#/boardchat/new"><span class="grow snip">No board conversations yet. Tap to start one.</span></a>`}
+        </div>
         <div class="bz-stats">
           <a href="#bz-needs" data-jump class="${needCount ? "hot" : ""}"><b>${needCount}</b><span>Need response</span></a>
           <a href="#/discipline"><b>${openCases}</b><span>Open IA cases</span></a>
@@ -451,12 +463,10 @@ async function viewHome() {
           : html`<div class="bz-clear" id="bz-needs">${I.check} <b>All clear.</b> No messages or requests waiting.</div>`}
         ${myIA.length ? html`<div class="card"><div class="row" style="justify-content:space-between"><h2 style="margin:0">My IA interviews</h2><span class="badge b-gold">${myIA.length}</span></div>
           <div class="list needs-list">${myIA.map(c => html`<a class="item" href="#/discipline/${c.id}"><div class="icon-bubble">${I.lock}</div><div class="grow"><b>${iaWhen(c.interview_at)}</b><div class="small muted">${c.member_name || "Member"}${c.nature ? " · " + c.nature : ""}${c.interview_location ? " · " + c.interview_location : ""}</div></div>${I.chev}</a>`)}</div></div>` : ""}
-        <div class="bz-actions"><a class="btn btn-primary invite-cta" href="#/admin/invites">${I.key} Invite a member</a>
-          <a class="btn btn-ghost bz-chat" href="#/boardchat">${I.board} Board chat<span class="pip" id="bchatPip" ${S.counts.bchat ? "" : "hidden"}>${S.counts.bchat || ""}</span></a></div>
         <div class="tiles bz-tiles ${isAdmin() ? "four" : ""}">
           ${tileBtn("#/ask", I.doc, "Ask the Contract")}
           ${tileBtn("#/discipline", I.lock, "Discipline")}
-          ${tileBtn("#/admin/members", I.people, "Members & requests", reqWaiting.length)}
+          ${tileBtn("#/admin/invites", I.key, "Invites & Requests", reqWaiting.length)}
           ${isAdmin() ? tileBtn("#/admin", I.gear, "Admin", pending.length) : ""}
         </div>
       </section>` : ""}
@@ -2163,7 +2173,7 @@ function secAnalyze(d) {
 }
 
 // ---- Board chat: topics only board members and admins can see -----------------------------
-async function viewBoardChat() {
+async function viewBoardChat(startNew) {
   if (!isBoard()) return { title: "Board chat", back: true, body: html`<div class="empty">Board members only.</div>` };
   const topics = await api.boardChat.topics();
   const unread = t => t.message_count > 0 && t.last_message_by !== S.me.id && (!t.read_at || t.last_activity_at > t.read_at);
@@ -2177,6 +2187,7 @@ async function viewBoardChat() {
           ${unread(t) ? html`<span class="badge b-rejected">New</span>` : ""}${I.chev}</a>`)}</div>`
         : html`<div class="empty">No topics yet. Start one for anything the board needs to discuss, like a meeting agenda or a member issue.</div>`}`,
     mount(root) {
+      if (startNew) setTimeout(() => { history.replaceState(null, "", "#/boardchat"); $("#newT", root)?.click(); }, 0);
       $("#newT", root).onclick = () => modal(html`<h2>Start a new topic</h2><form id="f">
           <label for="tt">Topic</label><input id="tt" required maxlength="200" placeholder="e.g. January meeting agenda">
           <label for="tb">First message</label><textarea id="tb" required maxlength="5000" placeholder="What does the board need to know or decide?"></textarea>
@@ -2570,11 +2581,13 @@ function inviteMessage(i) {
 }
 async function viewAdminInvites() {
   if (!isBoard()) return { title: "Invite codes", back: true, body: html`<div class="err">Board members only.</div>` };
-  const invites = await api.admin.invites();
+  const [invites, reqs] = await Promise.all([api.admin.invites(), api.inviteRequests.list().catch(() => [])]);
+  const reqWait = reqs.filter(r => r.status === "pending").length;
   const list = invites.filter(i => inviteFilter === "unused" ? !i.used_by && !i.revoked : inviteFilter === "used" ? i.used_by : i.revoked);
   return {
-    title: "Invite a member", back: true,
-    body: html`<div class="seg invite-mode"><button data-mode="link" class="${inviteMode === "link" ? "on" : ""}">💬 Send invite link</button><button data-mode="manual" class="${inviteMode === "manual" ? "on" : ""}">✍️ Add manually</button></div>
+    title: "Invites & Requests", back: true,
+    body: html`<a class="card tap row" href="#/admin/requests" style="gap:12px;text-decoration:none;color:inherit${reqWait ? ";border-color:var(--red)" : ""}"><div class="icon-bubble">${I.people}</div><div class="grow"><b>Invite requests</b><div class="small muted">${reqWait ? reqWait + " waiting for approval" : "None waiting. People who ask to join show up here."}</div></div>${reqWait ? html`<span class="badge b-rejected">${reqWait}</span>` : ""}${I.chev}</a>
+      <div class="seg invite-mode"><button data-mode="link" class="${inviteMode === "link" ? "on" : ""}">💬 Send invite link</button><button data-mode="manual" class="${inviteMode === "manual" ? "on" : ""}">✍️ Add manually</button></div>
       <div class="card" ${inviteMode === "link" ? "" : "hidden"}><h2>Send an invite link</h2>
       <p class="small muted">Enter their name and mobile number. You get a text (or email) ready to send with their personal link. They tap it to accept and create their account, no code to type.</p>
       <form id="one"><label for="on">Name</label><input id="on" required maxlength="120" autocomplete="off" placeholder="Jane Smith">

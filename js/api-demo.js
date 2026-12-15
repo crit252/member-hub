@@ -355,6 +355,7 @@ export const api = {
     async removeTopic(id) { const d = this._d(); d.topics = d.topics.filter(x => x.id !== id); d.posts = d.posts.filter(x => x.topic_id !== id); save(); },
     async markRead(id) { const d = this._d(); d.reads[id] = { ...(d.reads[id] || {}), read_at: now() }; save(); },
     async setMuted(id, muted) { const d = this._d(); d.reads[id] = { ...(d.reads[id] || {}), muted }; save(); },
+    async recent(n = 3) { const d = this._d(); return (await this.topics()).slice(0, n).map(t => ({ ...t, last: d.posts.filter(p => p.topic_id === t.id).sort((a, b) => b.created_at.localeCompare(a.created_at))[0] || null })); },
     async unread() { if (!isBoard()) return 0; const d = this._d(); return d.topics.filter(t => t.message_count > 0 && t.last_message_by !== db.me && (!d.reads[t.id]?.read_at || t.last_activity_at > d.reads[t.id].read_at)).length; }
   },
 

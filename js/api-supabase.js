@@ -222,7 +222,13 @@ export const api = {
     async removeTopic(id) { check(await sb.from("board_topics").delete().eq("id", id)); },
     async markRead(id, muted) { check(await sb.from("board_reads").upsert({ user_id: uid, topic_id: id, read_at: new Date().toISOString(), ...(muted === undefined ? {} : { muted }) })); },
     async setMuted(id, muted) { check(await sb.from("board_reads").upsert({ user_id: uid, topic_id: id, muted })); },
-    async unread() { return check(await sb.rpc("board_chat_unread")) || 0; }
+    async unread() { return check(await sb.rpc("board_chat_unread")) || 0; },
+    async recent(n = 3) {
+      const topics = (await this.topics()).slice(0, n);
+      if (!topics.length) return [];
+      const posts = check(await sb.from("board_posts").select("topic_id, author_id, body, created_at").in("topic_id", topics.map(t => t.id)).order("created_at", { ascending: false }).limit(60));
+      return topics.map(t => ({ ...t, last: posts.find(p => p.topic_id === t.id) || null }));
+    }
   },
 
   library: {
