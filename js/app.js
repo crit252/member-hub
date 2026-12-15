@@ -173,7 +173,7 @@ const ROUTES = [
   [/^#\/admin$/, () => viewAdmin()], [/^#\/admin\/members$/, () => viewAdminMembers()], [/^#\/admin\/invites$/, () => viewAdminInvites()],
   [/^#\/admin\/moderation$/, () => viewModeration()], [/^#\/admin\/audit$/, () => viewAudit()], [/^#\/admin\/push$/, () => viewPushSetup()],
   [/^#\/security$/, () => viewSecurity()],
-  [/^#\/events$/, () => viewEvents()], [/^#\/resources$/, () => viewResources()], [/^#\/reps$/, () => viewReps()], [/^#\/admin\/requests$/, () => viewInviteRequests()],
+  [/^#\/events$/, () => viewEvents()], [/^#\/resources$/, () => viewResources()], [/^#\/library\/(CBA|HR|Bylaws|Seniority|KCSO)$/, m => viewLibrary(m[1])], [/^#\/reps$/, () => viewReps()], [/^#\/admin\/requests$/, () => viewInviteRequests()],
   [/^#\/discipline$/, () => viewDiscipline()], [/^#\/discipline\/new$/, () => viewCaseForm(null)],
   [/^#\/discipline\/([^/]+)\/edit$/, m => viewCaseForm(m[1])], [/^#\/discipline\/([^/]+)$/, m => viewCase(m[1])]
 ];
@@ -1306,13 +1306,50 @@ function resourceForm(r = {}, cats = []) {
     close(); toast("Saved"); render();
   });
 }
+const LIB_ORDER = ["CBA", "HR", "Bylaws", "Seniority", "KCSO"];
+const LIB_NAME = { CBA: "FOPLC contract (CBA)", HR: "Kent County HR Manual", Bylaws: "Union By-Laws", Seniority: "Seniority lists", KCSO: "KCSO Policy & Procedure" };
+const LIB_NOTE = { CBA: "Our collective bargaining agreement", HR: "County personnel rules and benefits", Bylaws: "How the union runs: officers, elections, dues", Seniority: "Road Patrol, Sergeant and Dispatch", KCSO: "Sheriff's Office policy manual" };
+const libCache = {};
+async function viewLibrary(src) {
+  const toc = libCache[src] ||= await api.library.toc(src);
+  return {
+    title: LIB_NAME[src], back: true,
+    body: html`<div class="card"><input id="lq" type="search" placeholder="Search the ${LIB_NAME[src]}…" autocomplete="off">
+        <p class="small muted" id="lc" style="margin:8px 0 0">${toc.length} section${toc.length === 1 ? "" : "s"}. Tap one to read it.</p></div>
+      ${toc.length ? html`<div class="card list" id="ll">${toc.map(x => html`<details class="libsec" data-id="${x.id}"><summary><b>${x.citation}</b>${x.title ? html` <span class="muted">· ${x.title}</span>` : ""}</summary><div class="libbody small muted">Loading…</div></details>`)}</div>`
+        : html`<div class="empty">This document hasn't been loaded yet.${isAdmin() ? html`<br><span class="small">Load it from Admin panel → Ask the Contract setup.</span>` : ""}</div>`}
+      <p class="small muted" style="margin:12px 2px">For reference only. If something here doesn't match the signed original, the signed original controls. Questions? <a href="#/board">Message the board</a>.</p>`,
+    mount(root) {
+      $$("details.libsec", root).forEach(d => d.addEventListener("toggle", async () => {
+        if (!d.open || d.dataset.loaded) return;
+        const sec = await api.library.section(+d.dataset.id).catch(() => null);
+        d.dataset.loaded = "1";
+        $(".libbody", d).innerHTML = rend(sec ? html`${sec.page ? html`<div class="small muted">Page ${sec.page}</div>` : ""}<div class="body">${text(sec.body)}</div>` : html`<span class="err">Couldn't load this section.</span>`);
+        $(".libbody", d).classList.remove("small", "muted");
+      }));
+      const q = $("#lq", root); if (!q) return;
+      let t;
+      q.oninput = () => { clearTimeout(t); t = setTimeout(async () => {
+        const v = q.value.trim(), items = $$("details.libsec", root);
+        if (!v) { items.forEach(d => d.hidden = false); $("#lc", root).textContent = `${toc.length} sections. Tap one to read it.`; return; }
+        const w = v.toLowerCase();
+        const hits = new Set(await api.library.search(src, v).catch(() => []));
+        toc.forEach(x => { if ((x.citation + " " + x.title).toLowerCase().includes(w)) hits.add(x.id); });
+        items.forEach(d => d.hidden = !hits.has(+d.dataset.id));
+        $("#lc", root).textContent = hits.size ? `${hits.size} matching section${hits.size === 1 ? "" : "s"}` : "No matches. Try a different word.";
+      }, 300); };
+    }
+  };
+}
 async function viewResources() {
   const list = await api.resources.list();
   const cats = [...new Set(list.map(r => r.category))];
   return {
     title: "Resources", back: true,
     body: html`<div class="card callout" style="padding:14px"><b>In crisis right now?</b> Call or text <a href="tel:988" style="color:var(--gold)"><b>988</b></a> any time, or 911 for an emergency.</div>
-      ${isBoard() ? html`<button class="btn btn-primary btn-block" id="addR">+ Add a resource</button>` : ""}
+      <div class="section-title"><h2>Union documents</h2></div>
+      <div class="card list">${LIB_ORDER.map(k => html`<a class="item" href="#/library/${k}"><div class="icon-bubble">${I.doc}</div><div class="grow"><b>${LIB_NAME[k]}</b><div class="small muted">${LIB_NOTE[k]}</div></div>${I.chev}</a>`)}</div>
+      ${isBoard() ? html`<button class="btn btn-primary btn-block" id="addR" style="margin-top:14px">+ Add a resource</button>` : ""}
       ${list.length ? cats.map(c => html`<div class="section-title"><h2>${c}</h2></div><div class="card list">${list.filter(r => r.category === c).map(r => html`<div class="item" style="flex-wrap:wrap">
           <div class="grow"><b>${r.name}</b>${r.note ? html`<div class="small muted">${r.note}</div>` : ""}</div>
           <div class="btn-row">${r.phone ? html`<a class="btn btn-sm btn-primary" href="${telHref(r.phone)}">${I.phone} ${r.phone}</a>` : ""}${r.url ? html`<a class="btn btn-sm btn-ghost" href="${r.url}" target="_blank" rel="noopener noreferrer">Open link</a>` : ""}

@@ -169,6 +169,21 @@ export const api = {
     async audit() { return check(await sb.from("audit_log").select("*").order("at", { ascending: false }).limit(300)); }
   },
 
+  library: {
+    async toc(source) {
+      const out = [];
+      for (let from = 0; ; from += 1000) {
+        const rows = check(await sb.from("doc_sections").select("id, citation, title, page").eq("source", source).order("id").range(from, from + 999));
+        out.push(...rows); if (rows.length < 1000) break;
+      }
+      return out;
+    },
+    async section(id) { return check(await sb.from("doc_sections").select("id, citation, title, body, page").eq("id", id).maybeSingle()); },
+    async search(source, q) {
+      return check(await sb.from("doc_sections").select("id").eq("source", source).textSearch("fts", q, { type: "websearch", config: "english" }).limit(300)).map(r => r.id);
+    }
+  },
+
   ask: {
     async ask(question, thread_id, history) {
       const { data, error } = await sb.functions.invoke("ask", { body: { question, thread_id, history } });

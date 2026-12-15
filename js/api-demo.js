@@ -71,6 +71,19 @@ function seed() {
 
 let db = load();
 function load() { try { return JSON.parse(localStorage.getItem(KEY)) || seed(); } catch { return seed(); } }
+// DEMO: invented sample text, standing in for the real documents.
+const DEMO_LIB = {
+  CBA: [["Art. 1", "Recognition", "The Employer recognizes the Union as the exclusive bargaining representative for all sworn deputies…"], ["§ 2.4", "Representation at interviews", "An employee may request a Union representative at any investigatory interview…"], ["Art. 12", "Overtime", "Overtime shall be offered by seniority on a rotating basis…"]],
+  HR: [["Sec. 3.1", "Leaves of absence", "Employees may request an unpaid leave of absence for up to 90 days…"], ["Sec. 5.2", "Holidays", "The County observes the following paid holidays…"]],
+  Bylaws: [["By-Law 1", "Name", "This organization shall be known as the KCSO unit of the FOP Labor Council."], ["By-Law 7", "Elections", "Officers shall be elected by secret ballot every two years…"]],
+  Seniority: [["Road Patrol", "Road Patrol seniority list", "1. Sample, Alex · Union date 01/09/2012\n2. Example, Pat · Union date 03/14/2013"]],
+  KCSO: [["Policy 100", "Law enforcement authority", "Deputies are authorized to enforce the laws of the State of Michigan…"], ["Policy 300", "Use of force", "Deputies shall use only that amount of force that reasonably appears necessary…"]]
+};
+function demoLibrary(source) {
+  const base = { CBA: 1, HR: 100, Bylaws: 200, Seniority: 300, KCSO: 400 }[source] || 0;
+  return (DEMO_LIB[source] || []).map(([citation, title, body], i) => ({ id: base + i, source, citation, title, body, page: null }));
+}
+
 // A message sent to one board member is private to them (falls back to the whole board if they've left it).
 function canSeeThread(t) {
   if (t.member_id === db.me) return true;
@@ -233,6 +246,12 @@ export const api = {
     async get(id) { const thread = db.threads.find(t => t.id === id && canSeeThread(t)); return wait({ thread, messages: thread ? db.messages.filter(m => m.thread_id === id) : [] }); },
     async reply(id, body) { const t = db.threads.find(x => x.id === id); db.messages.push({ id: uuid(), thread_id: id, sender_id: db.me, body, created_at: now() }); t.last_activity_at = now(); t.awaiting_board = t.member_id === db.me; save(); },
     async setStatus(id, s) { db.threads.find(t => t.id === id).status = s; save(); }
+  },
+
+  library: {
+    async toc(source) { return wait(demoLibrary(source).map(({ id, citation, title, page }) => ({ id, citation, title, page }))); },
+    async section(id) { return wait(Object.keys(DEMO_LIB).flatMap(demoLibrary).find(x => x.id === id)); },
+    async search(source, q) { const w = q.toLowerCase(); return wait(demoLibrary(source).filter(x => (x.title + " " + x.body).toLowerCase().includes(w)).map(x => x.id)); }
   },
 
   posts: {
