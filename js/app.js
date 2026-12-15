@@ -44,6 +44,7 @@ const I = {
   out: raw(`<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg>`),
   phone: raw(`<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z"/></svg>`),
   mail: raw(`<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-10 6L2 7"/></svg>`),
+  qr: raw(`<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><path d="M14 14h3v3h-3zM18 18h3v3h-3zM14 20h2M20 14v2"/></svg>`),
   download: raw(`<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>`)
 };
 
@@ -1041,6 +1042,7 @@ function emailInvite(i, email, phone) {
       <a class="btn btn-ghost btn-block" id="mail" style="margin-top:10px" href="${mail(email)}">✉️ Email the invite link</a>
       <button class="btn btn-ghost btn-block" id="cp" style="margin-top:8px">Copy the invitation</button>
       <button class="btn btn-ghost btn-block" id="cpl" style="margin-top:8px">Copy just the link</button>
+      <button class="btn btn-ghost btn-block" id="qrb" style="margin-top:8px">${I.qr} Show QR code</button>
       <p class="hint">Texting works from your phone. On a computer, use "Copy the invitation" and paste it into a text or email.</p>
       <button class="btn btn-ghost btn-block" data-close style="margin-top:8px">Done</button>`,
     (m, close) => {
@@ -1051,6 +1053,7 @@ function emailInvite(i, email, phone) {
       a.onclick = () => toast("Your email app should open with the message ready. Press Send there.");
       $("#cp", m).onclick = async () => { await navigator.clipboard.writeText(body); toast("Invitation copied"); };
       $("#cpl", m).onclick = async () => { await navigator.clipboard.writeText(inviteLink(i.code)); toast("Link copied"); };
+      $("#qrb", m).onclick = () => { close(); showInviteQr(i, email, phone); };
     });
 }
 function sendBoardInvite(name, email, code) {
@@ -2120,6 +2123,41 @@ function deleteMemberDialog(m) {
 
 let inviteFilter = "unused", inviteMode = "link";
 const inviteLink = code => appUrl() + "?join=" + encodeURIComponent(code);
+// QR code of a personal invite link: they point their phone camera at it and tap to join.
+function qrMatrix(text) { const q = qrcode(0, "M"); q.addData(text); q.make(); return q; }
+function qrSvg(text) {
+  const q = qrMatrix(text), n = q.getModuleCount(), m = 4; let d = "";
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (q.isDark(r, c)) d += `M${c + m} ${r + m}h1v1h-1z`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${n + 2 * m} ${n + 2 * m}" shape-rendering="crispEdges" role="img" aria-label="QR code"><rect width="100%" height="100%" fill="#fff"/><path fill="#000" d="${d}"/></svg>`;
+}
+function qrPng(i) {
+  const q = qrMatrix(inviteLink(i.code)), n = q.getModuleCount(), cell = 12, m = 4, size = (n + 2 * m) * cell, pad = 40;
+  const cv = document.createElement("canvas"); cv.width = size + pad * 2; cv.height = size + pad * 2 + 120;
+  const x = cv.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, cv.width, cv.height); x.fillStyle = "#000";
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (q.isDark(r, c)) x.fillRect(pad + (c + m) * cell, pad + (r + m) * cell, cell, cell);
+  x.textAlign = "center"; x.fillStyle = "#0b2545"; x.font = "bold 30px system-ui, sans-serif";
+  x.fillText(i.full_name ? `${i.full_name}: scan to join` : "Scan to join", cv.width / 2, size + pad + 50);
+  x.font = "22px system-ui, sans-serif"; x.fillStyle = "#444"; x.fillText(`${C.appName} · code ${i.code} · works once`, cv.width / 2, size + pad + 90);
+  return cv;
+}
+function showInviteQr(i, email, phone) {
+  modal(html`<h2>Scan to join</h2>
+      <p class="small muted">${i.full_name ? html`<b>${i.full_name}</b> can point` : "They can point"} their phone camera at this code and tap the link. It opens "Create your account" with their invite already accepted. Works once.</p>
+      <div class="qr-box">${raw(qrSvg(inviteLink(i.code)))}</div>
+      <p class="center small muted" style="margin:6px 0 12px">Code <b>${i.code}</b></p>
+      <button class="btn btn-primary btn-block" id="qrd">${I.download} Save QR image</button>
+      <button class="btn btn-ghost btn-block" id="qrs" style="margin-top:8px">Share QR image</button>
+      <button class="btn btn-ghost btn-block" id="qrback" style="margin-top:8px">Back to text / email</button>
+      <button class="btn btn-ghost btn-block" data-close style="margin-top:8px">Done</button>`,
+    (m, close) => {
+      const file = () => new Promise(r => qrPng(i).toBlob(b => r(new File([b], `invite-${(i.full_name || i.code).replace(/[^\w-]+/g, "-")}.png`, { type: "image/png" }))));
+      $("#qrd", m).onclick = async () => { const f = await file(); const a = document.createElement("a"); a.href = URL.createObjectURL(f); a.download = f.name; a.click(); toast("QR image saved"); };
+      const sh = $("#qrs", m);
+      if (!navigator.canShare) sh.remove();
+      else sh.onclick = async () => { const f = await file(); if (navigator.canShare({ files: [f] })) { try { await navigator.share({ files: [f], text: inviteMessage(i) }); } catch {} } else toast("This device can't share images. Use Save QR image."); };
+      $("#qrback", m).onclick = () => { close(); emailInvite(i, email, phone); };
+    });
+}
 function inviteMessage(i) {
   return `You're invited to the ${C.appName}${i.full_name ? `, ${i.full_name.split(" ")[0]}` : ""}.\n\nTap this link to accept and create your account:\n${inviteLink(i.code)}\n\nIf the link doesn't open, go to ${appUrl()}, tap "Join with invite code" and enter: ${i.code}\n\nThis invite works once and is just for you.`;
 }
