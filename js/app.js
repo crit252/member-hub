@@ -1241,47 +1241,94 @@ async function viewResources() {
   };
 }
 
+async function shrinkPhoto(file) {
+  const img = await new Promise((ok, bad) => { const im = new Image(); im.onload = () => ok(im); im.onerror = () => bad(new Error("That file isn't a photo the app can read.")); im.src = URL.createObjectURL(file); });
+  const side = Math.min(img.width, img.height), c = document.createElement("canvas"); c.width = c.height = 360;
+  c.getContext("2d").drawImage(img, (img.width - side) / 2, img.height > img.width ? 0 : (img.height - side) / 2, side, side, 0, 0, 360, 360);
+  return new Promise(ok => c.toBlob(ok, "image/jpeg", 0.85));
+}
 function repForm(r = {}) {
   const roles = ["Steward", "Peer support", "Alternate steward"];
-  modal(html`<h2>${r.id ? "Edit rep" : "Add a rep or peer supporter"}</h2><form id="f">
+  modal(html`<h2>${r.id ? "Edit listing" : "Add a rep or peer supporter"}</h2><form id="f">
     <label for="pn">Name</label><input id="pn" required maxlength="200" value="${r.name || ""}">
-    <label for="pr">Role</label><input id="pr" list="prl" required value="${r.role || "Steward"}"><datalist id="prl">${roles.map(x => html`<option value="${x}">`)}</datalist>
-    <label for="pa">Shift / area</label><input id="pa" value="${r.area || ""}" placeholder="e.g. Road patrol days, Courts, Jail nights">
+    <label for="pr">Listed as</label><input id="pr" list="prl" required value="${r.role || "Steward"}"><datalist id="prl">${roles.map(x => html`<option value="${x}">`)}</datalist>
+    <label for="pj">Job title</label><input id="pj" maxlength="120" value="${r.title || ""}" placeholder="e.g. Corrections Deputy">
+    <label for="pa">Assignment / shift</label><input id="pa" value="${r.area || ""}" placeholder="e.g. B Letter | Corrections">
     <label for="pp">Phone</label><input id="pp" type="tel" value="${r.phone || ""}">
     <label for="pe">Email</label><input id="pe" type="email" value="${r.email || ""}">
-    <label for="pt">Note</label><input id="pt" maxlength="300" value="${r.note || ""}" placeholder="e.g. Text first. Critical incident trained.">
+    <label for="pb">Get to know me</label><textarea id="pb" maxlength="1500" style="min-height:90px">${r.bio || ""}</textarea>
+    <label for="pi">Outside of work</label><input id="pi" maxlength="300" value="${r.interests || ""}">
+    <label for="pt">Short note <span class="muted">(shown on the list)</span></label><input id="pt" maxlength="300" value="${r.note || ""}" placeholder="e.g. Text first.">
+    <label for="ph">Photo <span class="muted">(optional)</span></label><input id="ph" type="file" accept="image/*">
+    ${r.photo_path ? html`<label class="check"><input type="checkbox" id="phx"> Remove current photo</label>` : ""}
     <label class="check"><input type="checkbox" id="pc" ${r.on_call ? "checked" : ""}> On call now</label>
     <label for="po">Order (1 = top)</label><input id="po" type="number" value="${r.sort_order ?? 100}">
     <div class="btn-row" style="margin-top:12px"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary">Save</button></div></form>`,
   (m, close) => $("#f", m).onsubmit = async ev => {
     ev.preventDefault();
-    await busy(ev.submitter, () => api.reps.save({ id: r.id, name: $("#pn", m).value.trim(), role: $("#pr", m).value.trim() || "Steward", area: $("#pa", m).value.trim() || null, phone: $("#pp", m).value.trim() || null,
-      email: $("#pe", m).value.trim() || null, note: $("#pt", m).value.trim() || null, on_call: $("#pc", m).checked, sort_order: +$("#po", m).value || 100 }));
+    await busy(ev.submitter, async () => {
+      let photo_path = r.photo_path || null;
+      const file = $("#ph", m).files[0];
+      if (file || $("#phx", m)?.checked) { await api.reps.removePhoto(photo_path); photo_path = null; }
+      if (file) photo_path = await api.reps.uploadPhoto(await shrinkPhoto(file));
+      await api.reps.save({ id: r.id, name: $("#pn", m).value.trim(), role: $("#pr", m).value.trim() || "Steward", title: $("#pj", m).value.trim() || null, area: $("#pa", m).value.trim() || null,
+        phone: $("#pp", m).value.trim() || null, email: $("#pe", m).value.trim() || null, bio: $("#pb", m).value.trim() || null, interests: $("#pi", m).value.trim() || null,
+        note: $("#pt", m).value.trim() || null, photo_path, on_call: $("#pc", m).checked, sort_order: +$("#po", m).value || 100 });
+    });
     close(); toast("Saved"); render();
   });
 }
-let repFilter = "all";
+const initialsOf = n => (n || "?").replace(/[“”"()]/g, "").split(" ").filter(w => /^[A-Za-z]/.test(w)).map(w => w[0]).slice(0, 2).join("").toUpperCase();
+const avatar = (r, urls, size = 52) => urls[r.photo_path] ? html`<img class="avatar" src="${urls[r.photo_path]}" alt="" style="width:${size}px;height:${size}px" loading="lazy">`
+  : html`<div class="avatar avatar-i" style="width:${size}px;height:${size}px">${initialsOf(r.name)}</div>`;
+function repContact(r) {
+  return html`${r.phone ? html`<a class="btn btn-sm btn-primary" href="${telHref(r.phone)}">${I.phone} Call</a><a class="btn btn-sm btn-ghost" href="${smsHref(r.phone)}">Text</a>` : ""}${r.email ? html`<a class="btn btn-sm btn-ghost" href="mailto:${r.email}">Email</a>` : ""}`;
+}
+function repBio(r, urls) {
+  modal(html`<div class="center"><div style="display:flex;justify-content:center">${avatar(r, urls, 132)}</div><h2 style="margin:10px 0 2px">${r.name}</h2>
+      <div class="muted">${r.title || r.role}</div>${r.on_call ? html`<div style="margin-top:6px"><span class="badge b-open">On call</span></div>` : ""}</div>
+    <table class="simple" style="margin-top:12px">
+      ${r.role ? html`<tr><th>Listed as</th><td>${r.role}</td></tr>` : ""}
+      ${r.area ? html`<tr><th>Assignment</th><td>${r.area}</td></tr>` : ""}
+      ${r.phone ? html`<tr><th>Preferred contact</th><td><a href="${telHref(r.phone)}">${r.phone}</a></td></tr>` : ""}
+      ${r.email ? html`<tr><th>Email</th><td><a href="mailto:${r.email}">${r.email}</a></td></tr>` : ""}</table>
+    ${r.bio ? html`<h3 style="margin:16px 0 4px">Get to know me</h3><p class="body" style="margin:0">${text(r.bio)}</p>` : ""}
+    ${r.interests ? html`<h3 style="margin:16px 0 4px">Outside of work</h3><p class="body" style="margin:0">${text(r.interests)}</p>` : ""}
+    ${r.note ? html`<p class="small muted">${r.note}</p>` : ""}
+    <div class="btn-row" style="margin-top:16px">${repContact(r)}</div>
+    <button class="btn btn-ghost btn-block" data-close style="margin-top:10px">Close</button>`);
+}
+let repFilter = "all", repQuery = "";
 async function viewReps() {
   const list = await api.reps.list();
+  const urls = await api.reps.photoUrls(list.map(r => r.photo_path)).catch(() => ({}));
   const roles = [...new Set(list.map(r => r.role))];
-  const shown = list.filter(r => repFilter === "all" || r.role === repFilter);
-  const initials = n => (n || "?").split(" ").filter(Boolean).map(w => w[0]).slice(0, 2).join("").toUpperCase();
+  const q = repQuery.trim().toLowerCase();
+  const shown = list.filter(r => (repFilter === "all" || r.role === repFilter) && (!q || [r.name, r.title, r.area, r.role].join(" ").toLowerCase().includes(q)));
+  const peerShown = repFilter === "Peer support" || (repFilter === "all" && roles.includes("Peer support"));
   return {
     title: "Reps & Peer Support", back: true,
     body: html`${isBoard() ? html`<button class="btn btn-primary btn-block" id="addP">+ Add a rep or peer supporter</button>` : ""}
-      <p class="small muted" style="margin:10px 2px">Contact a rep for help with an IA interview, discipline or a contract question. Peer support is confidential support from a coworker after a hard call.</p>
+      ${peerShown ? html`<div class="card callout" style="padding:14px"><b>You don't have to carry it alone.</b><div class="small" style="margin-top:4px">Whether it's a difficult call, work stress or something outside of work, you can reach out to a peer. Choose someone you feel comfortable talking with. Peer support values privacy and confidentiality, within its limits. In a crisis, call or text <a href="tel:988">988</a>.</div></div>`
+        : html`<p class="small muted" style="margin:10px 2px">Contact a rep for help with an IA interview, discipline or a contract question.</p>`}
       ${roles.length > 1 ? html`<div class="seg">${[["all", "All"], ...roles.map(r => [r, r])].map(([k, l]) => html`<button data-f="${k}" class="${repFilter === k ? "on" : ""}">${l}</button>`)}</div>` : ""}
-      ${shown.length ? shown.map(r => html`<div class="card"><div class="row" style="gap:12px;align-items:flex-start"><div class="icon-bubble" style="font-weight:800">${initials(r.name)}</div>
-        <div class="grow"><b>${r.name}</b> ${r.on_call ? html`<span class="badge b-open">On call</span>` : ""}<div class="small muted">${r.role}${r.area ? " · " + r.area : ""}</div>${r.note ? html`<div class="small">${r.note}</div>` : ""}
-        <div class="btn-row" style="margin-top:8px">${r.phone ? html`<a class="btn btn-sm btn-primary" href="${telHref(r.phone)}">${I.phone} Call</a><a class="btn btn-sm btn-ghost" href="${smsHref(r.phone)}">Text</a>` : ""}${r.email ? html`<a class="btn btn-sm btn-ghost" href="mailto:${r.email}">Email</a>` : ""}
-          ${isBoard() ? html`<button class="btn btn-sm btn-ghost" data-edit="${r.id}">Edit</button><button class="btn btn-sm btn-danger" data-del="${r.id}">Delete</button>` : ""}</div></div></div></div>`)
-        : html`<div class="empty">No reps listed yet.</div>`}
+      ${list.length > 8 ? html`<input id="rq" type="search" placeholder="Search by name, job or assignment" value="${repQuery}" style="margin-bottom:10px">` : ""}
+      ${shown.length ? html`<div class="card list">${shown.map(r => html`<div class="item" data-bio="${r.id}" style="flex-wrap:wrap">
+          ${avatar(r, urls)}
+          <div class="grow"><b>${r.name}</b> ${r.on_call ? html`<span class="badge b-open">On call</span>` : ""}
+            <div class="small muted">${r.title || r.role}${r.area ? " · " + r.area : ""}</div>${r.note ? html`<div class="small">${r.note}</div>` : ""}</div>
+          ${I.chev}
+          ${isBoard() ? html`<div class="btn-row" style="width:100%;justify-content:flex-end"><button class="btn btn-sm btn-ghost" data-edit="${r.id}">Edit</button><button class="btn btn-sm btn-danger" data-del="${r.id}">Delete</button></div>` : ""}</div>`)}</div>`
+        : html`<div class="empty">${list.length ? "No one matches that search." : "No reps listed yet."}</div>`}
       <p class="small muted center">Board members are listed in the <a href="#/directory">Board directory</a>.</p>`,
     mount(root) {
       $("#addP", root)?.addEventListener("click", () => repForm());
       $$("[data-f]", root).forEach(b => b.onclick = () => { repFilter = b.dataset.f; render(); });
+      const rq = $("#rq", root);
+      if (rq) rq.oninput = () => { repQuery = rq.value; clearTimeout(window._rqT); window._rqT = setTimeout(async () => { await render(); const n = $("#rq"); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }, 250); };
+      $$("[data-bio]", root).forEach(el => el.onclick = e => { if (e.target.closest("button,a")) return; repBio(list.find(r => String(r.id) === el.dataset.bio), urls); });
       $$("[data-edit]", root).forEach(b => b.onclick = () => repForm(list.find(r => String(r.id) === b.dataset.edit)));
-      $$("[data-del]", root).forEach(b => b.onclick = async () => { const r = list.find(x => String(x.id) === b.dataset.del); if (await confirmBox("Remove this person?", r.name + " will be removed from the list.", "Remove", true)) { await api.reps.remove(r.id); render(); } });
+      $$("[data-del]", root).forEach(b => b.onclick = async () => { const r = list.find(x => String(x.id) === b.dataset.del); if (await confirmBox("Remove this person?", r.name + " will be removed from the list.", "Remove", true)) { await api.reps.removePhoto(r.photo_path); await api.reps.remove(r.id); render(); } });
     }
   };
 }

@@ -100,7 +100,8 @@ const DEMO_LISTS = {
     { id: 4, category: "Benefits", name: "County HR / benefits", phone: "(555) 010-4000", url: null, note: "DEMO number.", sort_order: 1 }],
   reps: () => [
     { id: 1, name: "Pat Quinn", role: "Steward", phone: "(555) 010-1001", email: "", area: "Road patrol, days", note: "", on_call: true, sort_order: 1 },
-    { id: 2, name: "Morgan Hayes", role: "Peer support", phone: "(555) 010-1005", email: "", area: "Any shift", note: "Trained in critical incident peer support.", on_call: false, sort_order: 2 },
+    { id: 2, name: "Morgan Hayes", role: "Peer support", title: "Corrections Deputy", phone: "(555) 010-1005", email: "", area: "B Letter | Corrections", note: "", on_call: false, sort_order: 2,
+      bio: "DEMO: Ten years in corrections and five on the peer support team. Married with two kids.", interests: "Fishing, camping and Lions football." },
     { id: 3, name: "Drew Patel", role: "Steward", phone: "(555) 010-1003", email: "", area: "Courts", note: "", on_call: false, sort_order: 3 }]
 };
 function demoList(key, sort) {
@@ -303,7 +304,8 @@ export const api = {
 
   events: demoList("events", (a, b) => a.starts_at.localeCompare(b.starts_at)),
   resources: demoList("resources", (a, b) => a.category.localeCompare(b.category) || a.sort_order - b.sort_order || a.name.localeCompare(b.name)),
-  reps: demoList("reps", (a, b) => (b.on_call - a.on_call) || a.sort_order - b.sort_order || a.name.localeCompare(b.name)),
+  reps: { ...demoList("reps", (a, b) => (b.on_call - a.on_call) || a.sort_order - b.sort_order || a.name.localeCompare(b.name)),
+    async photoUrls() { return {}; }, async uploadPhoto() { return null; }, async removePhoto() {} },
   inviteRequests: {
     async request(f) { (db.inviteReqs ||= []).unshift({ id: uuid(), full_name: f.name, badge_number: f.badge, email: f.email, phone: f.phone, note: f.note, status: "pending", created_at: now() }); save(); await wait(); },
     async list() { need(isBoard(), "Board members only."); db.inviteReqs ||= [{ id: "rq1", full_name: "Jamie Ortiz", badge_number: "2290", email: "jamie@example.org", note: "Hired in October, road patrol.", status: "pending", created_at: hrs(-6) }]; return wait(db.inviteReqs); },

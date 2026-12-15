@@ -194,7 +194,19 @@ export const api = {
   // Events, Resources, Reps & Peer Support: members read; board members and admins edit.
   events: listApi("events", q => q.order("starts_at")),
   resources: listApi("resources", q => q.order("category").order("sort_order").order("name")),
-  reps: listApi("reps", q => q.order("on_call", { ascending: false }).order("sort_order").order("name")),
+  reps: {
+    ...listApi("reps", q => q.order("on_call", { ascending: false }).order("sort_order").order("name")),
+    async photoUrls(paths) {
+      paths = [...new Set(paths.filter(Boolean))]; if (!paths.length) return {};
+      const r = check(await sb.storage.from("people").createSignedUrls(paths, 3600));
+      return Object.fromEntries(r.filter(x => x.signedUrl).map(x => [x.path, x.signedUrl]));
+    },
+    async uploadPhoto(blob) {
+      const path = `reps/${Date.now()}_${Math.random().toString(36).slice(2, 8)}.jpg`;
+      check(await sb.storage.from("people").upload(path, blob, { contentType: "image/jpeg" })); return path;
+    },
+    async removePhoto(path) { if (path) await sb.storage.from("people").remove([path]); }
+  },
   inviteRequests: {
     async request(f) { check(await sb.rpc("request_invite", { p_name: f.name, p_badge: f.badge || "", p_email: f.email, p_phone: f.phone || null, p_note: f.note || null })); },
     async list() { return check(await sb.from("invite_requests").select("*").order("created_at", { ascending: false }).limit(200)); },

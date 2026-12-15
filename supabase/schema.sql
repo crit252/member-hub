@@ -1190,6 +1190,20 @@ create table if not exists public.reps (
   sort_order int not null default 100,
   updated_at timestamptz not null default now()
 );
+alter table public.reps add column if not exists title      text;
+alter table public.reps add column if not exists bio        text;
+alter table public.reps add column if not exists interests  text;
+alter table public.reps add column if not exists photo_path text;
+
+-- Private photo storage for Reps & Peer Support (signed-in members only).
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types) values ('people', 'people', false, 2097152, array['image/jpeg','image/png','image/webp'])
+on conflict (id) do update set public = false, file_size_limit = 2097152, allowed_mime_types = array['image/jpeg','image/png','image/webp'];
+drop policy if exists "people photos read"   on storage.objects;
+drop policy if exists "people photos add"    on storage.objects;
+drop policy if exists "people photos remove" on storage.objects;
+create policy "people photos read"   on storage.objects for select using (bucket_id = 'people' and public.is_member());
+create policy "people photos add"    on storage.objects for insert with check (bucket_id = 'people' and public.is_board());
+create policy "people photos remove" on storage.objects for delete using (bucket_id = 'people' and public.is_board());
 create table if not exists public.invite_requests (
   id           uuid primary key default gen_random_uuid(),
   full_name    text not null,
