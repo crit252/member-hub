@@ -1,6 +1,6 @@
 {
-  "name": "FOPLC Member Hub",
-  "short_name": "FOPLC",
+  "name": "KCSO FOPLC Member Hub",
+  "short_name": "KCSO FOPLC",
   "description": "Union news, secret-ballot voting, and a private line to the board.",
   "start_url": "./",
   "scope": "./",

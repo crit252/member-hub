@@ -4,7 +4,7 @@
 // =====================================================================
 window.APP_CONFIG = {
   // Name shown at the top of the app and on the home-screen icon
-  appName: "FOPLC Member Hub",
+  appName: "KCSO FOPLC Member Hub",
   shortName: "FOPLC",
 
   // Optional second line, e.g. your unit or lodge name

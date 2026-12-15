@@ -1,4 +1,4 @@
-# FOPLC Member Hub: Setup Guide
+# KCSO FOPLC Member Hub: Setup Guide
 
 This guide takes you from "folder of files" to "members using the app on their phones." You won't write any code. Each step is clicking, copying, and pasting.
 
@@ -112,7 +112,7 @@ Supabase's built-in email sends only 2 emails an hour, which isn't enough for "F
 
 1. In that Google account: **Manage your Google Account → Security** → turn on **2-Step Verification** → search for **App passwords** → create one named "Supabase". Copy the 16-letter password.
 2. In Supabase: **Authentication → Emails** (or **Settings → Auth**) → **SMTP Settings** → **Enable custom SMTP**:
-   - Sender email: your union Gmail · Sender name: `FOPLC Member Hub`
+   - Sender email: your union Gmail · Sender name: `KCSO FOPLC Member Hub`
    - Host: `smtp.gmail.com` · Port: `465` · Username: your union Gmail · Password: the app password
    - **Save**
 3. **Authentication → Rate Limits** → set **emails sent per hour** to `200` → **Save**.
@@ -121,7 +121,7 @@ Supabase's built-in email sends only 2 emails an hour, which isn't enough for "F
    - Message body: replace it with:
      ```html
      <h2>Your voting link</h2>
-     <p>You asked to vote in the FOPLC Member Hub. Tap the button to open your ballot:</p>
+     <p>You asked to vote in the KCSO FOPLC Member Hub. Tap the button to open your ballot:</p>
      <p><a href="{{ .ConfirmationURL }}" style="background:#c9a227;color:#0b1f3a;padding:12px 22px;border-radius:8px;text-decoration:none;font-weight:bold">Open my ballot</a></p>
      <p>The link works once, for 30 minutes, and only for you. Don't forward this email.</p>
      <p>If you didn't ask for this, you can ignore it, but please tell the board.</p>

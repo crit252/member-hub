@@ -1,4 +1,4 @@
-# FOPLC Member Hub
+# KCSO FOPLC Member Hub
 
 A free, members-only phone app for the union:
 
