@@ -833,6 +833,7 @@ function viewMore() {
         ${item("#/notifications", I.bell, "Notifications")}
         ${isBoard() ? item("#/ask", I.doc, "Ask the contract (AI answers, board only)") : ""}
         ${isBoard() ? item("#/ask/log", I.people, "Questions asked in Ask the Contract") : ""}
+        ${isBoard() && !isAdmin() ? item("#/admin/members", I.people, "Members & invite codes") : ""}
         ${item("#/about", I.shield, "How voting & privacy work")}
       </div>
       ${S.secOfficer ? html`<div class="card list">${item("#/security", I.lock, html`<b>Security monitor</b><div class="small muted">Only you can see this</div>`)}</div>` : ""}
@@ -1096,7 +1097,7 @@ function device(ua) {
   return { label: br ? `${generic}, ${br}` : generic, mobile: /iPhone|iPad|Android/.test(ua) };
 }
 const kindLabel = k => ({ sign_in: "Signed in", sign_out: "Signed out", app_open: "Used the app", account_created: "Account created", password_changed: "Changed password",
-  password_reset_requested: "Asked for password reset", account_deleted: "Account deleted", vote_link_requested: "Asked for a voting link", signed_out_by_officer: "Signed out everywhere (by you)" }[k] || k);
+  password_reset_requested: "Asked for password reset", account_deleted: "Account deleted", signed_out_by_board: "Signed out everywhere (by the board)", vote_link_requested: "Asked for a voting link", signed_out_by_officer: "Signed out everywhere (by you)" }[k] || k);
 const methodLabel = m => ({ password: "password", otp: "email link", magiclink: "email link", recovery: "password-reset link" }[m] || m || "");
 
 function secAnalyze(d) {
@@ -1246,13 +1247,14 @@ async function viewModeration() {
 
 let memberQuery = "";
 async function viewAdminMembers() {
-  if (!isAdmin()) return adminOnly("Members");
+  if (!isBoard()) return { title: "Members", back: true, body: html`<div class="err">Board members only.</div>` };
   const members = await api.admin.members();
   const q = memberQuery.toLowerCase();
   const list = members.filter(m => !q || [m.full_name, m.email, m.badge_number, m.title].join(" ").toLowerCase().includes(q));
   return {
-    title: "Members & roles", back: true,
+    title: isAdmin() ? "Members & roles" : "Members", back: true,
     body: html`<input id="q" type="search" placeholder="Search name, email, badge…" value="${memberQuery}">
+      ${isAdmin() ? "" : html`<a class="btn btn-ghost btn-block" href="#/admin/invites" style="margin-top:10px">${I.key} Invite codes</a>`}
       <p class="small muted" style="margin:10px 2px"><b>Member</b>: can read, vote, and post. <b>Board</b>: also posts announcements and answers Ask the Board. <b>Admin</b>: everything, including votes, invites, and approvals.</p>
       <div class="card list">${list.map(m => html`<button class="item" data-id="${m.id}"><div class="grow"><b>${m.full_name}</b>${m.active ? "" : html` <span class="badge b-rejected">Inactive</span>`}
         <div class="small muted">${m.title ? m.title + " · " : ""}${m.email || ""}${m.badge_number ? " · #" + m.badge_number : ""}</div></div><span class="badge ${m.role === "member" ? "b-closed" : "b-gold"}">${roleLabel(m.role)}</span></button>`)}</div>
@@ -1262,21 +1264,29 @@ async function viewAdminMembers() {
       $$("[data-id]", root).forEach(b => b.onclick = () => {
         const m = members.find(x => x.id === b.dataset.id);
         modal(html`<h2>${m.full_name}</h2><p class="small muted">${m.email || ""}${m.phone ? " · " + m.phone : ""}${m.badge_number ? " · #" + m.badge_number : ""}<br>Joined ${fmtDay(m.created_at)}</p>
-          <form id="f"><label for="r">Role</label><select id="r">${["member", "board", "admin"].map(r => html`<option value="${r}" ${m.role === r ? "selected" : ""}>${roleLabel(r)}</option>`)}</select>
+          ${isAdmin() ? html`<form id="f"><label for="r">Role</label><select id="r">${["member", "board", "admin"].map(r => html`<option value="${r}" ${m.role === r ? "selected" : ""}>${roleLabel(r)}</option>`)}</select>
           <label for="t">Title <span class="muted">(optional)</span></label><input id="t" value="${m.title || ""}" placeholder="e.g. Steward, Treasurer">
           <label class="check"><input type="checkbox" id="a" ${m.active ? "checked" : ""}> Active member (can sign in and vote)</label>
           <div class="hint">Unchecking this blocks access right away and signs them out of every device, for example if someone leaves the unit. Their past votes still count. You can turn them back on later.</div>
-          <div class="btn-row" style="margin-top:12px"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary">Save</button></div></form>
-          ${m.id !== S.me.id ? html`<div class="section-title" style="margin-top:18px"><h2>More actions</h2></div><div class="btn-row">
-            ${S.secOfficer ? html`<button type="button" class="btn btn-sm btn-ghost" id="mso">Sign out everywhere</button>` : ""}
-            <button type="button" class="btn btn-sm btn-danger" id="mdel">Delete member</button></div>` : ""}`,
+          <div class="btn-row" style="margin-top:12px"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary">Save</button></div></form>` : ""}
+          ${m.id !== S.me.id && (isAdmin() || m.role === "member") ? html`<div class="section-title" style="margin-top:18px"><h2>Account actions</h2></div>
+            <div class="card list" style="margin:0">
+              ${m.email ? html`<button type="button" class="item" id="mrs"><div class="icon-bubble">${I.key}</div><div class="grow"><b>Send password reset email</b><div class="small muted">They get a link to set a new password</div></div></button>` : ""}
+              <button type="button" class="item" id="mso"><div class="icon-bubble">${I.out}</div><div class="grow"><b>Sign out everywhere</b><div class="small muted">Ends their sessions on every device</div></div></button>
+              <button type="button" class="item" id="mdel"><div class="icon-bubble">⚠️</div><div class="grow"><b style="color:var(--danger,#b42318)">Delete member</b><div class="small muted">Permanently remove this account</div></div></button>
+            </div>` : m.id !== S.me.id ? html`<p class="hint" style="margin-top:12px">Only an administrator can change board members and administrators.</p>` : ""}
+          ${isAdmin() ? "" : html`<button class="btn btn-ghost btn-block" style="margin-top:12px" data-close>Close</button>`}`,
           (md, close) => {
           $("#mso", md)?.addEventListener("click", async () => {
             if (!await confirmBox(`Sign ${m.full_name} out everywhere?`, "Every device they're signed in on will be signed out. They can sign in again with their password. A device that was already open can keep working for up to an hour; uncheck Active member to block them completely.", "Sign out everywhere", true)) return;
-            const n = await api.security.signOut(m.id); close(); toast(`Signed out of ${n} session${n === 1 ? "" : "s"}`);
+            const n = await api.admin.signOutMember(m.id); close(); toast(`Signed out of ${n} session${n === 1 ? "" : "s"}`);
+          });
+          $("#mrs", md)?.addEventListener("click", async () => {
+            if (!await confirmBox(`Send ${m.full_name} a password reset email?`, `A link to set a new password goes to ${m.email}. It works for 30 minutes. Their current password keeps working until they change it.`, "Send email")) return;
+            try { await api.admin.sendReset(m.email); close(); toast("Password reset email sent"); } catch (e) { toast(e.message); }
           });
           $("#mdel", md)?.addEventListener("click", () => { close(); deleteMemberDialog(m); });
-          $("#f", md).onsubmit = async e => { e.preventDefault(); await busy(e.submitter, () => api.admin.updateMember(m.id, $("#r", md).value, $("#a", md).checked, $("#t", md).value.trim())); close(); toast("Saved"); (await api.directoryNames()).forEach(n => S.names.set(n.id, n)); render(); };
+          if ($("#f", md)) $("#f", md).onsubmit = async e => { e.preventDefault(); await busy(e.submitter, () => api.admin.updateMember(m.id, $("#r", md).value, $("#a", md).checked, $("#t", md).value.trim())); close(); toast("Saved"); (await api.directoryNames()).forEach(n => S.names.set(n.id, n)); render(); };
           });
       });
     }
@@ -1301,7 +1311,7 @@ function inviteMessage(i) {
   return `You're invited to the ${C.appName}${i.full_name ? `, ${i.full_name.split(" ")[0]}` : ""}.\n\n1. Open: ${appUrl()}\n2. Tap "Join with invite code"\n3. Enter your code: ${i.code}\n\nThis code works once and is just for you. Please don't share it.`;
 }
 async function viewAdminInvites() {
-  if (!isAdmin()) return adminOnly("Invite codes");
+  if (!isBoard()) return { title: "Invite codes", back: true, body: html`<div class="err">Board members only.</div>` };
   const invites = await api.admin.invites();
   const list = invites.filter(i => inviteFilter === "unused" ? !i.used_by && !i.revoked : inviteFilter === "used" ? i.used_by : i.revoked);
   return {
@@ -1312,7 +1322,7 @@ async function viewAdminInvites() {
       <textarea id="ppl" placeholder="Jane Smith, 1234\nJohn Doe, 5678"></textarea>
       <label for="n">…or this many blank codes</label><input id="n" type="number" min="0" max="1000" value="0">
       <label for="d">Expire after (days, optional)</label><input id="d" type="number" min="1" placeholder="Never">
-      <label class="check"><input type="checkbox" id="brd"> These are board members (give board access)</label>
+      ${isAdmin() ? html`<label class="check"><input type="checkbox" id="brd"> These are board members (give board access)</label>` : html`<p class="hint">These codes join as regular members. An administrator invites board members.</p>`}
       <button class="btn btn-primary btn-block" style="margin-top:8px">Create codes</button></form></div>
       <div id="made"></div>
       <div class="seg">${[["unused", "Unused"], ["used", "Used"], ["revoked", "Revoked"]].map(([k, l]) => html`<button data-f="${k}" class="${inviteFilter === k ? "on" : ""}">${l} (${invites.filter(i => k === "unused" ? !i.used_by && !i.revoked : k === "used" ? i.used_by : i.revoked).length})</button>`)}</div>
@@ -1331,7 +1341,7 @@ async function viewAdminInvites() {
       $("#csv", root)?.addEventListener("click", () => downloadCsv(list));
       $("#f", root).onsubmit = async e => {
         e.preventDefault();
-        const role = $("#brd", root).checked ? "board" : "member";
+        const role = $("#brd", root)?.checked ? "board" : "member";
         const people = $("#ppl", root).value.split("\n").map(l => l.trim()).filter(Boolean).map(l => { const [full_name, badge_number] = l.split(/[,\t]/).map(s => s?.trim()); return { full_name, badge_number, role }; });
         const count = +$("#n", root).value || 0;
         if (!people.length && !count) return toast("Enter names or a number of codes.");

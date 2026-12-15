@@ -291,7 +291,12 @@ declare
   i int;
   v_exp timestamptz := case when p_days_valid is null then null else now() + make_interval(days => p_days_valid) end;
 begin
-  if not public.is_admin() then raise exception 'Only an administrator can create invite codes.'; end if;
+  if not public.is_board() then raise exception 'Only board members can create invite codes.'; end if;
+  -- Board members (not admins) can invite regular members only.
+  if not public.is_admin() and exists (select 1 from jsonb_array_elements(coalesce(p_people,'[]'::jsonb)) x
+                                        where coalesce(nullif(x->>'role',''),'member') <> 'member') then
+    raise exception 'Only an administrator can invite board members or administrators.';
+  end if;
   if coalesce(p_count,0) + jsonb_array_length(coalesce(p_people,'[]'::jsonb)) > 1000 then
     raise exception 'Please create 1000 codes or fewer at a time.';
   end if;
@@ -311,8 +316,9 @@ end $$;
 create or replace function public.revoke_invite(p_code text) returns void
 language plpgsql security definer set search_path = public as $$
 begin
-  if not public.is_admin() then raise exception 'Only an administrator can revoke invite codes.'; end if;
-  update public.invite_codes set revoked = true where code = p_code and used_by is null;
+  if not public.is_board() then raise exception 'Only board members can revoke invite codes.'; end if;
+  update public.invite_codes set revoked = true where code = p_code and used_by is null
+     and (public.is_admin() or role = 'member');
   perform public.log_action('invites.revoked', jsonb_build_object('code', p_code));
 end $$;
 
@@ -602,7 +608,7 @@ create policy "profiles read"   on public.profiles for select using (id = auth.u
 create policy "profiles update" on public.profiles for update using (id = auth.uid()) with check (id = auth.uid());
 
 -- invite codes: admins only (codes are created through create_invites)
-create policy "invites read" on public.invite_codes for select using (public.is_admin());
+create policy "invites read" on public.invite_codes for select using (public.is_admin() or (public.is_board() and role = 'member'));
 
 -- announcements
 create policy "ann read"   on public.announcements for select using (public.is_member());
@@ -953,10 +959,11 @@ create or replace function public.delete_member(p_id uuid) returns void
 language plpgsql security definer set search_path = public as $$
 declare old public.profiles%rowtype;
 begin
-  if not public.is_admin() then raise exception 'Only an administrator can delete members.'; end if;
+  if not public.is_board() then raise exception 'Only board members can delete members.'; end if;
   if p_id = auth.uid() then raise exception 'You can''t delete your own account.'; end if;
   select * into old from public.profiles where id = p_id;
   if not found then raise exception 'Member not found.'; end if;
+  if not public.is_admin() and old.role <> 'member' then raise exception 'Only an administrator can delete a board member or administrator.'; end if;
   if old.role = 'admin' and old.active and (select count(*) from public.profiles where role = 'admin' and active) <= 1 then
     raise exception 'You cannot delete the last administrator.';
   end if;
@@ -967,6 +974,24 @@ begin
 end $$;
 revoke execute on function public.delete_member(uuid) from public, anon;
 grant execute on function public.delete_member(uuid) to authenticated;
+
+-- Sign a member out of every device (board members: regular members; admins: anyone but themselves).
+create or replace function public.member_signout(p_id uuid) returns int
+language plpgsql security definer set search_path = public as $$
+declare old public.profiles%rowtype; n int;
+begin
+  if not public.is_board() then raise exception 'Only board members can do this.'; end if;
+  select * into old from public.profiles where id = p_id;
+  if not found then raise exception 'Member not found.'; end if;
+  if not public.is_admin() and old.role <> 'member' then raise exception 'Only an administrator can sign out a board member or administrator.'; end if;
+  delete from auth.sessions where user_id = p_id;
+  get diagnostics n = row_count;
+  insert into public.security_events(user_id, kind, detail) values (p_id, 'signed_out_by_board', jsonb_build_object('sessions', n, 'by', auth.uid()));
+  perform public.log_action('member.signed_out', jsonb_build_object('member', old.full_name, 'sessions', n));
+  return n;
+end $$;
+revoke execute on function public.member_signout(uuid) from public, anon;
+grant execute on function public.member_signout(uuid) to authenticated;
 
 -- Give every current board member/admin a directory listing they can edit.
 do $$ begin perform public.ensure_board_listing(id) from public.profiles where active and role in ('board','admin'); end $$;

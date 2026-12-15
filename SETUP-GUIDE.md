@@ -242,10 +242,11 @@ Members are told in **More → How voting & privacy work** that sign-ins, device
 
 ### Removing someone
 
-In **Admin panel → Members & roles**, tap the person:
-- **Uncheck Active member** to block them right away and sign them out of every device. Use this if they might come back; you can turn them on again later.
+Admins: **Admin panel → Members & roles**. Board members: **More → Members & invite codes**. Tap the person. Board members can act on regular members only; admins on anyone but themselves.
+- **Send password reset email** sends them a link to set a new password (for a member who's locked out or forgot it). Members can also tap **Forgot password?** on the sign-in screen.
+- **Uncheck Active member** (admins only) to block them right away and sign them out of every device. Use this if they might come back; you can turn them on again later.
 - **Delete member** (type DELETE to confirm) permanently removes their login, profile, private board messages and community posts. Ballots they cast stay counted; the voter list shows "Former member". Their email is freed for a future invite.
-- **Sign out everywhere** (security officer only) ends their sessions without blocking them, for example after a lost phone.
+- **Sign out everywhere** ends their sessions without blocking them, for example after a lost phone.
 
 ## How the secret ballot works (for the board's records)
 
