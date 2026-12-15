@@ -1449,17 +1449,27 @@ async function viewSeniorityLists() {
   const lists = parseSeniority(libCache.SeniorityFull ||= await api.library.full("Seniority"));
   if (senList >= lists.length) senList = 0;
   const L = lists[senList];
+  // Earliest 25-year retirement (CBA §12.6): company date, or for Dispatch the hire date (looked up by name on the hire-date list).
+  const hireByName = new Map();
+  for (const l of lists) for (const r of l.rows) if (r.f["hire date"]) hireByName.set(r.name.toLowerCase(), r.f["hire date"]);
+  const retire = r => {
+    const d = r.f["company date"] || r.f["hire date"] || hireByName.get(r.name.toLowerCase());
+    const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(d || ""); if (!m) return null;
+    const y = +m[3], post2015 = y >= 2015;
+    return { year: y + 25, post2015 };
+  };
   const DATES = [["promotion date", "Promotion"], ["union date", "Union date"], ["company date", "Company date"], ["hire date", "Hire date"], ["seniority date", "Seniority date"]];
-  const row = r => html`<div class="sen-row" data-q="${(r.name + " " + Object.values(r.f).join(" ")).toLowerCase()}"><div class="sen-rank">${r.rank}</div><div class="grow">
+  const row = r => { const ret = retire(r); return html`<div class="sen-row" data-q="${(r.name + " " + Object.values(r.f).join(" ") + (ret ? " retire " + ret.year : "")).toLowerCase()}"><div class="sen-rank">${r.rank}</div><div class="grow">
       <b>${r.name}</b>
-      <div class="small">${DATES.filter(([k]) => r.f[k]).map(([k, l]) => html`<span class="sen-date">${l} <b>${r.f[k]}</b></span>`)}</div>
+      <div class="small">${DATES.filter(([k]) => r.f[k]).map(([k, l]) => html`<span class="sen-date">${l} <b>${r.f[k]}</b></span>`)}${ret ? (ret.year <= new Date().getFullYear() && !ret.post2015 ? html`<span class="sen-date sen-retire">Retire <b>eligible now</b> (${ret.year})</span>` : html`<span class="sen-date sen-retire">Retire <b>${ret.year}</b>${ret.post2015 ? " (and age 50)" : ""}</span>`) : ""}</div>
       ${["job title", "division", "area"].some(k => r.f[k]) || r.f.letter ? html`<div class="small muted">${[r.f["job title"], r.f.division, r.f.area, r.f.letter ? r.f.letter + " letter" : ""].filter(Boolean).join(" · ")}</div>` : ""}
-    </div></div>`;
+    </div></div>`; };
   return {
     title: "Seniority lists", back: true,
     body: lists.length ? html`<div class="card"><label for="sl">List</label><select id="sl">${lists.map((l, i) => html`<option value="${i}" ${i === senList ? "selected" : ""}>${l.name} (${l.rows.length})</option>`)}</select>
         <input id="sq" type="search" placeholder="Find a name…" autocomplete="off" style="margin-top:10px">
-        ${L.note ? html`<p class="small muted" style="margin:8px 0 0">${L.note}</p>` : ""}</div>
+        ${L.note ? html`<p class="small muted" style="margin:8px 0 0">${L.note}</p>` : ""}
+        <p class="small muted" style="margin:8px 0 0"><b>Retire</b> = the year they reach 25 years of service, counted from the ${L.rows.some(r => r.f["company date"]) ? "company" : "hire"} date (CBA §12.6). Hired 2015 or later also need to be age 50. Estimate only: leaves, breaks in service or purchased time can change it. The pension plan has the official date.</p></div>
       <div class="card list" id="sr" style="padding:0">${L.rows.map(row)}</div>
       <p class="small muted" style="margin:12px 2px">If an entry looks wrong, tell the board so the list can be corrected.</p>`
       : html`<div class="empty">The seniority lists haven't been loaded yet.</div>`,
