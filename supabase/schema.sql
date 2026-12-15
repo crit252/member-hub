@@ -993,6 +993,163 @@ end $$;
 revoke execute on function public.member_signout(uuid) from public, anon;
 grant execute on function public.member_signout(uuid) to authenticated;
 
+-- =====================================================================
+-- 11. DISCIPLINE: Internal Affairs cases where a board member represents a member
+--     Board members and admins see every case. The assigned union rep and admins edit.
+--     Only admins delete. Every change is kept in the case's history.
+-- =====================================================================
+create table if not exists public.ia_cases (
+  id                uuid primary key default gen_random_uuid(),
+  member_name       text not null check (length(trim(member_name)) between 1 and 200),
+  member_id         uuid references public.profiles(id) on delete set null,
+  case_date         date,
+  ia_number         text,
+  ia_administrator  text,
+  rep_id            uuid references public.profiles(id) on delete set null,
+  rep_name          text,
+  nature            text,
+  punishment        text,
+  narrative         text,
+  status            text not null default 'open' check (status in ('open','closed')),
+  grievance_filed   boolean not null default false,
+  grievance_number  text,
+  grievance_outcome text,
+  created_by        uuid references public.profiles(id) on delete set null default auth.uid(),
+  created_at        timestamptz not null default now(),
+  updated_by        uuid references public.profiles(id) on delete set null,
+  updated_at        timestamptz not null default now()
+);
+create index if not exists ia_cases_date on public.ia_cases(case_date desc);
+create table if not exists public.ia_notes (
+  id         bigint generated always as identity primary key,
+  case_id    uuid not null references public.ia_cases(id) on delete cascade,
+  author_id  uuid references public.profiles(id) on delete set null default auth.uid(),
+  body       text not null check (length(trim(body)) between 1 and 20000),
+  created_at timestamptz not null default now()
+);
+create table if not exists public.ia_files (
+  id          bigint generated always as identity primary key,
+  case_id     uuid not null references public.ia_cases(id) on delete cascade,
+  name        text not null,
+  path        text not null unique,
+  size        bigint,
+  uploaded_by uuid references public.profiles(id) on delete set null default auth.uid(),
+  created_at  timestamptz not null default now()
+);
+create table if not exists public.ia_history (
+  id        bigint generated always as identity primary key,
+  case_id   uuid not null,   -- kept even if the case is deleted
+  at        timestamptz not null default now(),
+  actor_id  uuid references public.profiles(id) on delete set null,
+  action    text not null,
+  changes   jsonb not null default '{}'::jsonb
+);
+create index if not exists ia_history_case on public.ia_history(case_id, at desc);
+
+create or replace function public.try_uuid(p text) returns uuid language plpgsql immutable as $$
+begin return p::uuid; exception when others then return null; end $$;
+create or replace function public.can_edit_case(p_case uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select public.is_admin() or exists (select 1 from public.ia_cases c where c.id = p_case and c.rep_id = auth.uid() and public.is_board())
+$$;
+
+-- Keep who/when fields honest and record every change.
+create or replace function public.ia_case_track() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare k text; ch jsonb := '{}'::jsonb; o jsonb; n jsonb;
+begin
+  if tg_op = 'INSERT' then
+    new.created_by := auth.uid(); new.created_at := now(); new.updated_by := auth.uid(); new.updated_at := now();
+    new.rep_name := coalesce((select full_name from public.profiles where id = new.rep_id), nullif(trim(new.rep_name), ''));
+    return new;
+  elsif tg_op = 'UPDATE' then
+    new.created_by := old.created_by; new.created_at := old.created_at; new.updated_by := auth.uid(); new.updated_at := now();
+    if new.rep_id is distinct from old.rep_id then
+      new.rep_name := coalesce((select full_name from public.profiles where id = new.rep_id), nullif(trim(new.rep_name), ''));
+    end if;
+    o := to_jsonb(old); n := to_jsonb(new);
+    for k in select jsonb_object_keys(n) loop
+      if k not in ('updated_at','updated_by','created_at','created_by','id','member_id','rep_id') and (o -> k) is distinct from (n -> k) then
+        ch := ch || jsonb_build_object(k, jsonb_build_array(o -> k, n -> k));
+      end if;
+    end loop;
+    if ch <> '{}'::jsonb then insert into public.ia_history(case_id, actor_id, action, changes) values (new.id, auth.uid(), 'edited', ch); end if;
+    return new;
+  end if;
+  return null;
+end $$;
+create or replace function public.ia_case_logged() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if tg_op = 'INSERT' then
+    insert into public.ia_history(case_id, actor_id, action, changes) values (new.id, auth.uid(), 'created', jsonb_build_object('ia_number', new.ia_number, 'member_name', new.member_name));
+    perform public.log_action('discipline.case_created', jsonb_build_object('ia_number', new.ia_number));
+  elsif tg_op = 'DELETE' then
+    insert into public.ia_history(case_id, actor_id, action, changes) values (old.id, auth.uid(), 'deleted', to_jsonb(old));
+    perform public.log_action('discipline.case_deleted', jsonb_build_object('ia_number', old.ia_number, 'member', old.member_name));
+  end if;
+  return null;
+end $$;
+drop trigger if exists ia_case_track on public.ia_cases;
+create trigger ia_case_track before insert or update on public.ia_cases for each row execute function public.ia_case_track();
+drop trigger if exists ia_case_logged on public.ia_cases;
+create trigger ia_case_logged after insert or delete on public.ia_cases for each row execute function public.ia_case_logged();
+
+create or replace function public.ia_child_logged() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if tg_table_name = 'ia_notes' and tg_op = 'INSERT' then
+    insert into public.ia_history(case_id, actor_id, action, changes) values (new.case_id, auth.uid(), 'note_added', '{}'::jsonb);
+  elsif tg_table_name = 'ia_files' and tg_op = 'INSERT' then
+    insert into public.ia_history(case_id, actor_id, action, changes) values (new.case_id, auth.uid(), 'file_added', jsonb_build_object('name', new.name));
+  elsif tg_table_name = 'ia_files' and tg_op = 'DELETE' then
+    insert into public.ia_history(case_id, actor_id, action, changes) values (old.case_id, auth.uid(), 'file_removed', jsonb_build_object('name', old.name));
+  end if;
+  return null;
+end $$;
+drop trigger if exists ia_note_logged on public.ia_notes;
+create trigger ia_note_logged after insert on public.ia_notes for each row execute function public.ia_child_logged();
+drop trigger if exists ia_file_logged on public.ia_files;
+create trigger ia_file_logged after insert or delete on public.ia_files for each row execute function public.ia_child_logged();
+
+alter table public.ia_cases   enable row level security;
+alter table public.ia_notes   enable row level security;
+alter table public.ia_files   enable row level security;
+alter table public.ia_history enable row level security;
+drop policy if exists "ia read"   on public.ia_cases;
+drop policy if exists "ia add"    on public.ia_cases;
+drop policy if exists "ia edit"   on public.ia_cases;
+drop policy if exists "ia delete" on public.ia_cases;
+create policy "ia read"   on public.ia_cases for select using (public.is_board());
+create policy "ia add"    on public.ia_cases for insert with check (public.is_board());
+create policy "ia edit"   on public.ia_cases for update using (public.is_admin() or (public.is_board() and rep_id = auth.uid()))
+                                            with check (public.is_board());
+create policy "ia delete" on public.ia_cases for delete using (public.is_admin());
+drop policy if exists "ia notes read" on public.ia_notes;
+drop policy if exists "ia notes add"  on public.ia_notes;
+create policy "ia notes read" on public.ia_notes for select using (public.is_board());
+create policy "ia notes add"  on public.ia_notes for insert with check (public.can_edit_case(case_id) and author_id = auth.uid());
+drop policy if exists "ia files read"   on public.ia_files;
+drop policy if exists "ia files add"    on public.ia_files;
+drop policy if exists "ia files remove" on public.ia_files;
+create policy "ia files read"   on public.ia_files for select using (public.is_board());
+create policy "ia files add"    on public.ia_files for insert with check (public.can_edit_case(case_id) and uploaded_by = auth.uid());
+create policy "ia files remove" on public.ia_files for delete using (public.can_edit_case(case_id));
+drop policy if exists "ia history read" on public.ia_history;
+create policy "ia history read" on public.ia_history for select using (public.is_board());
+
+-- Private file storage for case attachments (files are stored as <case id>/<file>).
+insert into storage.buckets (id, name, public, file_size_limit) values ('discipline', 'discipline', false, 52428800)
+on conflict (id) do update set public = false, file_size_limit = 52428800;
+drop policy if exists "ia storage read"   on storage.objects;
+drop policy if exists "ia storage add"    on storage.objects;
+drop policy if exists "ia storage remove" on storage.objects;
+create policy "ia storage read"   on storage.objects for select using (bucket_id = 'discipline' and public.is_board());
+create policy "ia storage add"    on storage.objects for insert with check (bucket_id = 'discipline'
+  and public.can_edit_case(public.try_uuid(split_part(name, '/', 1))));
+create policy "ia storage remove" on storage.objects for delete using (bucket_id = 'discipline'
+  and public.can_edit_case(public.try_uuid(split_part(name, '/', 1))));
+
 -- Give every current board member/admin a directory listing they can edit.
 do $$ begin perform public.ensure_board_listing(id) from public.profiles where active and role in ('board','admin'); end $$;
 

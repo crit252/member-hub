@@ -179,6 +179,43 @@ export const api = {
     async setSetting(key, value) { check(await sb.rpc("set_setting", { p_key: key, p_value: value })); }
   },
 
+  // Discipline: IA cases (board members and admins; the server enforces who can edit)
+  discipline: {
+    async list() { return check(await sb.from("ia_cases").select("*").order("case_date", { ascending: false, nullsFirst: false }).order("created_at", { ascending: false })); },
+    async get(id) {
+      const [c, notes, files, history] = await Promise.all([
+        sb.from("ia_cases").select("*").eq("id", id).maybeSingle(),
+        sb.from("ia_notes").select("*").eq("case_id", id).order("created_at"),
+        sb.from("ia_files").select("*").eq("case_id", id).order("created_at"),
+        sb.from("ia_history").select("*").eq("case_id", id).order("at", { ascending: false })]);
+      return { case: check(c), notes: check(notes), files: check(files), history: check(history) };
+    },
+    async save(id, f) {
+      if (!id) return check(await sb.from("ia_cases").insert(f).select("id").single()).id;
+      const rows = check(await sb.from("ia_cases").update(f).eq("id", id).select("id"));
+      if (!rows.length) throw new Error("Only the assigned union rep or an administrator can edit this case.");
+      return id;
+    },
+    async remove(id, files) {
+      const rows = check(await sb.from("ia_cases").delete().eq("id", id).select("id"));
+      if (!rows.length) throw new Error("Only an administrator can delete a case.");
+      if (files?.length) await sb.storage.from("discipline").remove(files.map(f => f.path));
+    },
+    async addNote(id, body) { check(await sb.from("ia_notes").insert({ case_id: id, body, author_id: uid })); },
+    async upload(id, file) {
+      const path = `${id}/${Date.now()}_${file.name.replace(/[^\w.\-]+/g, "_")}`;
+      check(await sb.storage.from("discipline").upload(path, file, { contentType: file.type || "application/octet-stream" }));
+      try { check(await sb.from("ia_files").insert({ case_id: id, name: file.name, path, size: file.size, uploaded_by: uid })); }
+      catch (e) { await sb.storage.from("discipline").remove([path]); throw e; }
+    },
+    async fileUrl(f) { return check(await sb.storage.from("discipline").createSignedUrl(f.path, 300)).signedUrl; },
+    async removeFile(f) {
+      const rows = check(await sb.from("ia_files").delete().eq("id", f.id).select("id"));
+      if (!rows.length) throw new Error("Only the assigned union rep or an administrator can remove files.");
+      await sb.storage.from("discipline").remove([f.path]);
+    }
+  },
+
   // Security monitor (only for accounts listed in security_officers; the server enforces it).
   security: {
     async isOfficer() { try { return !!check(await sb.rpc("is_security_officer")); } catch { return false; } },

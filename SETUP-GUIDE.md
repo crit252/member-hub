@@ -248,6 +248,18 @@ Admins: **Admin panel → Members & roles**. Board members: **More → Members &
 - **Delete member** (type DELETE to confirm) permanently removes their login, profile, private board messages and community posts. Ballots they cast stay counted; the voter list shows "Former member". Their email is freed for a future invite.
 - **Sign out everywhere** ends their sessions without blocking them, for example after a lost phone.
 
+### Discipline (IA cases)
+
+**More → Discipline (IA cases)** is for board members and admins only. Regular members can't see it or open it. Each case has the member's name, date, IA number, IA administrator, union rep, nature, punishment, narrative, status (open/closed), grievance details, dated notes and private file attachments (up to 50 MB each).
+
+- Any board member can add a case and read every case.
+- The assigned union rep and administrators can edit a case, add notes and attach or remove files.
+- Only administrators can delete a case (type DELETE to confirm). A copy of the deleted details stays in the case history.
+- Every change is recorded in the case's **History** with who, when, and the old and new values.
+- **Spreadsheet** downloads the cases on screen. Keep that file private.
+
+The free plan includes 1 GB of file storage for the whole app. Long audio or video recordings use it up fast; keep big recordings in a private union Google Drive folder and attach only documents.
+
 ## How the secret ballot works (for the board's records)
 
 - Only active members who signed up with a one-time invite code can vote, and each member can vote once per motion. The database enforces this, not just the app.

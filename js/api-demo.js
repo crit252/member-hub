@@ -88,6 +88,13 @@ const UA = {
   windows: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36 Edg/131.0",
   mac: "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_5) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Safari/605.1.15"
 };
+function demoCases() {
+  const d = n => new Date(Date.now() - n * 864e5).toISOString().slice(0, 10);
+  return [
+    { id: "ia-1", member_name: "Casey Morgan", member_id: "u4", case_date: d(12), ia_number: "IA-26-031", ia_administrator: "Lt. Example", rep_id: USERS.board, rep_name: "Jordan Lee", nature: "Late to shift (3 occurrences)", punishment: "", narrative: "DEMO: Member was notified of an IA investigation for tardiness. Rep attended the interview and confirmed the member's childcare issue was documented with the sergeant beforehand.", status: "open", grievance_filed: false, grievance_number: "", grievance_outcome: "", created_at: d(12), updated_at: d(12) },
+    { id: "ia-2", member_name: "Riley Brooks", member_id: "u5", case_date: d(90), ia_number: "IA-26-008", ia_administrator: "Sgt. Sample", rep_id: "u6", rep_name: "Drew Patel", nature: "Vehicle damage", punishment: "Written reprimand", narrative: "DEMO: Minor damage to a patrol vehicle while backing. Reprimand issued; grievance filed arguing the camera was inoperable.", status: "closed", grievance_filed: true, grievance_number: "G-26-02", grievance_outcome: "Reduced to documented counseling.", created_at: d(90), updated_at: d(40) }
+  ];
+}
 function fakeSecurity() {
   const m = n => new Date(Date.now() - n * 60e3).toISOString();
   const S = [ // [user, ua, ip, minutes since sign-in, minutes since last activity, method]
@@ -269,6 +276,29 @@ export const api = {
     async load(rows) { return rows.length; },
     async settings() { return wait({ ask_daily_limit: 20, ask_enabled: true, vote_email_link: true, ...(db.settings || {}) }); },
     async setSetting(k, v) { db.settings = { ...(db.settings || {}), [k]: v }; save(); }
+  },
+
+  // DEMO discipline records: invented examples, kept in this browser only.
+  discipline: {
+    async list() { need(isBoard(), "Board members only."); return wait([...(db.ia || (db.ia = demoCases()))].sort((a, b) => (b.case_date || "").localeCompare(a.case_date || ""))); },
+    async get(id) {
+      need(isBoard(), "Board members only."); db.ia ||= demoCases();
+      return wait({ case: db.ia.find(c => c.id === id) || null, notes: (db.iaNotes || []).filter(n => n.case_id === id), files: (db.iaFiles || []).filter(f => f.case_id === id),
+        history: (db.iaHist || []).filter(h => h.case_id === id).sort((a, b) => b.at.localeCompare(a.at)) });
+    },
+    async save(id, f) {
+      need(isBoard(), "Board members only."); db.ia ||= demoCases(); db.iaHist ||= [];
+      const rep_name = db.profiles.find(p => p.id === f.rep_id)?.full_name || f.rep_name || null;
+      if (!id) { const c = { id: uuid(), ...f, rep_name, created_by: db.me, created_at: now(), updated_at: now() }; db.ia.push(c); db.iaHist.push({ case_id: c.id, at: now(), actor_id: db.me, action: "created", changes: {} }); save(); return c.id; }
+      const c = db.ia.find(x => x.id === id); need(isAdmin() || c.rep_id === db.me, "Only the assigned union rep or an administrator can edit this case.");
+      const changes = {}; Object.entries({ ...f, rep_name }).forEach(([k, v]) => { if (!["member_id", "rep_id"].includes(k) && (c[k] ?? null) !== (v ?? null)) changes[k] = [c[k] ?? null, v ?? null]; });
+      Object.assign(c, f, { rep_name, updated_by: db.me, updated_at: now() }); if (Object.keys(changes).length) db.iaHist.push({ case_id: id, at: now(), actor_id: db.me, action: "edited", changes }); save(); return id;
+    },
+    async remove(id) { need(isAdmin(), "Only an administrator can delete a case."); db.ia = db.ia.filter(c => c.id !== id); log("discipline.case_deleted", {}); save(); },
+    async addNote(id, body) { db.iaNotes ||= []; db.iaNotes.push({ id: Date.now(), case_id: id, author_id: db.me, body, created_at: now() }); (db.iaHist ||= []).push({ case_id: id, at: now(), actor_id: db.me, action: "note_added", changes: {} }); save(); },
+    async upload(id, file) { db.iaFiles ||= []; db.iaFiles.push({ id: Date.now(), case_id: id, name: file.name, path: id + "/" + file.name, size: file.size, uploaded_by: db.me, created_at: now() }); (db.iaHist ||= []).push({ case_id: id, at: now(), actor_id: db.me, action: "file_added", changes: { name: file.name } }); save(); },
+    async fileUrl() { return "data:text/plain,DEMO%20MODE%3A%20files%20are%20stored%20privately%20in%20the%20live%20app."; },
+    async removeFile(f) { db.iaFiles = db.iaFiles.filter(x => x.id !== f.id); (db.iaHist ||= []).push({ case_id: f.case_id, at: now(), actor_id: db.me, action: "file_removed", changes: { name: f.name } }); save(); }
   },
 
   // DEMO: the administrator plays the security officer. All data below is invented.

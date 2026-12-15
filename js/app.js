@@ -160,7 +160,9 @@ const ROUTES = [
   [/^#\/notifications$/, () => viewNotifications()], [/^#\/about$/, () => viewAbout()], [/^#\/profile$/, () => viewProfile()], [/^#\/install$/, () => viewInstall()],
   [/^#\/admin$/, () => viewAdmin()], [/^#\/admin\/members$/, () => viewAdminMembers()], [/^#\/admin\/invites$/, () => viewAdminInvites()],
   [/^#\/admin\/moderation$/, () => viewModeration()], [/^#\/admin\/audit$/, () => viewAudit()], [/^#\/admin\/push$/, () => viewPushSetup()],
-  [/^#\/security$/, () => viewSecurity()]
+  [/^#\/security$/, () => viewSecurity()],
+  [/^#\/discipline$/, () => viewDiscipline()], [/^#\/discipline\/new$/, () => viewCaseForm(null)],
+  [/^#\/discipline\/([^/]+)\/edit$/, m => viewCaseForm(m[1])], [/^#\/discipline\/([^/]+)$/, m => viewCase(m[1])]
 ];
 const TAB_OF = h => h.startsWith("#/votes") ? "votes" : (h.startsWith("#/board") || h.startsWith("#/ask")) ? "ask" : h.startsWith("#/community") ? "community" : (h === "" || h === "#/" || h.startsWith("#/home")) ? "home" : "more";
 
@@ -834,6 +836,7 @@ function viewMore() {
         ${isBoard() ? item("#/ask", I.doc, "Ask the contract (AI answers, board only)") : ""}
         ${isBoard() ? item("#/ask/log", I.people, "Questions asked in Ask the Contract") : ""}
         ${isBoard() && !isAdmin() ? item("#/admin/members", I.people, "Members & invite codes") : ""}
+        ${isBoard() ? item("#/discipline", I.lock, html`Discipline (IA cases)<div class="small muted">Board only · confidential</div>`) : ""}
         ${item("#/about", I.shield, "How voting & privacy work")}
       </div>
       ${S.secOfficer ? html`<div class="card list">${item("#/security", I.lock, html`<b>Security monitor</b><div class="small muted">Only you can see this</div>`)}</div>` : ""}
@@ -1082,6 +1085,152 @@ async function viewNotifications() {
         await api.push.saveSubscription(sub); toast("Notifications turned on"); render();
       }).catch(() => {}));
       $("#off", root)?.addEventListener("click", async () => { await unsubscribePush(); render(); });
+    }
+  };
+}
+
+// =====================================================================
+//  DISCIPLINE (Internal Affairs cases; board members and admins only)
+// =====================================================================
+const boardOnlyView = title => ({ title, back: true, body: html`<div class="err">Board members only.</div>` });
+const caseDate = d => { if (!d) return ""; const [y, m, day] = d.split("-").map(Number); return new Date(y, m - 1, day).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }); };
+const CASE_FIELDS = { member_name: "Member", case_date: "Date", ia_number: "IA number", ia_administrator: "IA administrator", rep_name: "Union rep", nature: "Nature",
+  punishment: "Punishment", narrative: "Narrative", status: "Status", grievance_filed: "Grievance filed", grievance_number: "Grievance number", grievance_outcome: "Grievance outcome" };
+const canEditCase = c => isAdmin() || (isBoard() && c.rep_id === S.me.id);
+const confidential = html`<div class="secret-seal">${I.lock}<div><b>Confidential.</b> Only board members and administrators can see these records. Don't share them outside the board.</div></div>`;
+let discFilter = "open", discQuery = "";
+
+async function viewDiscipline() {
+  if (!isBoard()) return boardOnlyView("Discipline");
+  const all = await api.discipline.list();
+  const q = discQuery.toLowerCase();
+  const list = all.filter(c => (discFilter === "all" || c.status === discFilter) && (!q || [c.member_name, c.ia_number, c.nature, c.punishment, c.rep_name, c.ia_administrator].join(" ").toLowerCase().includes(q)));
+  const count = k => all.filter(c => k === "all" || c.status === k).length;
+  return {
+    title: "Discipline", back: true,
+    body: html`${confidential}
+      <div class="btn-row"><a class="btn btn-primary" href="#/discipline/new">+ New IA case</a><button class="btn btn-ghost" id="csv">${I.download} Spreadsheet</button></div>
+      <input type="search" id="dq" placeholder="Search name, IA #, nature, rep…" value="${discQuery}" style="margin:12px 0 8px">
+      <div class="seg">${[["open", "Open"], ["closed", "Closed"], ["all", "All"]].map(([k, l]) => html`<button data-f="${k}" class="${discFilter === k ? "on" : ""}">${l} (${count(k)})</button>`)}</div>
+      ${list.length ? list.map(c => html`<a class="card" href="#/discipline/${c.id}" style="display:block;color:inherit;text-decoration:none">
+          <div class="meta"><span class="badge ${c.status === "open" ? "b-open" : "b-closed"}">${c.status === "open" ? "Open" : "Closed"}</span>${c.grievance_filed ? html`<span class="badge b-gold">Grievance</span>` : ""}<span>${caseDate(c.case_date)}</span></div>
+          <h3 style="margin:6px 0 2px">${c.member_name}</h3>
+          <div class="small">${c.ia_number ? html`<b>${c.ia_number}</b> · ` : ""}${c.nature || "No nature entered"}</div>
+          <div class="small muted">Rep: ${c.rep_name || "—"}${c.punishment ? " · " + c.punishment : ""}</div></a>`)
+        : html`<div class="empty">${all.length ? "No cases match." : "No IA cases yet. Tap New IA case to add the first one."}</div>`}`,
+    mount(root) {
+      $$("[data-f]", root).forEach(b => b.onclick = () => { discFilter = b.dataset.f; render(); });
+      const dq = $("#dq", root); dq.oninput = () => { discQuery = dq.value; clearTimeout(dq._t); dq._t = setTimeout(() => render().then(() => { const n = $("#dq"); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }), 350); };
+      $("#csv", root).onclick = () => {
+        const cols = ["member_name", "case_date", "ia_number", "ia_administrator", "rep_name", "nature", "punishment", "narrative", "status", "grievance_filed", "grievance_number", "grievance_outcome"];
+        const qv = v => `"${String(v ?? "").replace(/"/g, '""')}"`;
+        const csv = [cols.map(k => qv(CASE_FIELDS[k])).join(","), ...list.map(c => cols.map(k => qv(k === "grievance_filed" ? (c[k] ? "Yes" : "No") : c[k])).join(","))].join("\r\n");
+        const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob(["﻿" + csv], { type: "text/csv" })); a.download = "ia-cases.csv"; a.click();
+        toast("Downloaded. Keep this file private.");
+      };
+    }
+  };
+}
+
+async function viewCaseForm(id) {
+  if (!isBoard()) return boardOnlyView("IA case");
+  const c = id ? (await api.discipline.get(id)).case : { status: "open", rep_id: S.me.id, grievance_filed: false };
+  if (!c) return { title: "IA case", back: true, body: html`<div class="empty">This case wasn't found.</div>` };
+  if (id && !canEditCase(c)) return { title: "Edit IA case", back: true, body: html`<div class="err">Only the assigned union rep or an administrator can edit this case.</div>` };
+  const reps = [...S.names.values()].filter(n => ["board", "admin"].includes(n.role)).sort((a, b) => a.full_name.localeCompare(b.full_name));
+  if (!reps.some(r => r.id === S.me.id)) reps.unshift({ id: S.me.id, full_name: S.me.full_name });
+  const other = c.rep_id && !reps.some(r => r.id === c.rep_id) ? false : !c.rep_id && c.rep_name;
+  const members = [...S.names.values()].sort((a, b) => a.full_name.localeCompare(b.full_name));
+  return {
+    title: id ? "Edit IA case" : "New IA case", back: true,
+    body: html`${confidential}<form class="card" id="cf">
+      <label for="cm">Member's name</label><input id="cm" list="cml" required maxlength="200" value="${c.member_name || ""}" autocomplete="off">
+      <datalist id="cml">${members.map(m => html`<option value="${m.full_name}">`)}</datalist>
+      <div class="row" style="gap:10px"><div class="grow"><label for="cd">Date</label><input id="cd" type="date" value="${c.case_date || ""}"></div>
+        <div class="grow"><label for="ci">IA number</label><input id="ci" value="${c.ia_number || ""}" placeholder="e.g. IA-26-014"></div></div>
+      <label for="ca">IA administrator</label><input id="ca" value="${c.ia_administrator || ""}" placeholder="e.g. Lt. Smith">
+      <label for="cr">Union rep (board member)</label><select id="cr">${reps.map(r => html`<option value="${r.id}" ${c.rep_id === r.id ? "selected" : ""}>${r.full_name}</option>`)}
+        <option value="" ${other ? "selected" : ""}>Someone else (type name)</option></select>
+      <input id="crn" placeholder="Rep's name" value="${other ? c.rep_name : ""}" style="${other ? "" : "display:none"}">
+      <p class="hint">The union rep and administrators can edit this case later.</p>
+      <label for="cn">Nature of complaint</label><input id="cn" value="${c.nature || ""}" placeholder="e.g. Use of force, tardiness, vehicle damage">
+      <label for="cp">Punishment</label><input id="cp" value="${c.punishment || ""}" placeholder="e.g. Written reprimand, 1-day suspension (blank if pending)">
+      <label for="cx">Narrative: what happened</label><textarea id="cx" style="min-height:200px">${c.narrative || ""}</textarea>
+      <label for="cs">Status</label><select id="cs"><option value="open" ${c.status === "open" ? "selected" : ""}>Open</option><option value="closed" ${c.status === "closed" ? "selected" : ""}>Closed</option></select>
+      <label class="check"><input type="checkbox" id="cg" ${c.grievance_filed ? "checked" : ""}> Grievance / appeal filed</label>
+      <div id="gbox" style="${c.grievance_filed ? "" : "display:none"}"><label for="cgn">Grievance number</label><input id="cgn" value="${c.grievance_number || ""}">
+        <label for="cgo">Grievance outcome</label><textarea id="cgo" style="min-height:80px">${c.grievance_outcome || ""}</textarea></div>
+      <div class="btn-row" style="margin-top:14px"><a class="btn btn-ghost" href="${id ? "#/discipline/" + id : "#/discipline"}">Cancel</a><button class="btn btn-primary">${id ? "Save changes" : "Save case"}</button></div></form>`,
+    mount(root) {
+      const cr = $("#cr", root), crn = $("#crn", root);
+      cr.onchange = () => { crn.style.display = cr.value ? "none" : ""; if (!cr.value) crn.focus(); };
+      $("#cg", root).onchange = e => $("#gbox", root).style.display = e.target.checked ? "" : "none";
+      $("#cf", root).onsubmit = async e => {
+        e.preventDefault();
+        const name = $("#cm", root).value.trim();
+        const match = members.find(m => m.full_name.toLowerCase() === name.toLowerCase());
+        const g = $("#cg", root).checked;
+        const f = { member_name: name, member_id: match?.id || null, case_date: $("#cd", root).value || null, ia_number: $("#ci", root).value.trim() || null,
+          ia_administrator: $("#ca", root).value.trim() || null, rep_id: cr.value || null, rep_name: cr.value ? null : (crn.value.trim() || null),
+          nature: $("#cn", root).value.trim() || null, punishment: $("#cp", root).value.trim() || null, narrative: $("#cx", root).value.trim() || null,
+          status: $("#cs", root).value, grievance_filed: g, grievance_number: g ? $("#cgn", root).value.trim() || null : null, grievance_outcome: g ? $("#cgo", root).value.trim() || null : null };
+        const newId = await busy(e.submitter, () => api.discipline.save(id, f));
+        toast(id ? "Changes saved" : "Case saved"); location.hash = "#/discipline/" + newId;
+      };
+    }
+  };
+}
+
+const histText = h => h.action === "created" ? "Created the case" : h.action === "note_added" ? "Added a note" : h.action === "file_added" ? `Attached ${h.changes?.name || "a file"}`
+  : h.action === "file_removed" ? `Removed ${h.changes?.name || "a file"}` : h.action === "deleted" ? "Deleted the case" : "Edited " + Object.keys(h.changes || {}).map(k => CASE_FIELDS[k] || k).join(", ");
+const kb = n => n > 1048576 ? (n / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round((n || 0) / 1024)) + " KB";
+
+async function viewCase(id) {
+  if (!isBoard()) return boardOnlyView("IA case");
+  const d = await api.discipline.get(id);
+  const c = d.case;
+  if (!c) return { title: "IA case", back: true, body: html`<div class="empty">This case wasn't found. It may have been deleted.</div>` };
+  const can = canEditCase(c);
+  const row = (k, v) => v ? html`<tr><td class="muted small" style="width:38%">${CASE_FIELDS[k]}</td><td>${v}</td></tr>` : "";
+  return {
+    title: c.ia_number || "IA case", back: true,
+    body: html`${confidential}
+      <div class="meta"><span class="badge ${c.status === "open" ? "b-open" : "b-closed"}">${c.status === "open" ? "Open" : "Closed"}</span>${c.grievance_filed ? html`<span class="badge b-gold">Grievance filed</span>` : ""}</div>
+      <h1>${c.member_name}</h1>
+      <div class="card"><table class="simple">${row("case_date", caseDate(c.case_date))}${row("ia_number", c.ia_number)}${row("ia_administrator", c.ia_administrator)}${row("rep_name", c.rep_name)}${row("nature", c.nature)}${row("punishment", c.punishment || (c.status === "open" ? "Pending" : ""))}</table></div>
+      <div class="section-title"><h2>Narrative</h2></div><div class="card"><div class="body">${c.narrative ? text(c.narrative) : html`<span class="muted">None written yet.</span>`}</div></div>
+      ${c.grievance_filed ? html`<div class="section-title"><h2>Grievance / appeal</h2></div><div class="card"><table class="simple">${row("grievance_number", c.grievance_number)}${row("grievance_outcome", c.grievance_outcome || "Pending")}</table></div>` : ""}
+      ${can ? html`<a class="btn btn-primary btn-block" href="#/discipline/${c.id}/edit">Edit case</a>` : html`<p class="hint center">Only ${c.rep_name || "the assigned rep"} or an administrator can change this case.</p>`}
+      <div class="section-title"><h2>Notes</h2><span class="small muted">${d.notes.length}</span></div>
+      ${d.notes.map(n => html`<div class="card"><div class="meta"><b>${nameOf(n.author_id)}</b><span>·</span><span>${fmtDate(n.created_at)}</span></div><div class="body">${text(n.body)}</div></div>`)}
+      ${can ? html`<form class="card" id="nf"><label for="nt">Add a dated note</label><textarea id="nt" required placeholder="e.g. Attended interview with the member. Next: meeting with the Undersheriff on Jan 8."></textarea>
+        <button class="btn btn-primary btn-block" style="margin-top:8px">Add note</button></form>` : d.notes.length ? "" : html`<div class="empty small">No notes.</div>`}
+      <div class="section-title"><h2>Files</h2><span class="small muted">${d.files.length}</span></div>
+      ${d.files.length ? html`<div class="card list">${d.files.map(f => html`<div class="item"><div class="icon-bubble">${I.doc}</div><div class="grow"><b>${f.name}</b><div class="small muted">${kb(f.size)} · ${nameOf(f.uploaded_by)} · ${ago(f.created_at)}</div></div>
+          <button class="btn btn-sm btn-ghost" data-open="${f.id}">Open</button>${can ? html` <button class="btn btn-sm btn-danger" data-rm="${f.id}">Remove</button>` : ""}</div>`)}</div>` : html`<div class="empty small">No files attached.</div>`}
+      ${can ? html`<label class="btn btn-ghost btn-block" style="margin-top:8px">${I.download} Attach a file (up to 50 MB)<input type="file" id="cfile" multiple hidden></label>
+        <p class="hint">IA notices, letters, PDFs, photos or recordings. Files are stored privately; only board members can open them.</p>` : ""}
+      <details class="card" style="margin-top:16px"><summary><b>History</b> <span class="small muted">(${d.history.length} changes)</span></summary>
+        <table class="simple" style="margin-top:8px">${d.history.map(h => html`<tr><td class="small nowrap">${fmtDate(h.at)}</td><td class="small"><b>${nameOf(h.actor_id)}</b>: ${histText(h)}
+          ${h.action === "edited" ? html`<div class="muted">${Object.entries(h.changes || {}).filter(([k]) => k !== "narrative").map(([k, [o, n]]) => `${CASE_FIELDS[k] || k}: "${o ?? ""}" → "${n ?? ""}"`).join(" · ")}${h.changes?.narrative ? " · Narrative rewritten" : ""}</div>` : ""}</td></tr>`)}</table></details>
+      ${isAdmin() ? html`<button class="btn btn-danger btn-block" id="cdel" style="margin-top:16px">Delete this case</button>` : ""}`,
+    mount(root) {
+      $("#nf", root)?.addEventListener("submit", async e => { e.preventDefault(); await busy(e.submitter, () => api.discipline.addNote(c.id, $("#nt", root).value.trim())); toast("Note added"); render(); });
+      $$("[data-open]", root).forEach(b => b.onclick = async () => { const f = d.files.find(x => String(x.id) === b.dataset.open); const url = await busy(b, () => api.discipline.fileUrl(f)); window.open(url, "_blank", "noopener"); });
+      $$("[data-rm]", root).forEach(b => b.onclick = async () => { const f = d.files.find(x => String(x.id) === b.dataset.rm); if (!await confirmBox("Remove this file?", f.name + " will be deleted. The case history records that it was removed.", "Remove", true)) return; await api.discipline.removeFile(f); toast("File removed"); render(); });
+      $("#cfile", root)?.addEventListener("change", async e => {
+        const files = [...e.target.files]; if (!files.length) return;
+        const big = files.find(f => f.size > 50 * 1048576); if (big) return toast(`${big.name} is over 50 MB.`);
+        toast(`Uploading ${files.length} file${files.length === 1 ? "" : "s"}…`, 60000);
+        try { for (const f of files) await api.discipline.upload(c.id, f); toast("Attached"); } catch (err) { toast(err.message || "Upload failed"); }
+        render();
+      });
+      $("#cdel", root)?.addEventListener("click", () => modal(html`<h2>Delete this IA case?</h2>
+          <p>${c.member_name}${c.ia_number ? " · " + c.ia_number : ""}. The case, its notes and its files are removed. <b>It can't be undone.</b> A copy of the case details stays in the case history for the record.</p>
+          <label for="dc">Type <b>DELETE</b> to confirm</label><input id="dc" autocomplete="off">
+          <div class="btn-row" style="margin-top:12px"><button class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-danger" id="dgo" disabled>Delete case</button></div>`,
+        (md, close) => { const go = $("#dgo", md); $("#dc", md).oninput = ev => go.disabled = ev.target.value.trim().toUpperCase() !== "DELETE";
+          go.onclick = async () => { await busy(go, () => api.discipline.remove(c.id, d.files)); close(); toast("Case deleted"); location.hash = "#/discipline"; }; }));
     }
   };
 }
