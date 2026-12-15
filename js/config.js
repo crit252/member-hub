@@ -15,10 +15,10 @@ window.APP_CONFIG = {
 
   // From Supabase → Project Settings → API.
   // Leave both blank to run the app in DEMO MODE (fake data, nothing saved online).
-  supabaseUrl: "",
-  supabaseAnonKey: "",
+  supabaseUrl: "https://dzhhcdspjefxkfnipgrl.supabase.co",
+  supabaseAnonKey: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImR6aGhjZHNwamVmeGtmbmlwZ3JsIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTczMzc5MzQsImV4cCI6MjExMjkxMzkzNH0.TA1MhK82st3f9EtegemTd_Vj--rgpF-jycVTiJf1cMM",
 
   // Optional: push notifications. Generate this in the app under
   // More → Admin → Notifications setup, then paste the PUBLIC key here.
-  vapidPublicKey: ""
+  vapidPublicKey: "BG02XwkZ3CfWEGeuqqTcQpSMnpTqR-7XSrOaxFc9s8LjROqiui305ka3RjSDwNW-TZOIMax88eMciaQ2Mp4axHE"
 };
