@@ -296,3 +296,16 @@ img.logo { object-fit: contain; filter: drop-shadow(0 1px 2px rgba(0,0,0,.35)); 
 .callout-soft .item { border: 0; }
 .badge-stack { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
 .preview-bar { background: #7c3aed; color: #fff; } .preview-bar select, .preview-bar button { background: #fff; color: #2e1065; }
+
+/* Board only: at-a-glance numbers, slim all-clear, even button row */
+.bz-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 0 0 12px; }
+.bz-stats a { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 2px; padding: 10px 4px; border-radius: 12px; background: var(--card); border: 1px solid var(--line); color: inherit; text-decoration: none; }
+.bz-stats b { font-size: 24px; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.bz-stats span { font-size: 11px; line-height: 1.2; color: var(--muted); }
+.bz-stats a.hot { border-color: var(--red); } .bz-stats a.hot b { color: var(--red); }
+.bz-stats a.warm { border-color: var(--gold); } .bz-stats a.warm b { color: var(--gold); }
+.bz-clear { display: flex; align-items: center; gap: 6px; padding: 10px 12px; margin: 0 0 12px; border-radius: 12px; background: var(--green-soft); color: var(--green); font-size: 14px; }
+.bz-clear svg { width: 18px; height: 18px; flex: none; }
+.bz-tiles.four { grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.bz-tiles.four .tile { padding-left: 4px; padding-right: 4px; font-size: 12px; }
+.board-zone-head .grow { flex: 1; }

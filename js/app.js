@@ -397,6 +397,7 @@ async function viewHome() {
     isBoard() ? api.threads.list().catch(() => []) : [], isBoard() ? api.inviteRequests.list().catch(() => []) : [], isAdmin() ? api.posts.pending().catch(() => []) : []]);
   const [iaAsks, iaMine, iaSoon] = isBoard() ? await Promise.all([api.discipline.myRequests().catch(() => []), api.discipline.myUncovered().catch(() => []), api.discipline.upcoming().catch(() => [])]) : [[], [], []];
   const myIA = iaSoon.filter(c => c.rep_id === S.me.id && new Date(c.interview_at) >= new Date(Date.now() - 2 * 36e5));
+  const openCases = isBoard() ? (await api.discipline.list().catch(() => [])).filter(c => c.status === "open").length : 0;
   const seenKey = "joinedSeen:" + S.me.id, seenAt = +localStorage.getItem(seenKey) || 0;
   const joined = isAdmin() ? (await api.admin.members().catch(() => [])).filter(m => m.id !== S.me.id && m.created_at && Date.now() - new Date(m.created_at) < 7 * 864e5 && new Date(m.created_at) > seenAt) : [];
   const iaNobody = iaMine.filter(c => !(c.ia_rep_requests || []).some(r => r.response === "pending"));
@@ -418,8 +419,14 @@ async function viewHome() {
       ${pushOff ? html`<div class="card install"><div class="row"><div class="icon-bubble">${I.bell}</div><div class="grow"><b>Turn on notifications</b><div class="small muted">Get alerted when a vote opens or the board replies.</div></div><a class="btn btn-sm btn-primary" href="#/notifications">Turn on</a></div></div>` : ""}
       ${waiting.map(p => html`<div class="card callout"><div class="small" style="opacity:.8">VOTE OPEN · closes in ${until(p.closes_at)}</div><h2 style="margin:6px 0 12px">${p.title}</h2><a class="btn btn-sm" href="#/votes/${p.id}">Cast your secret ballot</a></div>`)}
       ${isBoard() ? html`<section class="board-zone" aria-label="Board only">
-        <div class="board-zone-head">${I.lock}<b>Board only</b><span>Visible to board members and administrators</span></div>
-        <div class="card needs"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Needs a response</h2><span class="badge ${needCount ? "b-rejected" : "b-open"}">${needCount || "All clear"}</span></div>
+        <div class="board-zone-head">${I.lock}<b>Board only</b><span class="grow">Visible to board members and administrators</span></div>
+        <div class="bz-stats">
+          <a href="#bz-needs" data-jump class="${needCount ? "hot" : ""}"><b>${needCount}</b><span>Need response</span></a>
+          <a href="#/discipline"><b>${openCases}</b><span>Open IA cases</span></a>
+          <a href="${myIA.length ? "#/discipline/" + myIA[0].id : "#/discipline"}" class="${myIA.length ? "warm" : ""}"><b>${myIA.length}</b><span>${myIA.length ? "My IA · " + new Date(myIA[0].interview_at).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "My IAs"}</span></a>
+          <a href="#/votes"><b>${polls.filter(p => p.status === "open").length}</b><span>Open votes</span></a>
+        </div>
+        ${needCount || joined.length ? html`<div class="card needs" id="bz-needs"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Needs a response</h2><span class="badge ${needCount ? "b-rejected" : "b-open"}">${needCount || "All clear"}</span></div>
         <div class="list needs-list">${iaAsks.map(r => html`<div class="item" style="flex-wrap:wrap"><div class="icon-bubble">${I.lock}</div><a class="grow" href="#/discipline/${r.case_id}" style="color:inherit;text-decoration:none"><b>IA needs a rep. Can you cover?</b><div class="small muted">${iaWhen(r.ia_cases?.interview_at)}${r.ia_cases?.nature ? " · " + r.ia_cases.nature : ""}</div></a>
             <div class="btn-row" style="width:100%;justify-content:flex-end"><button class="btn btn-sm btn-ghost" data-cant="${r.case_id}">Can't make it</button><button class="btn btn-sm btn-primary" data-can="${r.case_id}">${I.check} I can cover</button></div></div>`)}
           ${iaNobody.map(c => html`<a class="item" href="#/discipline/${c.id}"><div class="icon-bubble">${I.lock}</div><div class="grow"><b>No one asked can cover an IA</b><div class="small muted">${iaWhen(c.interview_at)} · Tap to ask more board members</div></div>${I.chev}</a>`)}
@@ -428,12 +435,12 @@ async function viewHome() {
         ${reqWaiting.length ? html`<a class="item" href="#/admin/requests"><div class="icon-bubble">${I.key}</div><div class="grow"><b>${reqWaiting.length} invite request${reqWaiting.length === 1 ? "" : "s"}</b><div class="small muted">Approve or decline</div></div>${I.chev}</a>` : ""}
         ${pending.length ? html`<a class="item" href="#/admin/moderation"><div class="icon-bubble">${I.community}</div><div class="grow"><b>${pending.length} post${pending.length === 1 ? "" : "s"} to approve</b></div>${I.chev}</a>` : ""}
         ${joined.length ? html`<div class="item"><a class="grow" href="#/admin/members" style="display:flex;gap:12px;align-items:center;color:inherit;text-decoration:none"><div class="icon-bubble">${I.people}</div><div class="grow"><b>${joined.length} new member${joined.length === 1 ? "" : "s"} joined this week</b><div class="small muted">${joined.slice(0, 3).map(m => m.full_name).join(", ")}${joined.length > 3 ? "…" : ""}</div></div></a><button type="button" class="btn btn-sm btn-ghost" id="joinedOk" aria-label="Dismiss new member notice">Dismiss</button></div>` : ""}</div>
-        ${needCount ? "" : html`<p class="small muted" style="margin:6px 0 0">${I.check} No member messages or requests waiting.</p>`}</div>
-        <div class="card"><div class="row" style="justify-content:space-between"><h2 style="margin:0">My IA interviews</h2><span class="badge ${myIA.length ? "b-gold" : "b-closed"}">${myIA.length}</span></div>
-          ${myIA.length ? html`<div class="list needs-list">${myIA.map(c => html`<a class="item" href="#/discipline/${c.id}"><div class="icon-bubble">${I.lock}</div><div class="grow"><b>${iaWhen(c.interview_at)}</b><div class="small muted">${c.member_name || "Member"}${c.nature ? " · " + c.nature : ""}${c.interview_location ? " · " + c.interview_location : ""}</div></div>${I.chev}</a>`)}</div>`
-            : html`<p class="small muted" style="margin:6px 0 0">You're not scheduled to represent anyone. When you accept an IA, it shows here.</p>`}</div>
+        ${needCount ? "" : html`<p class="small muted" style="margin:6px 0 0">${I.check} No member messages or requests waiting.</p>`}</div>`
+          : html`<div class="bz-clear" id="bz-needs">${I.check} <b>All clear.</b> No messages or requests waiting.</div>`}
+        ${myIA.length ? html`<div class="card"><div class="row" style="justify-content:space-between"><h2 style="margin:0">My IA interviews</h2><span class="badge b-gold">${myIA.length}</span></div>
+          <div class="list needs-list">${myIA.map(c => html`<a class="item" href="#/discipline/${c.id}"><div class="icon-bubble">${I.lock}</div><div class="grow"><b>${iaWhen(c.interview_at)}</b><div class="small muted">${c.member_name || "Member"}${c.nature ? " · " + c.nature : ""}${c.interview_location ? " · " + c.interview_location : ""}</div></div>${I.chev}</a>`)}</div></div>` : ""}
         <a class="btn btn-primary btn-block invite-cta" href="#/admin/invites">${I.key} Invite a member</a>
-        <div class="tiles">
+        <div class="tiles bz-tiles ${isAdmin() ? "four" : ""}">
           ${tileBtn("#/ask", I.doc, "Ask the Contract")}
           ${tileBtn("#/discipline", I.lock, "Discipline")}
           ${tileBtn("#/admin/members", I.people, "Members & requests", reqWaiting.length)}
@@ -462,6 +469,7 @@ async function viewHome() {
           ${isBoard() ? html`<div class="btn-row" style="margin-top:10px"><button class="btn btn-sm btn-ghost" data-pin="${a.id}" data-v="${a.pinned ? "" : "1"}">${a.pinned ? "Unpin" : "Pin to top"}</button><button class="btn btn-sm btn-danger" data-del="${a.id}">Delete</button></div>` : ""}
         </article>`) : html`<div class="empty">No announcements yet.</div>`}`,
     mount(root) {
+      $$("[data-jump]", root).forEach(a => a.onclick = e => { e.preventDefault(); $("#bz-needs", root)?.scrollIntoView({ behavior: "smooth", block: "center" }); });
       $("#joinedOk", root)?.addEventListener("click", () => { localStorage.setItem(seenKey, Date.now()); toast("Dismissed"); render(); });
       $$("[data-can]", root).forEach(b => b.onclick = () => answerRep(b.dataset.can, true, b));
       $$("[data-cant]", root).forEach(b => b.onclick = () => answerRep(b.dataset.cant, false, b));
