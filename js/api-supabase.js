@@ -144,6 +144,7 @@ export const api = {
   admin: {
     async members() { return check(await sb.from("profiles").select("*").order("full_name")); },
     async updateMember(id, role, active, title) { check(await sb.rpc("update_member", { p_id: id, p_role: role, p_active: active, p_title: title || null })); },
+    async deleteMember(id) { check(await sb.rpc("delete_member", { p_id: id })); },
     async invites() { return check(await sb.from("invite_codes").select("*").order("created_at", { ascending: false }).limit(2000)); },
     async createInvites({ count, people, days }) {
       return check(await sb.rpc("create_invites", { p_count: count || 0, p_people: people || [], p_days_valid: days || null }));

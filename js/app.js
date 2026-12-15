@@ -1096,7 +1096,7 @@ function device(ua) {
   return { label: br ? `${generic}, ${br}` : generic, mobile: /iPhone|iPad|Android/.test(ua) };
 }
 const kindLabel = k => ({ sign_in: "Signed in", sign_out: "Signed out", app_open: "Used the app", account_created: "Account created", password_changed: "Changed password",
-  password_reset_requested: "Asked for password reset", vote_link_requested: "Asked for a voting link", signed_out_by_officer: "Signed out everywhere (by you)" }[k] || k);
+  password_reset_requested: "Asked for password reset", account_deleted: "Account deleted", vote_link_requested: "Asked for a voting link", signed_out_by_officer: "Signed out everywhere (by you)" }[k] || k);
 const methodLabel = m => ({ password: "password", otp: "email link", magiclink: "email link", recovery: "password-reset link" }[m] || m || "");
 
 function secAnalyze(d) {
@@ -1135,8 +1135,8 @@ async function viewSecurity() {
   if (!S.secOfficer) return { title: "Not found", back: true, body: html`<div class="empty">This page isn't available.</div>` };
   const d = await api.security.data(90);
   const A = secAnalyze(d);
-  const who = id => A.byUser.get(id)?.name || "Unknown account";
-  const evRow = e => html`<tr data-u="${e.user_id || ""}"><td class="nowrap">${fmtDate(e.at)}</td><td><b>${who(e.user_id)}</b><div class="small muted">${kindLabel(e.kind)}${e.detail?.method ? " · " + methodLabel(e.detail.method) : ""}</div></td>
+  const who = (id, e) => A.byUser.get(id)?.name || e?.detail?.name || "Deleted account";
+  const evRow = e => html`<tr data-u="${e.user_id || ""}"><td class="nowrap">${fmtDate(e.at)}</td><td><b>${who(e.user_id, e)}</b><div class="small muted">${kindLabel(e.kind)}${e.detail?.method ? " · " + methodLabel(e.detail.method) : ""}</div></td>
     <td class="small">${e.ua ? device(e.ua).label : ""}${e.detail?.app === true ? " (app)" : ""}<div class="muted">${e.ip || ""}</div></td></tr>`;
   const userRow = u => html`<button class="item" data-u="${u.id}"><div class="grow"><b>${u.name}</b>${u.active ? "" : html` <span class="badge b-rejected">Disabled</span>`}
       <div class="small muted">${u.last ? "Last seen " + ago(u.last) : "Not seen in 90 days"} · ${u.devices.size} device${u.devices.size === 1 ? "" : "s"} · ${u.sessions.length} open session${u.sessions.length === 1 ? "" : "s"}</div></div>${I.chev}</button>`;
@@ -1265,12 +1265,35 @@ async function viewAdminMembers() {
           <form id="f"><label for="r">Role</label><select id="r">${["member", "board", "admin"].map(r => html`<option value="${r}" ${m.role === r ? "selected" : ""}>${roleLabel(r)}</option>`)}</select>
           <label for="t">Title <span class="muted">(optional)</span></label><input id="t" value="${m.title || ""}" placeholder="e.g. Steward, Treasurer">
           <label class="check"><input type="checkbox" id="a" ${m.active ? "checked" : ""}> Active member (can sign in and vote)</label>
-          <div class="hint">Unchecking this blocks access right away, for example if someone leaves the unit. Their past votes still count.</div>
-          <div class="btn-row" style="margin-top:12px"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary">Save</button></div></form>`,
-          (md, close) => $("#f", md).onsubmit = async e => { e.preventDefault(); await busy(e.submitter, () => api.admin.updateMember(m.id, $("#r", md).value, $("#a", md).checked, $("#t", md).value.trim())); close(); toast("Saved"); (await api.directoryNames()).forEach(n => S.names.set(n.id, n)); render(); });
+          <div class="hint">Unchecking this blocks access right away and signs them out of every device, for example if someone leaves the unit. Their past votes still count. You can turn them back on later.</div>
+          <div class="btn-row" style="margin-top:12px"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary">Save</button></div></form>
+          ${m.id !== S.me.id ? html`<div class="section-title" style="margin-top:18px"><h2>More actions</h2></div><div class="btn-row">
+            ${S.secOfficer ? html`<button type="button" class="btn btn-sm btn-ghost" id="mso">Sign out everywhere</button>` : ""}
+            <button type="button" class="btn btn-sm btn-danger" id="mdel">Delete member</button></div>` : ""}`,
+          (md, close) => {
+          $("#mso", md)?.addEventListener("click", async () => {
+            if (!await confirmBox(`Sign ${m.full_name} out everywhere?`, "Every device they're signed in on will be signed out. They can sign in again with their password. A device that was already open can keep working for up to an hour; uncheck Active member to block them completely.", "Sign out everywhere", true)) return;
+            const n = await api.security.signOut(m.id); close(); toast(`Signed out of ${n} session${n === 1 ? "" : "s"}`);
+          });
+          $("#mdel", md)?.addEventListener("click", () => { close(); deleteMemberDialog(m); });
+          $("#f", md).onsubmit = async e => { e.preventDefault(); await busy(e.submitter, () => api.admin.updateMember(m.id, $("#r", md).value, $("#a", md).checked, $("#t", md).value.trim())); close(); toast("Saved"); (await api.directoryNames()).forEach(n => S.names.set(n.id, n)); render(); };
+          });
       });
     }
   };
+}
+
+function deleteMemberDialog(m) {
+  modal(html`<h2>Delete ${m.full_name}?</h2>
+    <p>This permanently removes their account: login, profile, private messages to the board, and community posts. <b>It can't be undone.</b></p>
+    <p class="small muted">Ballots they already cast stay counted, and the voter list will show "Former member". Their email is freed, so you can invite them again later with a new code. If they might come back, uncheck <b>Active member</b> instead.</p>
+    <label for="dc">Type <b>DELETE</b> to confirm</label><input id="dc" autocomplete="off" autocapitalize="characters">
+    <div class="btn-row" style="margin-top:12px"><button class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-danger" id="dgo" disabled>Delete member</button></div>`,
+    (md, close) => {
+      const go = $("#dgo", md);
+      $("#dc", md).oninput = e => go.disabled = e.target.value.trim().toUpperCase() !== "DELETE";
+      go.onclick = async () => { await busy(go, () => api.admin.deleteMember(m.id)); close(); S.names.delete(m.id); toast(`${m.full_name} was deleted`); render(); };
+    });
 }
 
 let inviteFilter = "unused";

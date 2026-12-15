@@ -69,12 +69,24 @@ create table if not exists public.polls (
 -- WHO voted (one row per member per poll). Never stores the choice.
 create table if not exists public.poll_voters (
   poll_id   uuid not null references public.polls(id) on delete cascade,
-  -- "restrict": a member who has voted can't be deleted (deactivate them instead),
+  -- "set null": if a member who voted is deleted, their line stays (as a former member),
   -- so past turnout numbers always match the ballots counted.
-  user_id   uuid not null references public.profiles(id) on delete restrict,
+  user_id   uuid references public.profiles(id) on delete set null,
   receipt   text not null,
-  primary key (poll_id, user_id)
+  constraint poll_voters_once unique (poll_id, user_id)
 );
+-- Upgrade older installs (which blocked deleting anyone who had voted).
+do $$ begin
+  if exists (select 1 from pg_constraint where conname = 'poll_voters_pkey') then
+    alter table public.poll_voters drop constraint poll_voters_pkey;
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'poll_voters_once') then
+    alter table public.poll_voters add constraint poll_voters_once unique (poll_id, user_id);
+  end if;
+  alter table public.poll_voters alter column user_id drop not null;
+  alter table public.poll_voters drop constraint if exists poll_voters_user_id_fkey;
+  alter table public.poll_voters add constraint poll_voters_user_id_fkey foreign key (user_id) references public.profiles(id) on delete set null;
+end $$;
 
 -- HOW MANY votes each option got. Never stores who.
 create table if not exists public.poll_tallies (
@@ -317,6 +329,8 @@ begin
     raise exception 'You cannot remove the last administrator.';
   end if;
   update public.profiles set role = p_role, active = p_active, title = nullif(trim(p_title),'') where id = p_id;
+  -- Disabling someone also signs them out of every device.
+  if old.active and not p_active then delete from auth.sessions where user_id = p_id; end if;
   if p_active and p_role in ('board','admin') then
     perform public.ensure_board_listing(p_id);
     update public.board_directory set title = nullif(trim(p_title),'') where profile_id = p_id and p_title is not null;
@@ -493,8 +507,8 @@ $$;
 -- Admin: list of members who have voted (a "sign-in sheet"; choices are not stored).
 create or replace function public.poll_voter_list(p_id uuid) returns table(full_name text, badge_number text)
 language sql stable security definer set search_path = public as $$
-  select pr.full_name, pr.badge_number from public.poll_voters v join public.profiles pr on pr.id = v.user_id
-  where v.poll_id = p_id and public.is_admin() order by pr.full_name
+  select coalesce(pr.full_name, 'Former member (account deleted)'), pr.badge_number from public.poll_voters v left join public.profiles pr on pr.id = v.user_id
+  where v.poll_id = p_id and public.is_admin() order by 1
 $$;
 
 -- ---------------------------------------------------------------------
@@ -932,6 +946,27 @@ create or replace function public.vote_link_fresh() returns boolean language sql
       and (a ->> 'timestamp')::bigint >= extract(epoch from now())::bigint - 1800)
 $$;
 grant execute on function public.vote_link_fresh() to authenticated;
+
+-- Delete a member for good (administrators). Removes their login, profile, private
+-- messages and posts. Ballots they cast stay counted (voter list shows "Former member").
+create or replace function public.delete_member(p_id uuid) returns void
+language plpgsql security definer set search_path = public as $$
+declare old public.profiles%rowtype;
+begin
+  if not public.is_admin() then raise exception 'Only an administrator can delete members.'; end if;
+  if p_id = auth.uid() then raise exception 'You can''t delete your own account.'; end if;
+  select * into old from public.profiles where id = p_id;
+  if not found then raise exception 'Member not found.'; end if;
+  if old.role = 'admin' and old.active and (select count(*) from public.profiles where role = 'admin' and active) <= 1 then
+    raise exception 'You cannot delete the last administrator.';
+  end if;
+  insert into public.security_events(user_id, kind, detail)
+  values (null, 'account_deleted', jsonb_build_object('name', old.full_name, 'email', old.email, 'badge', old.badge_number, 'by', auth.uid()));
+  perform public.log_action('member.deleted', jsonb_build_object('member', old.full_name, 'badge', old.badge_number));
+  delete from auth.users where id = p_id;
+end $$;
+revoke execute on function public.delete_member(uuid) from public, anon;
+grant execute on function public.delete_member(uuid) to authenticated;
 
 -- Give every current board member/admin a directory listing they can edit.
 do $$ begin perform public.ensure_board_listing(id) from public.profiles where active and role in ('board','admin'); end $$;

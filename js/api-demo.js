@@ -228,6 +228,13 @@ export const api = {
       need(!(p.role === "admin" && (role !== "admin" || !active) && db.profiles.filter(x => x.role === "admin" && x.active).length <= 1), "You cannot remove the last administrator.");
       log("member.updated", { member: p.full_name, role: p.role + " → " + role }); Object.assign(p, { role, active, title }); save();
     },
+    async deleteMember(id) {
+      need(isAdmin(), "Only an administrator can delete members."); need(id !== db.me, "You can't delete your own account.");
+      const p = db.profiles.find(x => x.id === id); log("member.deleted", { member: p.full_name });
+      db.profiles = db.profiles.filter(x => x.id !== id); db.board = db.board.filter(b => b.profile_id !== id);
+      db.threads = db.threads.filter(t => t.member_id !== id); db.posts = db.posts.filter(x => x.author_id !== id);
+      db.voters.forEach(v => { if (v.user_id === id) v.user_id = null; }); save();
+    },
     async invites() { return wait(db.invites); },
     async createInvites({ count, people }) {
       const made = [...(people || []).map(p => ({ code: code(), full_name: p.full_name, badge_number: p.badge_number, role: p.role || "member" })), ...Array.from({ length: count || 0 }, () => ({ code: code(), full_name: null, badge_number: null, role: "member" }))]

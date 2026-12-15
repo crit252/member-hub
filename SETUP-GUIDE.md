@@ -240,6 +240,13 @@ Members are told in **More → How voting & privacy work** that sign-ins, device
 
 ---
 
+### Removing someone
+
+In **Admin panel → Members & roles**, tap the person:
+- **Uncheck Active member** to block them right away and sign them out of every device. Use this if they might come back; you can turn them on again later.
+- **Delete member** (type DELETE to confirm) permanently removes their login, profile, private board messages and community posts. Ballots they cast stay counted; the voter list shows "Former member". Their email is freed for a future invite.
+- **Sign out everywhere** (security officer only) ends their sessions without blocking them, for example after a lost phone.
+
 ## How the secret ballot works (for the board's records)
 
 - Only active members who signed up with a one-time invite code can vote, and each member can vote once per motion. The database enforces this, not just the app.
