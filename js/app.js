@@ -98,6 +98,8 @@ document.title = C.appName;
 
 async function boot() {
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+  const linkErr = /error_code=otp_expired|error=access_denied/.test(location.hash);
+  const voteId = new URLSearchParams(location.search).get("vote");
   S.session = await api.init(async (event, session) => {
     if (event === "PASSWORD_RECOVERY") { S.recovery = true; }
     const was = !!S.session; S.session = session;
@@ -105,8 +107,18 @@ async function boot() {
     if (!was || event === "SIGNED_IN" || event === "USER_UPDATED") { await loadMe(); render(); }
   });
   if (S.session) await loadMe();
+  // Arriving from an emailed voting link: open that vote.
+  if (voteId && /^[0-9a-f-]{8,40}$/i.test(voteId)) history.replaceState(null, "", location.pathname + "#/votes/" + voteId);
+  else if (linkErr) history.replaceState(null, "", location.pathname + "#/votes");
   addEventListener("hashchange", render);
+  addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") logOpen(); });
   render();
+  if (linkErr) toast("That voting link has expired or was already used. Request a new one from the vote.", 6000);
+}
+// Security record of app use (time, device, IP). The server keeps at most one per 10 minutes per device.
+function logOpen() {
+  if (!S.me?.active) return;
+  api.security.log("app_open", { app: isStandalone(), screen: `${screen.width}x${screen.height}`, tz: Intl.DateTimeFormat().resolvedOptions().timeZone || "" });
 }
 
 async function loadMe() {
@@ -115,6 +127,8 @@ async function loadMe() {
     if (S.me?.active) {
       (await api.directoryNames()).forEach(n => S.names.set(n.id, n));
       resubscribePush();
+      S.secOfficer = await api.security.isOfficer();
+      logOpen();
     }
   } catch (e) { console.error(e); S.me = null; }
 }
@@ -145,7 +159,8 @@ const ROUTES = [
   [/^#\/more$/, () => viewMore()], [/^#\/card$/, () => viewCard()], [/^#\/docs$/, () => viewDocs()], [/^#\/directory$/, () => viewDirectory()],
   [/^#\/notifications$/, () => viewNotifications()], [/^#\/about$/, () => viewAbout()], [/^#\/profile$/, () => viewProfile()], [/^#\/install$/, () => viewInstall()],
   [/^#\/admin$/, () => viewAdmin()], [/^#\/admin\/members$/, () => viewAdminMembers()], [/^#\/admin\/invites$/, () => viewAdminInvites()],
-  [/^#\/admin\/moderation$/, () => viewModeration()], [/^#\/admin\/audit$/, () => viewAudit()], [/^#\/admin\/push$/, () => viewPushSetup()]
+  [/^#\/admin\/moderation$/, () => viewModeration()], [/^#\/admin\/audit$/, () => viewAudit()], [/^#\/admin\/push$/, () => viewPushSetup()],
+  [/^#\/security$/, () => viewSecurity()]
 ];
 const TAB_OF = h => h.startsWith("#/votes") ? "votes" : (h.startsWith("#/board") || h.startsWith("#/ask")) ? "ask" : h.startsWith("#/community") ? "community" : (h === "" || h === "#/" || h.startsWith("#/home")) ? "home" : "more";
 
@@ -195,7 +210,7 @@ function renderAuth() {
   app.innerHTML = rend(html`${demoBar()}<div class="auth">
     <div class="brand">${I.logo}<h1>${C.appName}</h1><p>${C.unitName}</p></div>
     <div class="panel" id="panel"></div>
-    <div class="trust"><span>${I.lock} Members only</span><span>${I.shield} Secret ballot voting</span><span>${I.check} No ads, no tracking</span></div>
+    <div class="trust"><span>${I.lock} Members only</span><span>${I.shield} Secret ballot voting</span><span>${I.check} No ads, never sold</span></div>
   </div>`);
   bindDemo();
   const panel = $("#panel");
@@ -364,8 +379,10 @@ async function viewVotes() {
   };
 }
 
+const maskEmail = e => { const [u, d] = String(e || "").split("@"); return d ? u.slice(0, 1) + "•••@" + d : "your email"; };
 async function viewPoll(id) {
-  const polls = await api.polls.list();
+  const [polls, settings] = await Promise.all([api.polls.list(), api.ask.settings().catch(() => ({}))]);
+  const needLink = settings.vote_email_link === true && !api.voteLink.fresh();
   const p = polls.find(x => x.id === id);
   if (!p) return { title: "Vote", back: true, body: html`<div class="empty">This vote wasn't found.</div>` };
   let body;
@@ -383,8 +400,15 @@ async function viewPoll(id) {
   } else if (p.my_receipt) {
     body = html`<div class="card center"><div style="font-size:42px">🗳️</div><h2>Your ballot is in</h2><p class="muted">Your vote was counted. Nobody can see how you voted. Results appear here when voting closes ${fmtDate(p.closes_at)}.</p>
       <p class="small muted">Your receipt</p><div class="receipt">${p.my_receipt}</div></div>`;
+  } else if (needLink) {
+    body = html`<div class="card center" id="vl"><div style="font-size:42px">✉️</div><h2>Get your voting link</h2>
+      <p class="muted">For security, you vote from a one-time link we email you. That proves it's really you, even if someone else knows your password.</p>
+      <button class="btn btn-gold btn-block" id="sendLink">Email me my voting link</button>
+      <p class="small muted" style="margin-top:10px">The link works for 30 minutes and only for you. Don't forward it.</p></div>`;
   } else {
-    body = html`<form class="card" id="vf"><h3>Your choice</h3>
+    const until = api.voteLink.expiresAt();
+    body = html`${settings.vote_email_link === true && until ? html`<p class="small muted center">${I.check} Voting link verified · works until ${until.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</p>` : ""}
+      <form class="card" id="vf"><h3>Your choice</h3>
       ${p.options.map((o, i) => html`<label class="option"><input type="radio" name="opt" value="${i}" required> ${o}</label>`)}
       <div class="secret-seal">${I.lock}<div>Your choice is added to the count anonymously. Once you submit, it can't be changed.</div></div>
       <button class="btn btn-gold btn-block">Submit secret ballot</button></form>`;
@@ -402,12 +426,29 @@ async function viewPoll(id) {
         <p class="hint">The voter list shows names only. Choices are never stored with names.</p>` : ""}`,
     mount(root) {
       $$(".option input", root).forEach(r => r.onchange = () => $$(".option", root).forEach(o => o.classList.toggle("sel", o.contains(r) ? r.checked : false)));
+      const vl = $("#vl", root);
+      if (vl) {
+        const send = async btn => {
+          const email = await busy(btn, () => api.voteLink.request(p.id, appUrl() + "?vote=" + encodeURIComponent(p.id)));
+          vl.innerHTML = rend(html`<div style="font-size:42px">📬</div><h2>Check your email</h2>
+            <p>We sent your voting link to <b>${maskEmail(email)}</b>.</p>
+            <p class="muted small">Open the email on this phone or computer and tap <b>Open my ballot</b>. The link works for 30 minutes. Can't find it? Check your spam or junk folder.</p>
+            ${isIOS() && isStandalone() ? html`<p class="muted small">On iPhone the link opens in Safari. That's fine: vote there.</p>` : ""}
+            ${DEMO ? html`<button class="btn btn-primary btn-block" id="demoOpen">Demo: open the emailed link</button>` : ""}
+            <button class="btn btn-ghost btn-block" id="resend" disabled style="margin-top:8px">Send a new link (wait 60s)</button>`);
+          const rb = $("#resend", vl); let n = 60;
+          const tick = setInterval(() => { n--; if (!rb.isConnected) return clearInterval(tick); if (n <= 0) { clearInterval(tick); rb.disabled = false; rb.textContent = "Send a new link"; } else rb.textContent = `Send a new link (wait ${n}s)`; }, 1000);
+          rb.onclick = () => send(rb).catch(() => {});
+          $("#demoOpen", vl)?.addEventListener("click", () => { api.voteLink.demoOpen(); toast("Voting link opened"); render(); });
+        };
+        $("#sendLink", vl).onclick = e => send(e.currentTarget).catch(() => {});
+      }
       const vf = $("#vf", root);
       if (vf) vf.onsubmit = async e => {
         e.preventDefault(); const sel = vf.querySelector("input:checked"); if (!sel) return;
         const choice = p.options[+sel.value];
         if (!await confirmBox("Submit your ballot?", `You are voting: “${choice}”. This can't be changed after you submit.`, "Submit ballot")) return;
-        const r = await busy(e.submitter, () => api.polls.vote(p.id, +sel.value));
+        const r = await busy(e.submitter, () => api.polls.vote(p.id, +sel.value)).catch(err => { if (/voting link/.test(err.message)) render(); throw err; });
         toast("Ballot recorded · receipt " + r.receipt, 4000); render();
       };
       $("#who", root)?.addEventListener("click", async () => {
@@ -794,6 +835,7 @@ function viewMore() {
         ${isBoard() ? item("#/ask/log", I.people, "Questions asked in Ask the Contract") : ""}
         ${item("#/about", I.shield, "How voting & privacy work")}
       </div>
+      ${S.secOfficer ? html`<div class="card list">${item("#/security", I.lock, html`<b>Security monitor</b><div class="small muted">Only you can see this</div>`)}</div>` : ""}
       ${isAdmin() ? html`<div class="card list">${item("#/admin", I.gear, html`<b>Admin panel</b>`, S.counts.mod ? html`<span class="pip badge b-rejected">${S.counts.mod}</span>` : "")}</div>` : ""}
       <div class="card list">
         ${item("#/profile", I.user, "Edit my profile & password")}
@@ -944,6 +986,7 @@ function viewAbout() {
         <li>Results are hidden from everyone, including the board and administrators, until voting closes. That prevents early influence.</li>
         <li>Once a vote is published, its wording and choices can't be edited. Votes with ballots can't be deleted. Every admin action is recorded in a permanent audit log.</li>
         <li>You get a receipt code to confirm your ballot was counted.</li>
+        <li>To vote, you open a one-time link sent to the email on your account. That proves it's really you and not someone who learned your password. The link works for 30 minutes.</li>
       </ol></div>
       <div class="card"><h2>${I.lock} Your privacy</h2>
       <ul style="padding-left:20px;margin:0">
@@ -951,7 +994,8 @@ function viewAbout() {
         <li>Other members see only your name. Your email, phone, and badge number are visible only to board members.</li>
         <li>"Ask the Board" messages are visible only to you and the board.</li>
         <li>Community posts are reviewed by an administrator before other members see them.</li>
-        <li>No ads. No tracking. Your information is never sold or shared.</li>
+        <li>No ads. Your information is never sold or shared.</li>
+        <li>To protect accounts, the app keeps a security record of sign-ins and app use: the time, the type of device, and the internet (IP) address. It's used only to spot someone using an account that isn't theirs, and it is deleted after about 13 months. It never includes how you voted.</li>
         <li>All data is sent over an encrypted (HTTPS) connection.</li>
       </ul></div>
       <p class="small muted">This app is meant for routine union business such as motions, bylaw votes, and surveys. Officer elections and contract ratification may have extra legal or constitutional requirements. The board may run those through an independent election service.</p>`
@@ -1042,12 +1086,116 @@ async function viewNotifications() {
 }
 
 // =====================================================================
+//  SECURITY MONITOR (only accounts in security_officers; enforced by the server)
+// =====================================================================
+function device(ua) {
+  ua = ua || "";
+  const os = /iPhone/.test(ua) ? "iPhone" : /iPad/.test(ua) ? "iPad" : /Android/.test(ua) ? (ua.match(/Android[^;)]*;\s*([^;)]+?)(?:\sBuild|\))/)?.[1]?.trim() || "Android") : /Windows/.test(ua) ? "Windows PC" : /CrOS/.test(ua) ? "Chromebook" : /Macintosh/.test(ua) ? "Mac" : /Linux/.test(ua) ? "Linux" : ua ? "Other device" : "Unknown device";
+  const br = /Edg/.test(ua) ? "Edge" : /SamsungBrowser/.test(ua) ? "Samsung Internet" : /FxiOS|Firefox/.test(ua) ? "Firefox" : /CriOS|Chrome/.test(ua) ? "Chrome" : /Safari/.test(ua) ? "Safari" : "";
+  const generic = /iPhone|iPad|Windows|Chromebook|Mac|Linux|device/.test(os) ? os : /^(K|Android)$/.test(os) ? "Android phone" : `Android phone (${os})`;
+  return { label: br ? `${generic}, ${br}` : generic, mobile: /iPhone|iPad|Android/.test(ua) };
+}
+const kindLabel = k => ({ sign_in: "Signed in", sign_out: "Signed out", app_open: "Used the app", account_created: "Account created", password_changed: "Changed password",
+  password_reset_requested: "Asked for password reset", vote_link_requested: "Asked for a voting link", signed_out_by_officer: "Signed out everywhere (by you)" }[k] || k);
+const methodLabel = m => ({ password: "password", otp: "email link", magiclink: "email link", recovery: "password-reset link" }[m] || m || "");
+
+function secAnalyze(d) {
+  const now = new Date(d.now).getTime(), day = 864e5;
+  const byUser = new Map(d.members.map(m => [m.id, { ...m, devices: new Map(), ips: new Map(), sessions: [], events: [], last: null }]));
+  const touch = (u, at, ip, ua) => {
+    const x = byUser.get(u); if (!x) return;
+    if (!x.last || at > x.last) x.last = at;
+    if (ua) { const k = device(ua).label; const v = x.devices.get(k) || { label: k, first: at, last: at, ips: new Set() }; if (at < v.first) v.first = at; if (at > v.last) v.last = at; if (ip) v.ips.add(ip); x.devices.set(k, v); }
+    if (ip) { const v = x.ips.get(ip) || { ip, first: at, last: at }; if (at < v.first) v.first = at; if (at > v.last) v.last = at; x.ips.set(ip, v); }
+  };
+  d.events.forEach(e => { const x = byUser.get(e.user_id); if (x) x.events.push(e); if (e.ip || e.ua) touch(e.user_id, e.at, e.ip, e.ua); });
+  d.sessions.forEach(s => { const x = byUser.get(s.user_id); if (x) x.sessions.push(s); touch(s.user_id, s.last_active || s.started, s.ip, s.ua); });
+  const users = [...byUser.values()];
+  const recent = (at, days) => at && now - new Date(at).getTime() < days * day;
+  const online = users.filter(u => recent(u.last, 15 / 1440)).sort((a, b) => b.last.localeCompare(a.last));
+  const alerts = [];
+  users.forEach(u => {
+    const devs = [...u.devices.values()];
+    devs.filter(v => recent(v.first, 7) && devs.some(o => o !== v && o.first < v.first)).forEach(v =>
+      alerts.push({ u, level: "warn", text: `New device: ${v.label}`, sub: `First seen ${ago(v.first)}${v.ips.size ? " from " + [...v.ips].join(", ") : ""}` }));
+    const d30 = devs.filter(v => recent(v.last, 30)); if (d30.length > 3) alerts.push({ u, level: "warn", text: `${d30.length} different devices in 30 days`, sub: d30.map(v => v.label).join(" · ") });
+    const ip30 = [...u.ips.values()].filter(v => recent(v.last, 30)); if (ip30.length > 6) alerts.push({ u, level: "info", text: `${ip30.length} internet addresses in 30 days`, sub: "Often normal for phones on cellular data. Worth a look if combined with a new device." });
+    if (!u.active && u.sessions.length) alerts.push({ u, level: "warn", text: "Disabled account still has open sessions", sub: "Use Sign out everywhere." });
+    const pw = u.events.find(e => e.kind === "password_changed" && recent(e.at, 7)); if (pw) alerts.push({ u, level: "info", text: "Password changed", sub: ago(pw.at) });
+  });
+  const ipUsers = new Map();
+  users.forEach(u => u.ips.forEach(v => { if (recent(v.last, 30)) ipUsers.set(v.ip, [...(ipUsers.get(v.ip) || []), u]); }));
+  ipUsers.forEach((us, ip) => { if (us.length > 1) alerts.push({ u: null, level: "info", text: `${us.length} members used the same internet address ${ip}`, sub: us.map(x => x.name).join(", ") + ". Normal on shared Wi-Fi (station, home); otherwise check." }); });
+  alerts.sort((a, b) => (a.level === "warn" ? 0 : 1) - (b.level === "warn" ? 0 : 1));
+  return { users, online, alerts, byUser };
+}
+
+let secQuery = "";
+async function viewSecurity() {
+  if (!S.secOfficer) return { title: "Not found", back: true, body: html`<div class="empty">This page isn't available.</div>` };
+  const d = await api.security.data(90);
+  const A = secAnalyze(d);
+  const who = id => A.byUser.get(id)?.name || "Unknown account";
+  const evRow = e => html`<tr data-u="${e.user_id || ""}"><td class="nowrap">${fmtDate(e.at)}</td><td><b>${who(e.user_id)}</b><div class="small muted">${kindLabel(e.kind)}${e.detail?.method ? " · " + methodLabel(e.detail.method) : ""}</div></td>
+    <td class="small">${e.ua ? device(e.ua).label : ""}${e.detail?.app === true ? " (app)" : ""}<div class="muted">${e.ip || ""}</div></td></tr>`;
+  const userRow = u => html`<button class="item" data-u="${u.id}"><div class="grow"><b>${u.name}</b>${u.active ? "" : html` <span class="badge b-rejected">Disabled</span>`}
+      <div class="small muted">${u.last ? "Last seen " + ago(u.last) : "Not seen in 90 days"} · ${u.devices.size} device${u.devices.size === 1 ? "" : "s"} · ${u.sessions.length} open session${u.sessions.length === 1 ? "" : "s"}</div></div>${I.chev}</button>`;
+  const sorted = [...A.users].sort((a, b) => (b.last || "").localeCompare(a.last || ""));
+  const history = d.events.filter(e => e.kind !== "app_open").slice(0, 150);
+  return {
+    title: "Security monitor", back: true,
+    body: html`<div class="secret-seal">${I.lock}<div><b>Only you can see this page.</b> It shows sign-ins, devices and internet (IP) addresses for the last 90 days. It never shows how anyone voted.</div></div>
+      <div class="section-title"><h2>Alerts</h2><span class="small muted">${A.alerts.length}</span></div>
+      ${A.alerts.length ? html`<div class="card list">${A.alerts.map(a => html`<button class="item" ${a.u ? raw(`data-u="${esc(a.u.id)}"`) : ""}><div class="icon-bubble">${a.level === "warn" ? "⚠️" : "ℹ️"}</div><div class="grow">${a.u ? html`<b>${a.u.name}</b>: ` : ""}${a.text}<div class="small muted">${a.sub}</div></div></button>`)}</div>`
+        : html`<div class="card small muted">${I.check} Nothing unusual.</div>`}
+      <div class="section-title"><h2>Online now</h2><span class="small muted">active in the last 15 minutes</span></div>
+      ${A.online.length ? html`<div class="card list">${A.online.map(u => { const dv = [...u.devices.values()].sort((a, b) => b.last.localeCompare(a.last))[0];
+          return html`<button class="item" data-u="${u.id}"><div class="grow"><b>${u.name}</b><div class="small muted">${dv ? dv.label : ""} · ${ago(u.last)}</div></div>${I.chev}</button>`; })}</div>`
+        : html`<div class="card small muted">No one right now.</div>`}
+      <div class="section-title"><h2>Members</h2></div>
+      <input type="search" id="sq" placeholder="Search by name" value="${secQuery}" style="margin-bottom:8px">
+      <div class="card list" id="slist">${sorted.map(userRow)}</div>
+      <div class="section-title"><h2>Sign-in history</h2><span class="small muted">latest 150</span></div>
+      <div class="card" style="overflow-x:auto"><table class="simple">${history.map(evRow)}</table></div>
+      <p class="small muted">"Used the app" records are kept for detail but left out of this list; open a member to see them. Internet addresses identify a connection, not an exact place. Records are deleted after about 13 months.</p>`,
+    mount(root) {
+      const filt = () => { const q = secQuery.toLowerCase(); $$("#slist [data-u]", root).forEach(b => b.style.display = b.textContent.toLowerCase().includes(q) ? "" : "none"); };
+      $("#sq", root).oninput = e => { secQuery = e.target.value; filt(); }; filt();
+      root.addEventListener("click", e => { const b = e.target.closest("[data-u]"); if (b && b.dataset.u) secMember(A.byUser.get(b.dataset.u)); });
+    }
+  };
+}
+
+function secMember(u) {
+  if (!u) return;
+  const devs = [...u.devices.values()].sort((a, b) => b.last.localeCompare(a.last));
+  const ips = [...u.ips.values()].sort((a, b) => b.last.localeCompare(a.last));
+  modal(html`<h2>${u.name}</h2>
+    <p class="small muted">${roleLabel(u.role)}${u.badge ? " · #" + u.badge : ""} · ${u.email || ""}<br>Joined ${fmtDate(u.joined)}${u.last_sign_in ? " · Last sign-in " + fmtDate(u.last_sign_in) : ""}</p>
+    <h3>Open sessions (${u.sessions.length})</h3>
+    ${u.sessions.length ? html`<table class="simple">${u.sessions.map(s => html`<tr><td>${device(s.ua).label}<div class="small muted">${s.ip || ""}${s.method ? " · by " + methodLabel(s.method) : ""}</div></td><td class="small muted">Started ${ago(s.started)}<br>Active ${ago(s.last_active)}</td></tr>`)}</table>` : html`<p class="small muted">None.</p>`}
+    <h3>Devices (90 days)</h3>
+    ${devs.length ? html`<table class="simple">${devs.map(v => html`<tr><td>${v.label}<div class="small muted">${[...v.ips].slice(0, 4).join(", ")}${v.ips.size > 4 ? " …" : ""}</div></td><td class="small muted">First ${ago(v.first)}<br>Last ${ago(v.last)}</td></tr>`)}</table>` : html`<p class="small muted">None recorded.</p>`}
+    <h3>Internet addresses (${ips.length})</h3>
+    <p class="small">${ips.map(v => v.ip).join(", ") || "None recorded."}</p>
+    <h3>Activity</h3>
+    <div style="max-height:220px;overflow:auto"><table class="simple">${u.events.slice(0, 100).map(e => html`<tr><td class="small nowrap">${fmtDate(e.at)}</td><td class="small">${kindLabel(e.kind)}${e.detail?.method ? " · " + methodLabel(e.detail.method) : ""}<div class="muted">${e.ua ? device(e.ua).label : ""} ${e.ip || ""}</div></td></tr>`)}</table></div>
+    <div class="btn-row" style="margin-top:14px"><button class="btn btn-ghost" data-close>Close</button>
+      ${u.id !== S.me.id ? html`<button class="btn btn-danger" id="so">Sign out everywhere</button>` : ""}</div>
+    <p class="hint">Signing out ends every session on every device. They must sign in again with their password. A device that was already open can keep working for up to an hour. If you suspect someone else has their password, also disable the account in Admin → Members & roles, or ask them to reset their password.</p>`,
+    (m, close) => $("#so", m)?.addEventListener("click", async e => {
+      if (!await confirmBox(`Sign ${u.name} out everywhere?`, "Every device they're signed in on will be signed out. This is recorded in the security log.", "Sign out everywhere", true)) return;
+      const n = await api.security.signOut(u.id); close(); toast(`Signed out of ${n} session${n === 1 ? "" : "s"}`); render();
+    }));
+}
+
+// =====================================================================
 //  ADMIN
 // =====================================================================
 const adminOnly = title => ({ title, back: true, body: html`<div class="err">Administrators only.</div>` });
 async function viewAdmin() {
   if (!isAdmin()) return adminOnly("Admin");
-  const [members, pending, invites] = await Promise.all([api.admin.members(), api.posts.pending(), api.admin.invites()]);
+  const [members, pending, invites, settings] = await Promise.all([api.admin.members(), api.posts.pending(), api.admin.invites(), api.ask.settings().catch(() => ({}))]);
   const tile = (href, icon, label, sub) => html`<a class="item" href="${href}"><div class="icon-bubble">${icon}</div><div class="grow"><b>${label}</b><div class="small muted">${sub}</div></div>${I.chev}</a>`;
   return {
     title: "Admin panel", back: true,
@@ -1062,7 +1210,16 @@ async function viewAdmin() {
         ${tile("#/admin/audit", I.shield, "Audit log", "Permanent record of admin actions")}
         ${tile("#/admin/push", I.bell, "Notifications setup", C.vapidPublicKey ? "Configured" : "Not set up yet")}
       </div>
-      <p class="small muted">Announcements are posted from the Home tab. Board-member messages are in the Ask Board tab.</p>`
+      <div class="card"><label class="row" style="gap:12px;align-items:flex-start;margin:0"><input type="checkbox" id="vel" ${settings.vote_email_link === true ? "checked" : ""} style="width:auto;margin-top:4px">
+        <div class="grow"><b>Require an emailed link to vote</b><div class="small muted">Members get a one-time link by email and vote within 30 minutes. Turn on only after email setup (guide Step 8) is done. Turn off for everyone at once if email has an outage during a vote.</div></div></label></div>
+      <p class="small muted">Announcements are posted from the Home tab. Board-member messages are in the Ask Board tab.</p>`,
+    mount(root) {
+      $("#vel", root).onchange = async e => {
+        const on = e.target.checked;
+        if (!await confirmBox(on ? "Require emailed voting links?" : "Turn off emailed voting links?", on ? "Members will need to open a link sent to their email before they can vote. Make sure email setup (Step 8) is finished first." : "Members will be able to vote right after signing in, without an emailed link.", on ? "Turn on" : "Turn off", !on)) { e.target.checked = !on; return; }
+        try { await api.ask.setSetting("vote_email_link", on); toast(on ? "Emailed voting links are on" : "Emailed voting links are off"); } catch (err) { e.target.checked = !on; toast(err.message); }
+      };
+    }
   };
 }
 

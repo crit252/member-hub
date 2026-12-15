@@ -81,6 +81,45 @@ const status = p => (p.closed_early_at || new Date(p.closes_at) <= new Date()) ?
 const log = (action, details) => db.audit.unshift({ id: Date.now(), at: now(), actor_id: db.me, action, details });
 let onChangeCb = () => {};
 
+const UA = {
+  iphone: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1",
+  android: "Mozilla/5.0 (Linux; Android 15; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36",
+  samsung: "Mozilla/5.0 (Linux; Android 14; SM-S921U) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/26.0 Chrome/122.0 Mobile Safari/537.36",
+  windows: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36 Edg/131.0",
+  mac: "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_5) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Safari/605.1.15"
+};
+function fakeSecurity() {
+  const m = n => new Date(Date.now() - n * 60e3).toISOString();
+  const S = [ // [user, ua, ip, minutes since sign-in, minutes since last activity, method]
+    [USERS.admin, UA.windows, "198.51.100.20", 300, 2, "password"],
+    [USERS.board, UA.iphone, "203.0.113.44", 2000, 8, "password"],
+    [USERS.member, UA.iphone, "203.0.113.17", 4000, 45, "password"],
+    ["u4", UA.android, "198.51.100.77", 9000, 600, "password"],
+    ["u4", UA.samsung, "192.0.2.150", 90, 12, "password"],
+    ["u5", UA.iphone, "198.51.100.20", 20000, 1500, "otp"],
+    ["u7", UA.mac, "203.0.113.90", 30000, 4000, "password"]
+  ].filter(s => !(db.secSignedOut || {})[s[0]]);
+  const ev = [];
+  S.forEach(([u, ua, ip, start, last, method], i) => {
+    ev.push({ at: m(start), user_id: u, kind: "sign_in", ip, ua, detail: { method } });
+    for (let t = start - 60; t > last; t -= 420) ev.push({ at: m(t), user_id: u, kind: "app_open", ip, ua, detail: { standalone: i % 2 === 0 } });
+    ev.push({ at: m(last), user_id: u, kind: "app_open", ip, ua, detail: { standalone: i % 2 === 0 } });
+  });
+  [["u4", "203.0.113.5", 9500], ["u4", "203.0.113.6", 6000], ["u4", "203.0.113.7", 3000], ["u4", "203.0.113.8", 1200], ["u4", "203.0.113.9", 700], ["u4", "203.0.113.10", 400]]
+    .forEach(([u, ip, t]) => ev.push({ at: m(t), user_id: u, kind: "app_open", ip, ua: UA.android, detail: {} }));
+  ev.push({ at: m(95), user_id: "u4", kind: "password_changed", ip: null, ua: null, detail: {} });
+  ev.push({ at: m(3000), user_id: USERS.member, kind: "vote_link_requested", ip: "203.0.113.17", ua: UA.iphone, detail: {} });
+  ev.push({ at: m(26000), user_id: "u8", kind: "sign_out", ip: "203.0.113.120", ua: UA.android, detail: {} });
+  Object.entries(db.secSignedOut || {}).forEach(([u, at]) => ev.push({ at, user_id: u, kind: "signed_out_by_officer", ip: null, ua: null, detail: { sessions: 1 } }));
+  return {
+    now: now(),
+    members: db.profiles.map(p => ({ id: p.id, name: p.full_name, role: p.role, active: p.active, email: p.email, badge: p.badge_number, joined: p.created_at,
+      last_sign_in: S.filter(s => s[0] === p.id).map(s => m(s[3])).sort().pop() || null })),
+    sessions: S.map(([u, ua, ip, start, last, method], i) => ({ id: "s" + i, user_id: u, started: m(start), last_active: m(Math.max(last, 30)), ip, ua, method })),
+    events: ev.sort((a, b) => b.at.localeCompare(a.at))
+  };
+}
+
 export const api = {
   mode: "demo",
   demoRole() { return me()?.role; },
@@ -128,6 +167,7 @@ export const api = {
     async vote(id, opt) {
       const p = db.polls.find(x => x.id === id);
       need(status(p) === "open", "Voting is not open.");
+      need(!(db.settings?.vote_email_link ?? true) || api.voteLink.fresh(), "For security, open the voting link we email you, then vote within 30 minutes.");
       need(!db.voters.some(v => v.poll_id === id && v.user_id === db.me), "You have already voted on this.");
       const receipt = code(8);
       db.voters.push({ poll_id: id, user_id: db.me, receipt }); db.tallies[id][opt]++; save();
@@ -217,8 +257,22 @@ export const api = {
     async search(q) { return wait([{ id: 1, citation: "CBA Art. II, §2.4", title: "Demo result for: " + q, snippet: "Matching sections appear here in the live app." }]); },
     async counts() { return wait({ CBA: 153, HR: 114, KCSO: 1329, Bylaws: 24, Seniority: 27 }); },
     async load(rows) { return rows.length; },
-    async settings() { return wait(db.settings || { ask_daily_limit: 20, ask_enabled: true }); },
-    async setSetting(k, v) { db.settings = { ...(db.settings || { ask_daily_limit: 20, ask_enabled: true }), [k]: v }; save(); }
+    async settings() { return wait({ ask_daily_limit: 20, ask_enabled: true, vote_email_link: true, ...(db.settings || {}) }); },
+    async setSetting(k, v) { db.settings = { ...(db.settings || {}), [k]: v }; save(); }
+  },
+
+  // DEMO: the administrator plays the security officer. All data below is invented.
+  security: {
+    async isOfficer() { return isAdmin(); },
+    async data() { need(isAdmin(), "Not available."); return wait(fakeSecurity()); },
+    async signOut(userId) { need(isAdmin(), "Not available."); db.secSignedOut = { ...(db.secSignedOut || {}), [userId]: now() }; save(); return 1; },
+    async log() {}
+  },
+  voteLink: {
+    fresh() { return !!db.voteLinkAt && Date.now() - new Date(db.voteLinkAt) < 1800e3; },
+    expiresAt() { return db.voteLinkAt ? new Date(new Date(db.voteLinkAt).getTime() + 1800e3) : null; },
+    async request() { await wait(); return me().email; },
+    demoOpen() { db.voteLinkAt = now(); save(); }
   },
 
   push: {

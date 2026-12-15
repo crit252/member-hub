@@ -106,15 +106,30 @@ Notifications are what make members actually vote. They're sent when a vote open
 
 > **iPhone note:** Apple only allows notifications for web apps that have been **added to the home screen**. Opening the link in Safari isn't enough. The app explains this to members automatically.
 
-## Step 8 (recommended): Password-reset emails · ~10 min
+## Step 8 (recommended): Password-reset and voting-link emails · ~15 min
 
-Supabase's built-in email only sends to your own team, so "Forgot password?" won't reach members until you connect a free email sender. The easiest way is the union Gmail:
+Supabase's built-in email sends only 2 emails an hour, which isn't enough for "Forgot password?" or emailed voting links. Connect a free email sender. The easiest is the union Gmail (up to about 500 emails a day):
 
 1. In that Google account: **Manage your Google Account → Security** → turn on **2-Step Verification** → search for **App passwords** → create one named "Supabase". Copy the 16-letter password.
 2. In Supabase: **Authentication → Emails** (or **Settings → Auth**) → **SMTP Settings** → **Enable custom SMTP**:
    - Sender email: your union Gmail · Sender name: `FOPLC Member Hub`
    - Host: `smtp.gmail.com` · Port: `465` · Username: your union Gmail · Password: the app password
    - **Save**
+3. **Authentication → Rate Limits** → set **emails sent per hour** to `200` → **Save**.
+4. **Authentication → Emails → Templates → Magic Link** (this is the voting-link email):
+   - Subject: `Your FOPLC voting link`
+   - Message body: replace it with:
+     ```html
+     <h2>Your voting link</h2>
+     <p>You asked to vote in the FOPLC Member Hub. Tap the button to open your ballot:</p>
+     <p><a href="{{ .ConfirmationURL }}" style="background:#c9a227;color:#0b1f3a;padding:12px 22px;border-radius:8px;text-decoration:none;font-weight:bold">Open my ballot</a></p>
+     <p>The link works once, for 30 minutes, and only for you. Don't forward this email.</p>
+     <p>If you didn't ask for this, you can ignore it, but please tell the board.</p>
+     ```
+   - **Save**
+5. **Authentication → Sign In / Providers → Email** → **Email OTP Expiration** → `1800` (30 minutes) → **Save**.
+6. Test it: in the app, open a TEST vote, tap **Email me my voting link**, and check that the email arrives and opens the ballot.
+7. Turn it on for everyone: **More → Admin panel → Require an emailed link to vote**. If email ever has problems during a vote, uncheck the same box and members can vote right after signing in.
 
 ## Step 9 (recommended): Keep the free database awake · ~3 min
 
@@ -171,6 +186,22 @@ Free Supabase projects **pause after about a week with no activity**. That could
 Check actual cost in the Anthropic console (**Usage**) after the first week and adjust.
 
 ---
+
+## Step 11 (optional): Your private Security monitor · ~2 min
+
+The Security monitor shows who's online, every sign-in and sign-out with the device and internet (IP) address, each member's devices, alerts (a new device, many devices, an IP shared by several members, a disabled account still signed in) and a **Sign out everywhere** button. It never shows how anyone voted.
+
+Only accounts you add can see it. Other admins don't see it or its menu item. To add yourself: Supabase → **SQL Editor** → **New query**, paste this with **your login email**, and click **Run**:
+
+```sql
+insert into public.security_officers(user_id)
+select id from public.profiles where lower(email) = lower('YOUR-EMAIL@example.com')
+on conflict do nothing;
+```
+
+Then reload the app: **More → Security monitor**. To remove someone, run `delete from public.security_officers where user_id = (select id from public.profiles where lower(email) = lower('THEIR-EMAIL'));`
+
+Members are told in **More → How voting & privacy work** that sign-ins, device type and IP address are recorded for account security. They aren't told who can see the records. Keep that notice in place: recording people without telling them can break their trust, and possibly rules on member privacy.
 
 ## Rolling it out to members
 

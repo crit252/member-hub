@@ -205,3 +205,4 @@ code.code { font-family: ui-monospace, Menlo, monospace; font-weight: 700; lette
 img.logo { object-fit: contain; filter: drop-shadow(0 1px 2px rgba(0,0,0,.35)); }
 .topbar img.logo { width: 40px; height: 40px; }
 .auth .brand img.logo { width: 120px; height: 120px; }
+.nowrap { white-space: nowrap; }

@@ -259,6 +259,9 @@ begin
   end if;
   insert into public.audit_log(actor_id, action, details)
   values (new.id, 'member.joined', jsonb_build_object('code', inv.code, 'role', inv.role));
+  begin
+    insert into public.security_events(user_id, kind, detail) values (new.id, 'account_created', jsonb_build_object('role', inv.role));
+  exception when undefined_table then null; end;
   return new;
 end $$;
 
@@ -448,6 +451,10 @@ language plpgsql security definer set search_path = public as $$
 declare p public.polls%rowtype; v_receipt text := public.random_code(8);
 begin
   if not public.is_member() then raise exception 'Only active members can vote.'; end if;
+  if coalesce((select value from public.app_settings where key = 'vote_email_link'), 'false'::jsonb) = 'true'::jsonb
+     and not public.vote_link_fresh() then
+    raise exception 'EMAIL_LINK_REQUIRED: For security, open the voting link we email you, then vote within 30 minutes.';
+  end if;
   select * into p from public.polls where id = p_poll;
   if not found then raise exception 'Vote not found.'; end if;
   if now() < p.opens_at then raise exception 'Voting has not opened yet.'; end if;
@@ -755,6 +762,169 @@ create policy "sections read" on public.doc_sections for select using (public.is
 create policy "ask read"      on public.ask_log for select using (user_id = auth.uid() or public.is_board());
 create policy "settings read" on public.app_settings for select using (public.is_member());
 -- (ask_log rows are written only by the "ask" server function)
+
+-- =====================================================================
+-- 10. SECURITY: sign-in records, private security monitor, emailed voting links
+--     Sign-ins, sign-outs and app opens are recorded with time, IP address
+--     and device. Nobody can read these records through the app except an
+--     account listed in security_officers (set up directly in the database).
+--     These records never include how anyone voted.
+-- =====================================================================
+create table if not exists public.security_events (
+  id          bigint generated always as identity primary key,
+  at          timestamptz not null default now(),
+  user_id     uuid,
+  kind        text not null,
+  ip          text,
+  user_agent  text,
+  session_id  uuid,
+  detail      jsonb not null default '{}'::jsonb
+);
+create index if not exists security_events_user_idx    on public.security_events (user_id, at desc);
+create index if not exists security_events_at_idx      on public.security_events (at desc);
+create index if not exists security_events_session_idx on public.security_events (session_id);
+alter table public.security_events enable row level security;     -- no policies: only the functions below read it
+
+create table if not exists public.security_officers (
+  user_id uuid primary key references public.profiles(id) on delete cascade
+);
+alter table public.security_officers enable row level security;   -- no policies
+-- To give an account the Security monitor, run (with that account's login email):
+--   insert into public.security_officers(user_id) select id from public.profiles where email = 'you@example.com';
+
+create or replace function public.is_security_officer() returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.security_officers s join public.profiles p on p.id = s.user_id
+                 where s.user_id = auth.uid() and p.active)
+$$;
+grant execute on function public.is_security_officer() to authenticated;
+
+-- The caller's IP address, as passed along by Supabase's web gateway.
+create or replace function public.request_ip() returns text language sql stable as $$
+  select nullif(coalesce(
+    current_setting('request.headers', true)::json ->> 'cf-connecting-ip',
+    trim(split_part(current_setting('request.headers', true)::json ->> 'x-forwarded-for', ',', 1)),
+    current_setting('request.headers', true)::json ->> 'x-real-ip'), '')
+$$;
+
+-- Record every sign-in and sign-out (Supabase deletes a session when it ends).
+create or replace function public.on_auth_session() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if tg_op = 'INSERT' then
+    insert into public.security_events(user_id, kind, ip, user_agent, session_id)
+    values (new.user_id, 'sign_in', host(new.ip), left(new.user_agent, 400), new.id);
+  else
+    insert into public.security_events(user_id, kind, ip, user_agent, session_id, detail)
+    values (old.user_id, 'sign_out', host(old.ip), left(old.user_agent, 400), old.id, jsonb_build_object('started', old.created_at));
+  end if;
+  return null;
+exception when others then return null;   -- never block anyone from signing in or out
+end $$;
+drop trigger if exists security_session_log on auth.sessions;
+create trigger security_session_log after insert or delete on auth.sessions
+  for each row execute function public.on_auth_session();
+
+-- How they signed in: password, or an emailed link ("otp").
+create or replace function public.on_auth_method() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  update public.security_events set detail = detail || jsonb_build_object('method', new.authentication_method)
+   where session_id = new.session_id and kind = 'sign_in';
+  return null;
+exception when others then return null;
+end $$;
+drop trigger if exists security_session_method on auth.mfa_amr_claims;
+create trigger security_session_method after insert on auth.mfa_amr_claims
+  for each row execute function public.on_auth_method();
+
+-- Password reset requests and password changes.
+create or replace function public.on_auth_user_change() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if new.recovery_sent_at is distinct from old.recovery_sent_at and new.recovery_sent_at is not null then
+    insert into public.security_events(user_id, kind) values (new.id, 'password_reset_requested');
+  end if;
+  if new.encrypted_password is distinct from old.encrypted_password then
+    insert into public.security_events(user_id, kind) values (new.id, 'password_changed');
+  end if;
+  return null;
+exception when others then return null;
+end $$;
+drop trigger if exists security_user_change on auth.users;
+create trigger security_user_change after update on auth.users
+  for each row execute function public.on_auth_user_change();
+
+-- The app reports when it is opened (and when a voting link is requested),
+-- so the monitor shows each device's IP and last activity.
+create or replace function public.log_client(p_kind text, p_info jsonb default '{}'::jsonb) returns void
+language plpgsql security definer set search_path = public as $$
+declare
+  v_ua  text := left(current_setting('request.headers', true)::json ->> 'user-agent', 400);
+  v_ip  text := public.request_ip();
+  v_sid uuid;
+begin
+  if auth.uid() is null or p_kind not in ('app_open', 'vote_link_requested') then return; end if;
+  if p_info is null or length(p_info::text) > 2000 then p_info := '{}'::jsonb; end if;
+  begin v_sid := nullif(auth.jwt() ->> 'session_id', '')::uuid; exception when others then v_sid := null; end;
+  if p_kind = 'app_open' and exists (
+       select 1 from public.security_events where user_id = auth.uid() and kind = 'app_open'
+          and ip is not distinct from v_ip and user_agent is not distinct from v_ua and at > now() - interval '10 minutes') then
+    return;
+  end if;
+  insert into public.security_events(user_id, kind, ip, user_agent, session_id, detail)
+  values (auth.uid(), p_kind, v_ip, v_ua, v_sid, p_info);
+  if random() < 0.01 then delete from public.security_events where at < now() - interval '400 days'; end if;
+end $$;
+grant execute on function public.log_client(text, jsonb) to authenticated;
+
+-- Security monitor data (security officer only).
+create or replace function public.sec_data(p_days int default 30) returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+begin
+  if not public.is_security_officer() then raise exception 'Not available.'; end if;
+  return jsonb_build_object(
+    'now', now(),
+    'members', (select coalesce(jsonb_agg(jsonb_build_object('id', p.id, 'name', p.full_name, 'role', p.role, 'active', p.active,
+                  'email', p.email, 'badge', p.badge_number, 'joined', p.created_at, 'last_sign_in', u.last_sign_in_at) order by p.full_name), '[]'::jsonb)
+                from public.profiles p left join auth.users u on u.id = p.id),
+    'sessions', (select coalesce(jsonb_agg(jsonb_build_object('id', s.id, 'user_id', s.user_id, 'started', s.created_at,
+                  'last_active', greatest(s.updated_at, s.refreshed_at at time zone 'UTC'), 'ip', host(s.ip), 'ua', s.user_agent,
+                  'method', (select string_agg(distinct a.authentication_method, ', ') from auth.mfa_amr_claims a where a.session_id = s.id))), '[]'::jsonb)
+                from auth.sessions s),
+    'events', (select coalesce(jsonb_agg(jsonb_build_object('at', e.at, 'user_id', e.user_id, 'kind', e.kind, 'ip', e.ip, 'ua', e.user_agent,
+                  'session_id', e.session_id, 'detail', e.detail) order by e.at desc), '[]'::jsonb)
+                from (select * from public.security_events
+                       where at > now() - make_interval(days => least(greatest(coalesce(p_days, 30), 1), 400))
+                       order by at desc limit 5000) e)
+  );
+end $$;
+grant execute on function public.sec_data(int) to authenticated;
+
+-- End all of a member's sessions on every device (security officer only).
+create or replace function public.sec_signout(p_user uuid) returns int
+language plpgsql security definer set search_path = public as $$
+declare n int;
+begin
+  if not public.is_security_officer() then raise exception 'Not available.'; end if;
+  delete from auth.sessions where user_id = p_user;
+  get diagnostics n = row_count;
+  insert into public.security_events(user_id, kind, detail)
+  values (p_user, 'signed_out_by_officer', jsonb_build_object('sessions', n));
+  return n;
+end $$;
+grant execute on function public.sec_signout(uuid) to authenticated;
+
+-- Emailed voting links: when "vote_email_link" is on, a ballot is accepted only
+-- from a session opened with the emailed link within the last 30 minutes.
+insert into public.app_settings(key, value) values ('vote_email_link', 'false'::jsonb) on conflict (key) do nothing;
+create or replace function public.vote_link_fresh() returns boolean language sql stable as $$
+  select exists (
+    select 1 from jsonb_array_elements(coalesce(auth.jwt() -> 'amr', '[]'::jsonb)) a
+    where a ->> 'method' in ('otp', 'magiclink')
+      and (a ->> 'timestamp')::bigint >= extract(epoch from now())::bigint - 1800)
+$$;
+grant execute on function public.vote_link_fresh() to authenticated;
 
 -- Give every current board member/admin a directory listing they can edit.
 do $$ begin perform public.ensure_board_listing(id) from public.profiles where active and role in ('board','admin'); end $$;

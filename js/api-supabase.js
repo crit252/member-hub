@@ -1,7 +1,7 @@
 // Live backend: talks to your Supabase project.
 const C = window.APP_CONFIG;
 const sb = window.supabase.createClient(C.supabaseUrl, C.supabaseAnonKey, {
-  auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
+  auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: "implicit" }
 });
 
 function check({ data, error }) {
@@ -13,21 +13,29 @@ function friendly(msg) {
   if (/Invalid login credentials/i.test(msg)) return "Email or password is incorrect.";
   if (/User already registered/i.test(msg)) return "An account with this email already exists. Try signing in or resetting your password.";
   if (/Password should be at least/i.test(msg)) return "Password must be at least 8 characters.";
+  if (/EMAIL_LINK_REQUIRED/.test(msg)) return "For security, open the voting link we email you, then vote within 30 minutes.";
+  if (/only request this after|For security purposes/i.test(msg)) return "A voting link was just sent. For security you can request another in about a minute.";
+  if (/Signups not allowed for otp|User not found/i.test(msg)) return "We couldn't send a link to the email on your account. Please contact the board.";
   if (/rate limit/i.test(msg)) return "Too many attempts. Please wait a few minutes and try again.";
   if (/Failed to fetch|NetworkError/i.test(msg)) return "Can't reach the server. Check your internet connection.";
   return msg.replace(/^.*?ERROR:\s*/, "");
 }
 
 let uid = null;
+let token = null;
+// Read the "amr" claim of the current sign-in: how and when this session was opened.
+function amr() {
+  try { return JSON.parse(atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))).amr || []; } catch { return []; }
+}
 
 export const api = {
   mode: "live",
 
   async init(onChange) {
     const { data } = await sb.auth.getSession();
-    uid = data.session?.user?.id || null;
+    uid = data.session?.user?.id || null; token = data.session?.access_token || null;
     sb.auth.onAuthStateChange((event, session) => {
-      uid = session?.user?.id || null;
+      uid = session?.user?.id || null; token = session?.access_token || null;
       onChange(event, session);
     });
     return data.session;
@@ -166,6 +174,28 @@ export const api = {
     async load(rows, reset) { return check(await sb.rpc("load_doc_sections", { p_rows: rows, p_reset: reset })); },
     async settings() { const rows = check(await sb.from("app_settings").select("key, value")); return Object.fromEntries(rows.map(r => [r.key, r.value])); },
     async setSetting(key, value) { check(await sb.rpc("set_setting", { p_key: key, p_value: value })); }
+  },
+
+  // Security monitor (only for accounts listed in security_officers; the server enforces it).
+  security: {
+    async isOfficer() { try { return !!check(await sb.rpc("is_security_officer")); } catch { return false; } },
+    async data(days = 90) { return check(await sb.rpc("sec_data", { p_days: days })); },
+    async signOut(userId) { return check(await sb.rpc("sec_signout", { p_user: userId })); },
+    async log(kind, info = {}) { try { await sb.rpc("log_client", { p_kind: kind, p_info: info }); } catch {} }
+  },
+
+  // Emailed voting links
+  voteLink: {
+    fresh() { const t = Date.now() / 1000 - 1800; return amr().some(a => ["otp", "magiclink"].includes(a.method) && a.timestamp >= t); },
+    expiresAt() { const ts = amr().filter(a => ["otp", "magiclink"].includes(a.method)).map(a => a.timestamp); return ts.length ? new Date((Math.max(...ts) + 1800) * 1000) : null; },
+    async request(pollId, redirect) {
+      const { data } = await sb.auth.getSession();
+      const email = data.session?.user?.email;
+      if (!email) throw new Error("Please sign in again.");
+      check(await sb.auth.signInWithOtp({ email, options: { shouldCreateUser: false, emailRedirectTo: redirect } }));
+      api.security.log("vote_link_requested", { poll: pollId });
+      return email;
+    }
   },
 
   push: {
