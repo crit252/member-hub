@@ -212,6 +212,8 @@ export const api = {
       return out;
     },
     async section(id) { return check(await sb.from("doc_sections").select("id, citation, title, body, page").eq("id", id).maybeSingle()); },
+    async sections(ids) { return check(await sb.from("doc_sections").select("id, source, citation, title, body, page").in("id", ids).order("id")); },
+    async searchAll(q, source = "all") { return check(await sb.rpc("search_sections", { p_query: q, p_source: source, p_limit: 25 })); },
     async full(source) { return check(await sb.from("doc_sections").select("id, citation, title, body").eq("source", source).order("id")); },
     async search(source, q) {
       return check(await sb.from("doc_sections").select("id").eq("source", source).textSearch("fts", q, { type: "websearch", config: "english" }).limit(300)).map(r => r.id);

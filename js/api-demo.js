@@ -346,6 +346,12 @@ export const api = {
   library: {
     async toc(source) { return wait(demoLibrary(source).map(({ id, citation, title, page }) => ({ id, citation, title, page }))); },
     async section(id) { return wait(Object.keys(DEMO_LIB).flatMap(demoLibrary).find(x => x.id === id)); },
+    async sections(ids) { return wait(Object.keys(DEMO_LIB).flatMap(demoLibrary).filter(x => ids.includes(x.id))); },
+    async searchAll(q, source = "all") {
+      const ws = q.toLowerCase().split(/\s+/).filter(w => w.length > 2);
+      return wait(Object.keys(DEMO_LIB).filter(k => (source === "all" ? k !== "Seniority" || isBoard() : k === source)).flatMap(demoLibrary)
+        .filter(x => ws.some(w => (x.title + " " + x.body).toLowerCase().includes(w))).map(x => ({ id: x.id, source: x.source, citation: x.citation, title: x.title, snippet: x.body.slice(0, 260), rank: 1 })));
+    },
     async full(source) { return wait(demoLibrary(source)); },
     async search(source, q) { const w = q.toLowerCase(); return wait(demoLibrary(source).filter(x => (x.title + " " + x.body).toLowerCase().includes(w)).map(x => x.id)); }
   },

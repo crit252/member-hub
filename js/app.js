@@ -224,7 +224,7 @@ const ROUTES = [
   [/^#\/admin$/, () => viewAdmin()], [/^#\/admin\/members$/, () => viewAdminMembers()], [/^#\/admin\/invites$/, () => viewAdminInvites()],
   [/^#\/admin\/moderation$/, () => viewModeration()], [/^#\/admin\/audit$/, () => viewAudit()], [/^#\/admin\/push$/, () => viewPushSetup()],
   [/^#\/security$/, () => viewSecurity()],
-  [/^#\/events$/, () => viewEvents()], [/^#\/resources$/, () => viewResources()], [/^#\/guides$/, () => viewGuides()], [/^#\/guides\/([^/]+)$/, m => viewGuide(m[1])], [/^#\/library\/(CBA|HR|Bylaws|Seniority|KCSO)$/, m => viewLibrary(m[1])], [/^#\/reps$/, () => viewReps()], [/^#\/admin\/requests$/, () => viewInviteRequests()],
+  [/^#\/events$/, () => viewEvents()], [/^#\/resources$/, () => viewResources()], [/^#\/guides$/, () => viewGuides()], [/^#\/guides\/([^/]+)$/, m => viewGuide(m[1])], [/^#\/library\/(CBA|HR|Bylaws|Seniority|KCSO)$/, m => viewLibrary(m[1])], [/^#\/library\/(CBA|HR|Bylaws|KCSO)\/g\/(.+)$/, m => viewLibGroup(m[1], decodeURIComponent(m[2]))], [/^#\/reps$/, () => viewReps()], [/^#\/admin\/requests$/, () => viewInviteRequests()],
   [/^#\/discipline$/, () => viewDiscipline()], [/^#\/discipline\/new$/, () => viewCaseForm(null)],
   [/^#\/discipline\/([^/]+)\/edit$/, m => viewCaseForm(m[1])], [/^#\/discipline\/([^/]+)$/, m => viewCase(m[1])]
 ];
@@ -842,6 +842,7 @@ async function viewAsk(threadId) {
     title: T ? "Ask the contract" : undefined, back: !!threadId,
     body: html`${askSeg("ask")}
       ${!ready ? html`<div class="card"><h2>Coming soon</h2><p class="muted">Ask the Contract hasn't been set up yet. For now, please use <a href="#/board">Message the board</a>.</p>${isAdmin() ? html`<a class="btn btn-primary btn-block" href="#/admin/ask">Set it up</a>` : ""}</div>` : html`
+      ${T ? "" : html`<a class="card tap free-search" href="#/docs"><div class="row"><div class="icon-bubble">🔎</div><div class="grow"><b>Just need the wording? Search the documents</b><div class="small muted">Free and instant. Use the AI below when you need it explained.</div></div>${I.chev}</div></a>`}
       ${T ? "" : html`<div class="card"><div class="row"><div class="icon-bubble">📘</div><div class="grow"><b>Ask about your contract and policies</b>
         <div class="small muted">Get a plain-English answer from the <b>FOPLC contract</b>, the <b>Kent County HR Manual</b>, <b>KCSO Policy &amp; Procedure</b>, the <b>union By-Laws</b> and the <b>seniority lists</b>, with the exact language quoted.</div></div></div>
         <div class="note small" style="margin-top:12px">🔒 <b>Board members and admins only.</b> Each answer has a small cost, so this tool is limited to the board. Other board members can see the questions asked here, with names. Use it to research questions members bring you.</div></div>`}
@@ -1048,15 +1049,20 @@ async function viewDocs() {
   const cats = [...new Set(docs.map(d => d.category))];
   return {
     title: "Contract & documents", back: true,
-    body: html`<div class="section-title" style="margin-top:4px"><h2>Union documents</h2></div>
+    body: html`<div class="lib-search card"><label for="lq" style="margin:0 0 4px"><b>Search all documents</b></label>
+        <div class="small muted" style="margin-bottom:8px">Free and instant. Finds the exact wording in the contract, HR Manual, By-Laws and KCSO policy.</div>
+        <input id="lq" type="search" placeholder="e.g. overtime, sick time, IA interview" autocomplete="off" value="${sessionStorage.getItem("libq:all") || ""}"></div>
+      <div id="lres"></div>
+      <div id="lrest"><div class="section-title" style="margin-top:4px"><h2>Read a document</h2></div>
       <div class="card list">${LIB_ORDER.map(k => html`<a class="item" href="#/library/${k}"><div class="icon-bubble">${I.doc}</div><div class="grow"><b>${LIB_NAME[k]}</b>${k === "Seniority" && isBoard() ? html` <span class="badge b-gold">Board can edit</span>` : ""}<div class="small muted">${LIB_NOTE[k]}</div></div>${I.chev}</a>`)}</div>
       ${docs.length || isAdmin() ? html`<div class="section-title"><h2>Other files</h2></div>` : ""}
       ${isAdmin() ? html`<button class="btn btn-primary btn-block" id="add">+ Add document</button>` : ""}
       ${docs.length ? cats.map(c => html`<div class="section-title"><h2>${c}</h2></div><div class="card list">${docs.filter(d => d.category === c).map(d => html`
         <div class="item"><div class="icon-bubble">${I.doc}</div><button class="grow" data-open="${d.id}" style="all:unset;cursor:pointer;flex:1;font-weight:600">${d.title}</button>
         ${isAdmin() ? html`<button class="btn btn-sm btn-ghost" data-rm="${d.id}">Remove</button>` : I.chev}</div>`)}</div>`)
-        : isAdmin() ? html`<p class="small muted" style="margin:8px 2px">Upload extra files here, such as meeting minutes or signed letters.</p>` : ""}`,
+        : isAdmin() ? html`<p class="small muted" style="margin:8px 2px">Upload extra files here, such as meeting minutes or signed letters.</p>` : ""}</div>`,
     mount(root) {
+      bindLibSearch(root, "all");
       $$("[data-open]", root).forEach(b => b.onclick = async () => {
         const d = docs.find(x => x.id === b.dataset.open);
         const w = window.open("", "_blank");
@@ -1605,35 +1611,123 @@ function senAddForm(L, done) {
       close(); done(`${entry.name} added to the ${L.name} list`);
     });
 }
+// ---- Reading the union documents (free: plain search, no AI) -------------------------------
+// Sections are grouped the way people think of the document: contract articles, HR manual
+// sections, by-laws, and KCSO policies (grouped by chapter in the contents).
+const ROMAN = { I: 1, V: 5, X: 10, L: 50 };
+const romanNum = r => [...r].reduce((t, c, i, a) => ROMAN[c] < (ROMAN[a[i + 1]] || 0) ? t - ROMAN[c] : t + ROMAN[c], 0);
+const noPart = c => c.replace(/\s*\(part \d+\/\d+\)/i, "").trim();
+function libGroupOf(src, x) {
+  const c = noPart(x.citation || ""), t = x.title || "";
+  let m;
+  if (src === "CBA" && (m = c.match(/Art\.\s*([IVXL]+)/))) { const name = (t.match(/\(([^)]+)\)\s*$/) || [])[1]; return { key: "Art. " + m[1], label: `Article ${romanNum(m[1])}${name ? " · " + name : ""}`, sort: romanNum(m[1]) }; }
+  if (src === "CBA" && (m = c.match(/Appendix\s+(\w+)/i))) return { key: "Appendix " + m[1], label: `Appendix ${m[1]}${t ? " · " + t.replace(/\s*\([^)]*\)\s*$/, "") : ""}`, sort: 900 + m[1].charCodeAt(0) };
+  if (src === "HR" && (m = c.match(/§\s*(\d+|Intro)/i))) return { key: "§" + m[1], label: m[1].toLowerCase() === "intro" ? "Introduction" : `Section ${m[1]}`, sort: m[1].toLowerCase() === "intro" ? 0 : +m[1] };
+  if (src === "KCSO" && (m = c.match(/Policy\s+(\d+)\.(\d+)\.(\d+)/))) return { key: `Policy ${m[1]}.${m[2]}.${m[3]}`, label: `${m[1]}.${m[2]}.${m[3]} ${t}`, chapter: +m[1], sort: +m[1] * 1e6 + +m[2] * 1e3 + +m[3] };
+  if (src === "KCSO" && (m = c.match(/Policy\s+(\d+)\./))) return { key: `Policy ${m[1]}.`, label: `Chapter ${m[1]} · ${t}`, chapter: +m[1], sort: +m[1] * 1e6 + 999999 };
+  return { key: c, label: t ? `${c.replace(/^(Bylaws|CBA|HR Manual|KCSO)\s+/, "")} · ${t}` : c, sort: null };
+}
+function libGroups(src, toc) {
+  const map = new Map();
+  toc.forEach((x, i) => { const g = libGroupOf(src, x); const e = map.get(g.key) || { ...g, sort: g.sort ?? i, ids: [], first: i }; e.ids.push(x.id); if (!map.has(g.key)) map.set(g.key, e); });
+  const out = [...map.values()];
+  if (src !== "Bylaws") out.sort((a, b) => a.sort - b.sort || a.first - b.first);
+  if (src === "HR") out.forEach(g => { if (g.label.startsWith("Section ")) { const first = toc.find(x => x.id === g.ids[0]); g.label += first?.title ? " · " + first.title : ""; } });
+  return out;
+}
+// The words someone searched for, so the reading page can highlight them.
+let libTerms = "";
+function highlight(h, terms) {
+  const ws = (terms || "").toLowerCase().split(/[^a-z0-9]+/).filter(w => w.length > 2 && !["the", "and", "for", "can", "how", "what", "does", "with", "are"].includes(w));
+  if (!ws.length) return h;
+  const re = new RegExp(`\\b(${ws.map(w => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})[a-z]*`, "gi");
+  return raw(String(h.s ?? h).split(/(<[^>]+>)/).map(part => part.startsWith("<") ? part : part.replace(re, m => `<mark>${m}</mark>`)).join(""));
+}
+// PDF text breaks lines mid-sentence; join them back into paragraphs, keeping list items and headings.
+function reflow(t) {
+  const out = [];
+  for (const line of String(t || "").replace(/\r/g, "").split("\n")) {
+    const l = line.trim(), prev = out[out.length - 1];
+    if (!l) { if (prev !== "") out.push(""); continue; }
+    const newItem = /^(\(?[A-Za-z0-9]{1,3}[.)]|[•\-–*]|\d+(\.\d+)+:?)\s/.test(l);
+    if (prev && !newItem && (!/[.:;!?]["')]?$/.test(prev) || /^[a-z(,]/.test(l))) out[out.length - 1] = prev + " " + l; else out.push(l);
+  }
+  return out.filter(Boolean).join("\n\n").trim();
+}
+const libSecTitle = (src, x) => { const c = noPart(x.citation || "").replace(/^(CBA|HR Manual|Bylaws|KCSO Policy)\s*/, ""); const t = src === "CBA" ? (x.title || "").replace(/\s*\([^)]*\)\s*$/, "") : x.title || ""; return [c, t.length > 2 ? t : ""].filter(Boolean).join(" · "); };
+async function libToc(src) { return libCache[src] ||= await api.library.toc(src); }
+function libResults(rows, q) {
+  if (!rows.length) return html`<div class="card small muted">No sections mention "${q}". Try a different or shorter word, like "overtime" instead of "overtime pay rules".</div>`;
+  const bySrc = new Map(); rows.forEach(r => bySrc.set(r.source, [...(bySrc.get(r.source) || []), r]));
+  return html`${[...bySrc].map(([src, rs]) => html`<div class="lib-hit-head">${LIB_NAME[src] || src} <span class="muted">· ${rs.length}</span></div>
+    <div class="card list">${rs.map(r => html`<a class="item lib-hit" href="#/library/${src}/g/${encodeURIComponent(libGroupOf(src, r).key)}" data-terms="${q}"><div class="grow"><b>${libSecTitle(src, r)}</b>
+      <div class="small muted lib-snip">${highlight(html`${(r.snippet || "").replace(/\s+/g, " ").slice(0, 200)}…`, q)}</div></div>${I.chev}</a>`)}</div>`)}`;
+}
+function bindLibSearch(root, source) {
+  const q = $("#lq", root), out = $("#lres", root), rest = $("#lrest", root); if (!q) return;
+  $$("[data-terms]", root).forEach(a => a.onclick = () => { libTerms = a.dataset.terms; });
+  let t;
+  const run = async () => {
+    const v = q.value.trim(); libTerms = v; sessionStorage.setItem("libq:" + source, v);
+    if (v.length < 2) { out.innerHTML = ""; if (rest) rest.hidden = false; return; }
+    out.innerHTML = rend(html`<div class="small muted" style="margin:8px 2px">Searching…</div>`);
+    const rows = await api.library.searchAll(v, source).catch(() => []);
+    out.innerHTML = rend(libResults(rows, v)); if (rest) rest.hidden = true;
+    $$("[data-terms]", out).forEach(a => a.onclick = () => { libTerms = a.dataset.terms; });
+  };
+  q.oninput = () => { clearTimeout(t); t = setTimeout(run, 350); };
+  if (q.value) run();
+}
+
 async function viewLibrary(src) {
   if (src === "Seniority") return viewSeniorityLists();
-  const toc = libCache[src] ||= await api.library.toc(src);
+  const toc = await libToc(src);
+  const groups = libGroups(src, toc);
+  const row = g => html`<a class="item" href="#/library/${src}/g/${encodeURIComponent(g.key)}"><div class="grow"><b>${g.label}</b>${g.ids.length > 1 ? html`<div class="small muted">${g.ids.length} sections</div>` : ""}</div>${I.chev}</a>`;
+  const chapters = src === "KCSO" ? [...new Set(groups.map(g => g.chapter).filter(Boolean))] : [];
   return {
     title: LIB_NAME[src], back: true,
-    body: html`<div class="card"><input id="lq" type="search" placeholder="Search the ${LIB_NAME[src]}…" autocomplete="off">
-        <p class="small muted" id="lc" style="margin:8px 0 0">${toc.length} section${toc.length === 1 ? "" : "s"}. Tap one to read it.</p></div>
-      ${toc.length ? html`<div class="card list" id="ll">${toc.map(x => html`<details class="libsec" data-id="${x.id}"><summary><b>${x.citation}</b>${x.title ? html` <span class="muted">· ${x.title}</span>` : ""}</summary><div class="libbody small muted">Loading…</div></details>`)}</div>`
-        : html`<div class="empty">This document hasn't been loaded yet.${isAdmin() ? html`<br><span class="small">Load it from Admin panel → Ask the Contract setup.</span>` : ""}</div>`}
-      <p class="small muted" style="margin:12px 2px">For reference only. If something here doesn't match the signed original, the signed original controls. Questions? <a href="#/board">Message the board</a>.</p>`,
+    body: html`<div class="lib-search card"><label for="lq" class="small muted" style="margin:0 0 6px">Search the ${LIB_NAME[src]}</label>
+        <input id="lq" type="search" placeholder="e.g. overtime, sick time, vacation" autocomplete="off" value="${sessionStorage.getItem("libq:" + src) || ""}"></div>
+      <div id="lres"></div>
+      <div id="lrest">
+        ${toc.length ? html`<div class="section-title"><h2>Contents</h2><span class="small muted">${groups.length} ${src === "CBA" ? "articles" : src === "KCSO" ? "policies" : src === "HR" ? "sections" : "items"}</span></div>
+          ${src === "KCSO" ? chapters.map(ch => html`<details class="card lib-ch"><summary><b>Chapter ${ch}</b> <span class="muted small">· ${groups.filter(g => g.chapter === ch).length} policies</span></summary><div class="list">${groups.filter(g => g.chapter === ch).map(row)}</div></details>`)
+            : html`<div class="card list">${groups.map(row)}</div>`}`
+          : html`<div class="empty">This document hasn't been loaded yet.${isAdmin() ? html`<br><span class="small">Load it from Admin panel → Ask the Contract setup.</span>` : ""}</div>`}
+      </div>
+      <p class="small muted" style="margin:12px 2px">For reference only. If this differs from the signed original, the signed original controls.</p>`,
+    mount(root) { bindLibSearch(root, src); }
+  };
+}
+
+async function viewLibGroup(src, key) {
+  const toc = await libToc(src);
+  const groups = libGroups(src, toc);
+  const i = groups.findIndex(g => g.key === key);
+  if (i < 0) return { title: LIB_NAME[src], back: true, body: html`<div class="empty">That part of the document wasn't found.</div>` };
+  const g = groups[i], prev = groups[i - 1], next = groups[i + 1];
+  const secs = (await api.library.sections(g.ids)).sort((a, b) => g.ids.indexOf(a.id) - g.ids.indexOf(b.id));
+  const terms = libTerms;
+  const merged = []; secs.forEach(x => { const t = libSecTitle(src, x), last = merged[merged.length - 1];
+    if (last && last.t === t) last.body += "\n" + x.body; else merged.push({ t, body: x.body, page: x.page }); });
+  const nav = (x, dir) => x ? html`<a class="btn btn-ghost lib-nav" href="#/library/${src}/g/${encodeURIComponent(x.key)}">${dir === "prev" ? "‹ " : ""}<span>${x.label}</span>${dir === "next" ? " ›" : ""}</a>` : html`<span></span>`;
+  return {
+    title: LIB_NAME[src], back: true,
+    body: html`<div class="lib-read">
+        <div class="small muted">${LIB_NAME[src]}</div>
+        <h1>${g.label}</h1>
+        ${terms ? html`<div class="lib-terms small">Highlighting <mark>${terms}</mark> · <button type="button" class="link small" id="clrT">clear</button></div>` : ""}
+        ${merged.map(x => html`<section class="lib-sec">${merged.length > 1 || x.t !== g.label ? html`<h3>${x.t}</h3>` : ""}${x.page ? html`<div class="small muted">Page ${x.page}</div>` : ""}
+          <div class="lib-text">${highlight(text(reflow(x.body.replace(/^\s*#+\s*/gm, ""))), terms)}</div></section>`)}
+      </div>
+      <div class="lib-navrow">${nav(prev, "prev")}${nav(next, "next")}</div>
+      <a class="btn btn-ghost btn-block" href="#/library/${src}" style="margin-top:8px">All of the ${LIB_NAME[src]}</a>
+      <div class="card" style="margin-top:12px"><div class="small muted">Not sure how this applies to you?</div><a class="btn btn-primary btn-block" href="#/board" style="margin-top:8px">💬 Ask the board</a></div>
+      <p class="small muted" style="margin:12px 2px">For reference only. If this differs from the signed original, the signed original controls.</p>`,
     mount(root) {
-      $$("details.libsec", root).forEach(d => d.addEventListener("toggle", async () => {
-        if (!d.open || d.dataset.loaded) return;
-        const sec = await api.library.section(+d.dataset.id).catch(() => null);
-        d.dataset.loaded = "1";
-        $(".libbody", d).innerHTML = rend(sec ? html`${sec.page ? html`<div class="small muted">Page ${sec.page}</div>` : ""}<div class="body">${text(sec.body)}</div>` : html`<span class="err">Couldn't load this section.</span>`);
-        $(".libbody", d).classList.remove("small", "muted");
-      }));
-      const q = $("#lq", root); if (!q) return;
-      let t;
-      q.oninput = () => { clearTimeout(t); t = setTimeout(async () => {
-        const v = q.value.trim(), items = $$("details.libsec", root);
-        if (!v) { items.forEach(d => d.hidden = false); $("#lc", root).textContent = `${toc.length} sections. Tap one to read it.`; return; }
-        const w = v.toLowerCase();
-        const hits = new Set(await api.library.search(src, v).catch(() => []));
-        toc.forEach(x => { if ((x.citation + " " + x.title).toLowerCase().includes(w)) hits.add(x.id); });
-        items.forEach(d => d.hidden = !hits.has(+d.dataset.id));
-        $("#lc", root).textContent = hits.size ? `${hits.size} matching section${hits.size === 1 ? "" : "s"}` : "No matches. Try a different word.";
-      }, 300); };
+      $("#clrT", root)?.addEventListener("click", () => { libTerms = ""; render(); });
+      $("mark", $(".lib-text", root) || root)?.scrollIntoView({ block: "center" });
     }
   };
 }
