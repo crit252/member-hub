@@ -76,7 +76,11 @@ const DEMO_LIB = {
   CBA: [["Art. 1", "Recognition", "The Employer recognizes the Union as the exclusive bargaining representative for all sworn deputies…"], ["§ 2.4", "Representation at interviews", "An employee may request a Union representative at any investigatory interview…"], ["Art. 12", "Overtime", "Overtime shall be offered by seniority on a rotating basis…"]],
   HR: [["Sec. 3.1", "Leaves of absence", "Employees may request an unpaid leave of absence for up to 90 days…"], ["Sec. 5.2", "Holidays", "The County observes the following paid holidays…"]],
   Bylaws: [["By-Law 1", "Name", "This organization shall be known as the KCSO unit of the FOP Labor Council."], ["By-Law 7", "Elections", "Officers shall be elected by secret ballot every two years…"]],
-  Seniority: [["Road Patrol", "Road Patrol seniority list", "1. Sample, Alex · Union date 01/09/2012\n2. Example, Pat · Union date 03/14/2013"]],
+  Seniority: [
+    ["Road Patrol (rows 1-3)", "Road Patrol seniority list", "Road Patrol seniority list\nNote on the list: bidding and vacation seniority will be based upon the union/classification hiring date.\n#: 1 | Name: Sample,Alex J. | Company Date: 01/09/2012 | Union Date: 01/09/2012 | Job Title: County Patrol Officer | Division: Road Patrol | Area: Main | Letter: B\n#: 2 | Name: Example,Pat | Company Date: 03/14/2013 | Union Date: 03/14/2013 | Job Title: County Patrol Officer | Division: Ct. Security\n#: 3 | Name: Demo,Casey R. | Company Date: 06/02/2015 | Union Date: 06/02/2015 | Job Title: County Patrol Officer | Division: Road Patrol | Area: North Sub | Letter: A"],
+    ["Sergeant (rows 1-1)", "Sergeant seniority list", "Sergeant seniority list\n# is the order on the list (listed by promotion date).\n#: 1 | Name: Leader, Jordan | Promotion Date: 10/07/2019 | Company Date: 03/11/2002 | Union Date: 3/11/2002 | Job Title: County Police Sergeant | Area: Main | Letter: B"],
+    ["Dispatch hire (rows 1-2)", "Dispatch hire-date seniority list", "Dispatch hire-date seniority list\n# is the order on the list (by hire date). List last updated: 4/11/2026.\n#: 1 | Sample, Morgan | hire date: 02/15/1999\n#: 2 | Example, Riley | hire date: 07/19/1999"]
+  ],
   KCSO: [["Policy 100", "Law enforcement authority", "Deputies are authorized to enforce the laws of the State of Michigan…"], ["Policy 300", "Use of force", "Deputies shall use only that amount of force that reasonably appears necessary…"]]
 };
 function demoLibrary(source) {
@@ -251,6 +255,7 @@ export const api = {
   library: {
     async toc(source) { return wait(demoLibrary(source).map(({ id, citation, title, page }) => ({ id, citation, title, page }))); },
     async section(id) { return wait(Object.keys(DEMO_LIB).flatMap(demoLibrary).find(x => x.id === id)); },
+    async full(source) { return wait(demoLibrary(source)); },
     async search(source, q) { const w = q.toLowerCase(); return wait(demoLibrary(source).filter(x => (x.title + " " + x.body).toLowerCase().includes(w)).map(x => x.id)); }
   },
 

@@ -1311,8 +1311,54 @@ const LIB_ORDER = ["CBA", "HR", "Bylaws", "Seniority", "KCSO"];
 const LIB_NAME = { CBA: "FOPLC contract (CBA)", HR: "Kent County HR Manual", Bylaws: "Union By-Laws", Seniority: "Seniority lists", KCSO: "KCSO Policy & Procedure" };
 const LIB_NOTE = { CBA: "Our collective bargaining agreement", HR: "County personnel rules and benefits", Bylaws: "How the union runs: officers, elections, dues", Seniority: "Road Patrol, Sergeant and Dispatch", KCSO: "Sheriff's Office policy manual" };
 const libCache = {};
+// Turns the seniority-list text ("#: 1 | Name: Smith,John | Union Date: …") into rows, one list at a time.
+function parseSeniority(sections) {
+  const lists = new Map();
+  for (const sec of sections) {
+    const name = (sec.title || sec.citation).replace(/ seniority list/i, "").replace(/^Dispatch class seniority list: /i, "Dispatch: ").replace(/^Dispatch hire-date/i, "Dispatch (hire date)").replace(/^Dispatch class: /i, "Dispatch: ");
+    const L = lists.get(name) || { name, note: "", rows: [] };
+    for (const line of (sec.body || "").split("\n")) {
+      if (line.startsWith("#: ")) {
+        const parts = line.slice(3).split(" | ");
+        const row = { rank: parts.shift().trim(), f: {} };
+        for (const p of parts) { const i = p.indexOf(": "); if (i > 0) row.f[p.slice(0, i).trim().toLowerCase()] = p.slice(i + 2).trim(); else row.f.name = p.trim(); }
+        row.name = (row.f.name || "").replace(/,(?=\S)/, ", ");
+        L.rows.push(row);
+      } else if (line.trim() && !L.note && !line.toLowerCase().startsWith((sec.title || "").toLowerCase())) L.note = line.trim();
+    }
+    lists.set(name, L);
+  }
+  return [...lists.values()].filter(l => l.rows.length);
+}
+let senList = 0;
+async function viewSeniorityLists() {
+  const lists = parseSeniority(libCache.SeniorityFull ||= await api.library.full("Seniority"));
+  if (senList >= lists.length) senList = 0;
+  const L = lists[senList];
+  const DATES = [["promotion date", "Promotion"], ["union date", "Union date"], ["company date", "Company date"], ["hire date", "Hire date"], ["seniority date", "Seniority date"]];
+  const row = r => html`<div class="sen-row" data-q="${(r.name + " " + Object.values(r.f).join(" ")).toLowerCase()}"><div class="sen-rank">${r.rank}</div><div class="grow">
+      <b>${r.name}</b>
+      <div class="small">${DATES.filter(([k]) => r.f[k]).map(([k, l]) => html`<span class="sen-date">${l} <b>${r.f[k]}</b></span>`)}</div>
+      ${["job title", "division", "area"].some(k => r.f[k]) || r.f.letter ? html`<div class="small muted">${[r.f["job title"], r.f.division, r.f.area, r.f.letter ? r.f.letter + " letter" : ""].filter(Boolean).join(" · ")}</div>` : ""}
+    </div></div>`;
+  return {
+    title: "Seniority lists", back: true,
+    body: lists.length ? html`<div class="card"><label for="sl">List</label><select id="sl">${lists.map((l, i) => html`<option value="${i}" ${i === senList ? "selected" : ""}>${l.name} (${l.rows.length})</option>`)}</select>
+        <input id="sq" type="search" placeholder="Find a name…" autocomplete="off" style="margin-top:10px">
+        ${L.note ? html`<p class="small muted" style="margin:8px 0 0">${L.note}</p>` : ""}</div>
+      <div class="card list" id="sr" style="padding:0">${L.rows.map(row)}</div>
+      <p class="small muted" style="margin:12px 2px">If an entry looks wrong, tell the board so the list can be corrected.</p>`
+      : html`<div class="empty">The seniority lists haven't been loaded yet.</div>`,
+    mount(root) {
+      const sl = $("#sl", root); if (!sl) return;
+      sl.onchange = () => { senList = +sl.value; render(); };
+      $("#sq", root).oninput = e => { const w = e.target.value.trim().toLowerCase(); $$(".sen-row", root).forEach(d => d.hidden = !!w && !d.dataset.q.includes(w)); };
+    }
+  };
+}
 async function viewLibrary(src) {
   if (src === "Seniority" && !isBoard()) return { title: "Union documents", back: true, body: html`<div class="empty">This document isn't available.</div>` };
+  if (src === "Seniority") return viewSeniorityLists();
   const toc = libCache[src] ||= await api.library.toc(src);
   return {
     title: LIB_NAME[src], back: true,
