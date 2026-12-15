@@ -920,6 +920,7 @@ begin
   return n;
 end $$;
 grant execute on function public.sec_signout(uuid) to authenticated;
+revoke execute on function public.sec_data(int), public.sec_signout(uuid), public.log_client(text, jsonb), public.is_security_officer() from public, anon;
 
 -- Emailed voting links: when "vote_email_link" is on, a ballot is accepted only
 -- from a session opened with the emailed link within the last 30 minutes.

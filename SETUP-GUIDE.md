@@ -116,7 +116,7 @@ Supabase's built-in email sends only 2 emails an hour, which isn't enough for "F
    - Host: `smtp.gmail.com` · Port: `465` · Username: your union Gmail · Password: the app password
    - **Save**
 3. **Authentication → Rate Limits** → set **emails sent per hour** to `200` → **Save**.
-4. **Authentication → Emails → Templates → Magic Link** (this is the voting-link email):
+4. **Authentication → Emails → Templates → Magic Link** (Supabase only allows this after step 2 is saved) (this is the voting-link email):
    - Subject: `Your FOPLC voting link`
    - Message body: replace it with:
      ```html
