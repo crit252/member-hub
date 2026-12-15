@@ -1,0 +1,19 @@
+# Free Supabase databases pause after ~7 days without activity.
+# This pings your database twice a week so the app never "goes to sleep".
+# It reads the URL and public key from js/config.js — nothing to set up.
+name: Keep database awake
+on:
+  schedule:
+    - cron: "17 13 * * 1,4"   # Mondays & Thursdays
+  workflow_dispatch: {}
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Ping Supabase
+        run: |
+          URL=$(grep -oP 'supabaseUrl:\s*"\K[^"]+' js/config.js || true)
+          KEY=$(grep -oP 'supabaseAnonKey:\s*"\K[^"]+' js/config.js || true)
+          if [ -z "$URL" ] || [ -z "$KEY" ]; then echo "App is in demo mode; nothing to ping."; exit 0; fi
+          curl -fsS -X POST "$URL/rest/v1/rpc/ping" -H "apikey: $KEY" -H "Content-Type: application/json" -d '{}'
