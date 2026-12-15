@@ -156,6 +156,7 @@ const wait = (v) => new Promise(r => setTimeout(() => r(structuredClone(v)), 120
 const me = () => db.profiles.find(p => p.id === db.me);
 const isAdmin = () => me()?.role === "admin";
 const isBoard = () => ["board", "admin"].includes(me()?.role);
+const isExec = () => isBoard() && ["president", "vice president", "secretary", "treasurer", "secretary treasurer"].includes((me()?.title || "").replace(/[^A-Za-z]+/g, " ").trim().toLowerCase());
 const need = (ok, msg) => { if (!ok) throw new Error(msg); };
 const status = p => (p.closed_early_at || new Date(p.closes_at) <= new Date()) ? "closed" : (new Date(p.opens_at) > new Date() ? "upcoming" : "open");
 const log = (action, details) => db.audit.unshift({ id: Date.now(), at: now(), actor_id: db.me, action, details });
@@ -344,19 +345,20 @@ export const api = {
     }
   },
   boardChat: {
-    _d() { db.bchat ||= { topics: [{ id: "bt-1", title: "January membership meeting agenda", created_by: USERS.board, created_at: hrs(-30), last_activity_at: hrs(-3), last_message_by: "u6", message_count: 2 }],
-      posts: [{ id: uuid(), topic_id: "bt-1", author_id: USERS.board, body: "Draft agenda: contract update, new officer elections timeline, open floor. Anything to add?", created_at: hrs(-30) },
+    _d() { db.bchat ||= { topics: [{ id: "bt-x", title: "Dues budget review", audience: "exec", created_by: USERS.board, created_at: hrs(-20), last_activity_at: hrs(-20), last_message_by: USERS.board, message_count: 1 }, { id: "bt-1", title: "January membership meeting agenda", created_by: USERS.board, created_at: hrs(-30), last_activity_at: hrs(-3), last_message_by: "u6", message_count: 2 }],
+      posts: [{ id: uuid(), topic_id: "bt-x", author_id: USERS.board, body: "Executive board only: let's review the dues budget before the general meeting.", created_at: hrs(-20) },
+              { id: uuid(), topic_id: "bt-1", author_id: USERS.board, body: "Draft agenda: contract update, new officer elections timeline, open floor. Anything to add?", created_at: hrs(-30) },
               { id: uuid(), topic_id: "bt-1", author_id: "u6", body: "Add a 5-minute peer support update please.", created_at: hrs(-3) }], reads: {} }; return db.bchat; },
-    async topics() { need(isBoard(), "Board members only."); const d = this._d(); return wait(d.topics.slice().sort((a, b) => b.last_activity_at.localeCompare(a.last_activity_at)).map(t => ({ ...t, read_at: d.reads[t.id]?.read_at || null, muted: !!d.reads[t.id]?.muted }))); },
+    async topics() { need(isBoard(), "Board members only."); const d = this._d(); return wait(d.topics.filter(t => t.audience !== "exec" || isExec()).slice().sort((a, b) => b.last_activity_at.localeCompare(a.last_activity_at)).map(t => ({ ...t, read_at: d.reads[t.id]?.read_at || null, muted: !!d.reads[t.id]?.muted }))); },
     async topic(id) { need(isBoard(), "Board members only."); const d = this._d(); const t = d.topics.find(x => x.id === id); return wait(t ? { ...t, posts: d.posts.filter(p => p.topic_id === id).sort((a, b) => a.created_at.localeCompare(b.created_at)), read_at: d.reads[id]?.read_at || null, muted: !!d.reads[id]?.muted } : null); },
-    async create(title, body) { need(isBoard(), "Board members only."); const d = this._d(); const id = uuid(); d.topics.push({ id, title, created_by: db.me, created_at: now(), last_activity_at: now(), last_message_by: null, message_count: 0 }); const post = await this.post(id, body); return { topic: id, post }; },
+    async create(title, body, audience = "board") { need(isBoard(), "Board members only."); need(audience === "board" || isExec(), "Executive board only."); const d = this._d(); const id = uuid(); d.topics.push({ id, title, audience, created_by: db.me, created_at: now(), last_activity_at: now(), last_message_by: null, message_count: 0 }); const post = await this.post(id, body); return { topic: id, post }; },
     async post(topicId, body) { const d = this._d(); const id = uuid(); d.posts.push({ id, topic_id: topicId, author_id: db.me, body, created_at: now() }); const t = d.topics.find(x => x.id === topicId); Object.assign(t, { last_activity_at: now(), last_message_by: db.me, message_count: t.message_count + 1 }); d.reads[topicId] = { ...(d.reads[topicId] || {}), read_at: now() }; save(); return id; },
     async removePost(id) { const d = this._d(); const p = d.posts.find(x => x.id === id); d.posts = d.posts.filter(x => x.id !== id); if (p) d.topics.find(t => t.id === p.topic_id).message_count--; save(); },
     async removeTopic(id) { const d = this._d(); d.topics = d.topics.filter(x => x.id !== id); d.posts = d.posts.filter(x => x.topic_id !== id); save(); },
     async markRead(id) { const d = this._d(); d.reads[id] = { ...(d.reads[id] || {}), read_at: now() }; save(); },
     async setMuted(id, muted) { const d = this._d(); d.reads[id] = { ...(d.reads[id] || {}), muted }; save(); },
     async recent(n = 3) { const d = this._d(); return (await this.topics()).slice(0, n).map(t => ({ ...t, last: d.posts.filter(p => p.topic_id === t.id).sort((a, b) => b.created_at.localeCompare(a.created_at))[0] || null })); },
-    async unread() { if (!isBoard()) return 0; const d = this._d(); return d.topics.filter(t => t.message_count > 0 && t.last_message_by !== db.me && (!d.reads[t.id]?.read_at || t.last_activity_at > d.reads[t.id].read_at)).length; }
+    async unread() { if (!isBoard()) return 0; const d = this._d(); return d.topics.filter(t => (t.audience !== "exec" || isExec()) && t.message_count > 0 && t.last_message_by !== db.me && (!d.reads[t.id]?.read_at || t.last_activity_at > d.reads[t.id].read_at)).length; }
   },
 
   library: {

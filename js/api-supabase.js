@@ -212,8 +212,8 @@ export const api = {
       const [t, p, r] = await Promise.all([sb.from("board_topics").select("*").eq("id", id).maybeSingle(), sb.from("board_posts").select("*").eq("topic_id", id).order("created_at"), sb.from("board_reads").select("read_at, muted").eq("user_id", uid).eq("topic_id", id).maybeSingle()]);
       const topic = check(t); return topic ? { ...topic, posts: check(p), read_at: check(r)?.read_at || null, muted: !!check(r)?.muted } : null;
     },
-    async create(title, body) {
-      const t = check(await sb.from("board_topics").insert({ title, created_by: uid }).select("id").single());
+    async create(title, body, audience = "board") {
+      const t = check(await sb.from("board_topics").insert({ title, created_by: uid, audience }).select("id").single());
       const p = check(await sb.from("board_posts").insert({ topic_id: t.id, body, author_id: uid }).select("id").single());
       return { topic: t.id, post: p.id };
     },

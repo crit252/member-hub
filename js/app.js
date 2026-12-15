@@ -105,6 +105,10 @@ const viewAs = () => { const v = realAdmin() && !DEMO ? localStorage.getItem(vie
 const effRole = () => viewAs() || S.me?.role;
 const isBoard = () => ["board", "admin"].includes(effRole());
 const isAdmin = () => effRole() === "admin";
+// Executive board = President, Vice President, Secretary, Treasurer (by title). Hidden while previewing another role.
+const EXEC_TITLES = ["president", "vice president", "secretary", "treasurer", "secretary treasurer"];
+const execTitle = t => EXEC_TITLES.includes(String(t || "").replace(/[^A-Za-z]+/g, " ").trim().toLowerCase());
+const isExec = () => isBoard() && !viewAs() && execTitle(S.me?.title);
 // "Bob Smith" when Robert Smith prefers Bob. Same rule as public.display_name() in the database.
 function dispName(p) {
   if (!p) return "";
@@ -410,7 +414,7 @@ async function viewHome() {
   const [iaAsks, iaMine, iaSoon] = isBoard() ? await Promise.all([api.discipline.myRequests().catch(() => []), api.discipline.myUncovered().catch(() => []), api.discipline.upcoming().catch(() => [])]) : [[], [], []];
   const myIA = iaSoon.filter(c => c.rep_id === S.me.id && new Date(c.interview_at) >= new Date(Date.now() - 2 * 36e5));
   const openCases = isBoard() ? (await api.discipline.list().catch(() => [])).filter(c => c.status === "open").length : 0;
-  const chat = isBoard() ? await api.boardChat.recent(3).catch(() => []) : [];
+  const chat = isBoard() ? (await api.boardChat.recent(4).catch(() => [])).filter(t => t.audience !== "exec" || isExec()).slice(0, 3) : [];
   const chatUnread = t => t.message_count > 0 && t.last_message_by !== S.me.id && (!t.read_at || t.last_activity_at > t.read_at);
   const chatNew = chat.filter(chatUnread).length;
   const seenKey = "joinedSeen:" + S.me.id, seenAt = +localStorage.getItem(seenKey) || 0;
@@ -440,7 +444,7 @@ async function viewHome() {
             <span class="row" style="gap:12px"><a href="#/boardchat/new" class="small">+ New topic</a><a href="#/boardchat" class="small">See all ›</a></span></div>
           ${chat.length ? chat.map(t => html`<a class="bz-msg ${chatUnread(t) ? "unread" : ""}" href="#/boardchat/${t.id}">
               <span class="dot"></span>
-              <span class="grow"><b>${t.title}</b><span class="snip">${t.last ? (t.last.author_id === S.me.id ? "You" : firstName({ full_name: nameOf(t.last.author_id) })) + ": " + t.last.body.replace(/\s+/g, " ").slice(0, 90) : "No messages yet"}</span></span>
+              <span class="grow"><b>${t.audience === "exec" ? html`<span class="badge b-gold exec-tag">Exec</span> ` : ""}${t.title}</b><span class="snip">${t.last ? (t.last.author_id === S.me.id ? "You" : firstName({ full_name: nameOf(t.last.author_id) })) + ": " + t.last.body.replace(/\s+/g, " ").slice(0, 90) : "No messages yet"}</span></span>
               <span class="when">${ago(t.last_activity_at)}</span></a>`)
             : html`<a class="bz-msg" href="#/boardchat/new"><span class="grow snip">No board conversations yet. Tap to start one.</span></a>`}
         </div>
@@ -2248,31 +2252,42 @@ function secAnalyze(d) {
 }
 
 // ---- Board chat: topics only board members and admins can see -----------------------------
+let bcTab = "board";
 async function viewBoardChat(startNew) {
   if (!isBoard()) return { title: "Board chat", back: true, body: html`<div class="empty">Board members only.</div>` };
-  const topics = await api.boardChat.topics();
+  const all = (await api.boardChat.topics()).filter(t => t.audience !== "exec" || isExec());
   const unread = t => t.message_count > 0 && t.last_message_by !== S.me.id && (!t.read_at || t.last_activity_at > t.read_at);
+  const exec = isExec(), tab = exec && bcTab === "exec" ? "exec" : "board";
+  const topics = all.filter(t => (t.audience === "exec" ? "exec" : "board") === tab);
+  const newIn = a => all.filter(t => (t.audience === "exec" ? "exec" : "board") === a && unread(t)).length;
   return {
     title: "Board chat", back: true,
-    body: html`<div class="secret-seal">${I.lock}<div><b>Board members and administrators only.</b> Everything here is visible to the whole board.</div></div>
-      <button class="btn btn-primary btn-block" id="newT" style="margin:12px 0">+ Start a new topic</button>
+    body: html`${exec ? html`<div class="seg bc-tabs"><button type="button" data-bctab="board" class="${tab === "board" ? "on" : ""}">Whole board${newIn("board") ? html` <span class="pip">${newIn("board")}</span>` : ""}</button><button type="button" data-bctab="exec" class="${tab === "exec" ? "on" : ""}">Executive board${newIn("exec") ? html` <span class="pip">${newIn("exec")}</span>` : ""}</button></div>` : ""}
+      ${tab === "exec" ? html`<div class="secret-seal exec">${I.lock}<div><b>Executive board only.</b> Only the President, Vice President, Secretary and Treasurer can see these topics.</div></div>`
+        : html`<div class="secret-seal">${I.lock}<div><b>Board members and administrators only.</b> Everything here is visible to the whole board.</div></div>`}
+      <button class="btn btn-primary btn-block" id="newT" style="margin:12px 0">+ Start a new ${tab === "exec" ? "executive board " : ""}topic</button>
       ${topics.length ? html`<div class="card list">${topics.map(t => html`<a class="item bc-topic ${unread(t) ? "unread" : ""}" href="#/boardchat/${t.id}">
           <div class="grow"><b>${t.title}</b>${t.muted ? html` <span class="badge b-closed">Muted</span>` : ""}
             <div class="small muted">${t.message_count} message${t.message_count === 1 ? "" : "s"} · ${t.last_message_by ? nameOf(t.last_message_by) + " · " : ""}${ago(t.last_activity_at)}</div></div>
           ${unread(t) ? html`<span class="badge b-rejected">New</span>` : ""}${I.chev}</a>`)}</div>`
-        : html`<div class="empty">No topics yet. Start one for anything the board needs to discuss, like a meeting agenda or a member issue.</div>`}`,
+        : html`<div class="empty">${tab === "exec" ? "No executive board topics yet." : "No topics yet. Start one for anything the board needs to discuss, like a meeting agenda or a member issue."}</div>`}`,
     mount(root) {
       if (startNew) setTimeout(() => { history.replaceState(null, "", "#/boardchat"); $("#newT", root)?.click(); }, 0);
+      $$("[data-bctab]", root).forEach(b => b.onclick = () => { bcTab = b.dataset.bctab; render(); });
       $("#newT", root).onclick = () => modal(html`<h2>Start a new topic</h2><form id="f">
+          ${exec ? html`<label>Who can see it</label><div class="seg" id="aud"><button type="button" data-aud="board" class="${tab === "board" ? "on" : ""}">Whole board</button><button type="button" data-aud="exec" class="${tab === "exec" ? "on" : ""}">Executive board only</button></div>` : ""}
           <label for="tt">Topic</label><input id="tt" required maxlength="200" placeholder="e.g. January meeting agenda">
           <label for="tb">First message</label><textarea id="tb" required maxlength="5000" placeholder="What does the board need to know or decide?"></textarea>
-          <div class="hint">The whole board can see this and gets a notification.</div>
+          <div class="hint" id="audHint">${tab === "exec" ? "Only the executive board can see this, and they get a notification." : "The whole board can see this and gets a notification."}</div>
           <div class="btn-row" style="margin-top:12px"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary">Post</button></div></form>`,
-        (m, close) => $("#f", m).onsubmit = async e => {
+        (m, close) => { let aud = tab;
+          $$("[data-aud]", m).forEach(b => b.onclick = () => { aud = b.dataset.aud; $$("[data-aud]", m).forEach(x => x.classList.toggle("on", x === b));
+            $("#audHint", m).textContent = aud === "exec" ? "Only the executive board can see this, and they get a notification." : "The whole board can see this and gets a notification."; });
+          $("#f", m).onsubmit = async e => {
           e.preventDefault();
-          const r = await busy(e.submitter, () => api.boardChat.create($("#tt", m).value.trim(), $("#tb", m).value.trim()));
+          const r = await busy(e.submitter, () => api.boardChat.create($("#tt", m).value.trim(), $("#tb", m).value.trim(), exec ? aud : "board"));
           api.push.notify("board_chat", r.post); close(); location.hash = "#/boardchat/" + r.topic;
-        });
+        }; });
     }
   };
 }
@@ -2280,7 +2295,7 @@ async function viewBoardChat(startNew) {
 async function viewBoardTopic(id) {
   if (!isBoard()) return { title: "Board chat", back: true, body: html`<div class="empty">Board members only.</div>` };
   const t = await api.boardChat.topic(id);
-  if (!t) return { title: "Board chat", back: true, body: html`<div class="empty">This topic was deleted.</div>` };
+  if (!t || (t.audience === "exec" && !isExec())) return { title: "Board chat", back: true, body: html`<div class="empty">${t ? "This topic is for the executive board only." : "This topic was deleted."}</div>` };
   api.boardChat.markRead(id).then(refreshCounts).catch(() => {});
   const canDelTopic = isAdmin() || t.created_by === S.me.id;
   let lastDay = "";
@@ -2297,9 +2312,10 @@ async function viewBoardTopic(id) {
     title: "Board chat", back: true,
     body: html`<div class="row" style="justify-content:space-between;align-items:flex-start;gap:8px"><h1 style="margin:0;font-size:1.25rem">${t.title}</h1>
         <button type="button" class="btn btn-sm btn-ghost" id="mute" style="flex:none">${t.muted ? "🔔 Unmute" : "🔕 Mute"}</button></div>
+      ${t.audience === "exec" ? html`<div class="secret-seal exec" style="margin-top:8px">${I.lock}<div><b>Executive board only.</b> President, Vice President, Secretary and Treasurer.</div></div>` : ""}
       <div class="small muted" style="margin:4px 0 10px">Started by ${nameOf(t.created_by)} · ${fmtDay(t.created_at)}${t.muted ? " · You won't get notifications for this topic" : ""}</div>
       <div class="bc-thread" id="bcThread">${t.posts.map(bubble)}</div>
-      <form class="card bc-compose" id="bcf"><textarea id="bcb" required maxlength="5000" placeholder="Write a reply to the board…" rows="3"></textarea>
+      <form class="card bc-compose" id="bcf"><textarea id="bcb" required maxlength="5000" placeholder="${t.audience === "exec" ? "Write a reply to the executive board…" : "Write a reply to the board…"}" rows="3"></textarea>
         <button class="btn btn-primary btn-block" style="margin-top:8px">Send</button></form>
       ${canDelTopic ? html`<button type="button" class="btn btn-ghost btn-block btn-sm" id="delT" style="margin-top:6px">Delete this topic</button>` : ""}`,
     mount(root) {

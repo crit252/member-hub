@@ -1967,6 +1967,20 @@ create table if not exists public.board_reads (
   muted    boolean not null default false,
   primary key (user_id, topic_id)
 );
+-- Executive board topics: only the President, Vice President, Secretary and Treasurer see them.
+alter table public.board_topics add column if not exists audience text not null default 'board';
+alter table public.board_topics drop constraint if exists board_topics_audience_check;
+alter table public.board_topics add constraint board_topics_audience_check check (audience in ('board', 'exec'));
+create or replace function public.exec_title(t text) returns boolean
+language sql immutable as $$
+  select lower(regexp_replace(trim(coalesce(t, '')), '[^A-Za-z]+', ' ', 'g')) in ('president', 'vice president', 'secretary', 'treasurer', 'secretary treasurer')
+$$;
+create or replace function public.is_exec() returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.profiles where id = auth.uid() and active and role in ('board', 'admin') and public.exec_title(title))
+$$;
+revoke all on function public.is_exec() from public, anon;
+grant execute on function public.is_exec() to authenticated;
 alter table public.board_topics enable row level security;
 alter table public.board_posts  enable row level security;
 alter table public.board_reads  enable row level security;
@@ -1976,13 +1990,14 @@ drop policy if exists "bt edit" on public.board_topics;   drop policy if exists 
 drop policy if exists "bp read" on public.board_posts;    drop policy if exists "bp add" on public.board_posts;
 drop policy if exists "bp remove" on public.board_posts;
 drop policy if exists "br own" on public.board_reads;
-create policy "bt read"   on public.board_topics for select using (public.is_board());
-create policy "bt add"    on public.board_topics for insert with check (public.is_board() and created_by = auth.uid());
-create policy "bt edit"   on public.board_topics for update using (public.is_board() and (created_by = auth.uid() or public.is_admin())) with check (public.is_board());
-create policy "bt remove" on public.board_topics for delete using (public.is_admin() or (public.is_board() and created_by = auth.uid()));
-create policy "bp read"   on public.board_posts for select using (public.is_board());
-create policy "bp add"    on public.board_posts for insert with check (public.is_board() and author_id = auth.uid());
-create policy "bp remove" on public.board_posts for delete using (public.is_admin() or (public.is_board() and author_id = auth.uid()));
+create policy "bt read"   on public.board_topics for select using (public.is_board() and (audience = 'board' or public.is_exec()));
+create policy "bt add"    on public.board_topics for insert with check (public.is_board() and created_by = auth.uid() and (audience = 'board' or public.is_exec()));
+create policy "bt edit"   on public.board_topics for update using (public.is_board() and (audience = 'board' or public.is_exec()) and (created_by = auth.uid() or public.is_admin())) with check (public.is_board() and (audience = 'board' or public.is_exec()));
+create policy "bt remove" on public.board_topics for delete using ((audience = 'board' or public.is_exec()) and (public.is_admin() or (public.is_board() and created_by = auth.uid())));
+-- Posts follow their topic: if you can't see the topic, you can't read or add to it.
+create policy "bp read"   on public.board_posts for select using (public.is_board() and exists (select 1 from public.board_topics t where t.id = topic_id));
+create policy "bp add"    on public.board_posts for insert with check (public.is_board() and author_id = auth.uid() and exists (select 1 from public.board_topics t where t.id = topic_id));
+create policy "bp remove" on public.board_posts for delete using (exists (select 1 from public.board_topics t where t.id = topic_id) and (public.is_admin() or (public.is_board() and author_id = auth.uid())));
 create policy "br own"    on public.board_reads for all using (user_id = auth.uid() and public.is_board()) with check (user_id = auth.uid() and public.is_board());
 
 -- Keep each topic's "last activity" current; mark it read for the person who posted.
@@ -2007,7 +2022,7 @@ language sql stable security definer set search_path = public as $$
   select case when not public.is_board() then 0 else (
     select count(*)::int from public.board_topics t
       left join public.board_reads r on r.topic_id = t.id and r.user_id = auth.uid()
-     where t.message_count > 0 and t.last_message_by is distinct from auth.uid()
+     where t.message_count > 0 and t.last_message_by is distinct from auth.uid() and (t.audience = 'board' or public.is_exec())
        and t.last_activity_at > coalesce(r.read_at, '-infinity'::timestamptz)) end
 $$;
 revoke all on function public.board_chat_unread() from public, anon;

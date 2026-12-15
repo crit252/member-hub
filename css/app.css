@@ -409,3 +409,9 @@ mark { background: color-mix(in srgb, var(--gold) 45%, transparent); color: inhe
 .lou-sum { margin: 10px 0 4px; line-height: 1.5; }
 
 .bz-tiles.three { grid-template-columns: repeat(3, 1fr); gap: 8px; }
+
+.bc-tabs { display: flex; margin-bottom: 10px; }
+.bc-tabs button { flex: 1; }
+.bc-tabs .pip { position: static; display: inline-block; margin-left: 4px; }
+.secret-seal.exec { border-color: var(--gold); }
+.exec-tag { font-size: 10px; padding: 1px 6px; vertical-align: 1px; }
