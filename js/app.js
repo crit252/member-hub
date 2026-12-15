@@ -253,9 +253,9 @@ function paintTabs() {
   set("votes", S.counts.votes); set("ask", S.counts.board); set("more", S.counts.mod);
 }
 function bindDemo() {
-  if (!DEMO) return;
   $("#pvExit")?.addEventListener("click", () => setViewAs(null));
   const pv = $("#pvRole"); if (pv) pv.onchange = () => setViewAs(pv.value);
+  if (!DEMO) return;
   const sel = $("#demoRole"); if (sel) { sel.value = api.demoRole(); sel.onchange = async () => { api.demoSwitch(sel.value); await loadMe(); S.counts = { votes: 0, board: 0, mod: 0 }; render(); }; }
   const r = $("#demoReset"); if (r) r.onclick = () => { api.demoReset(); location.hash = "#/home"; location.reload(); };
 }
