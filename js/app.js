@@ -248,7 +248,7 @@ async function render() {
   app.innerHTML = rend(html`${demoBar()}${previewBar()}<header class="topbar" id="top"></header><main id="view"><div class="spinner"></div></main>
     <nav class="tabbar" id="tabs" aria-label="Main">
       <a href="#/home" data-tab="home">${I.home}Home</a><a href="#/votes" data-tab="votes">${I.vote}Votes</a>
-      <a href="#/board" data-tab="ask">${I.board}Ask</a><a href="#/community" data-tab="community">${I.community}Community</a>
+      ${isBoard() ? "" : html`<a href="#/board" data-tab="ask">${I.board}Ask</a>`}<a href="#/community" data-tab="community">${I.community}Community</a>
       <a href="#/more" data-tab="more">${I.more}More</a></nav>`);
   $$("#tabs a").forEach(a => a.classList.toggle("active", a.dataset.tab === tab));
   bindDemo(); paintTabs();
@@ -467,7 +467,8 @@ async function viewHome() {
           : ""}
         ${myIA.length ? html`<div class="card"><div class="row" style="justify-content:space-between"><h2 style="margin:0">My IA interviews</h2><span class="badge b-gold">${myIA.length}</span></div>
           <div class="list needs-list">${myIA.map(c => html`<a class="item" href="#/discipline/${c.id}"><div class="icon-bubble">${I.lock}</div><div class="grow"><b>${iaWhen(c.interview_at)}</b><div class="small muted">${c.member_name || "Member"}${c.nature ? " · " + c.nature : ""}${c.interview_location ? " · " + c.interview_location : ""}</div></div>${I.chev}</a>`)}</div></div>` : ""}
-        <div class="tiles bz-tiles ${isAdmin() ? "three" : ""}">
+        <div class="tiles bz-tiles ${isAdmin() ? "four" : "three"}">
+          ${tileBtn("#/board", I.board, "Member messages", needs.length)}
           ${tileBtn("#/discipline", I.lock, "Discipline")}
           ${tileBtn("#/admin/invites", I.key, "Invites & Requests", reqWaiting.length)}
           ${isAdmin() ? tileBtn("#/admin", I.gear, "Admin", pending.length) : ""}
@@ -480,7 +481,7 @@ async function viewHome() {
         ${tileBtn("#/docs", I.doc, "Contract & documents")}
         ${tileBtn("#/events", I.cal, "Events")}
         ${tileBtn("#/card", I.card, "Member card")}
-        ${tileBtn("#/board", I.board, "Message the board", isBoard() ? needs.length : 0)}
+        ${isBoard() ? "" : tileBtn("#/board", I.board, "Message the board")}
         ${tileBtn("#/reps", I.reps, "Peer Support")}
         ${tileBtn("#/votes", I.vote, "Votes", S.counts.votes || waiting.length)}
         ${tileBtn("#/guides", I.life, "What do I do now?")}
@@ -1169,7 +1170,7 @@ async function viewDirectory() {
     body: html`${isAdmin() ? html`<button class="btn btn-primary btn-block" id="inv">+ Invite a board member</button>
         <button class="btn btn-ghost btn-block btn-sm" id="add" style="margin-top:6px">Add a listing without an app account</button>` : ""}
       ${isBoard() && !mine ? html`<a class="card tap" href="#/profile"><b>Add yourself to the directory →</b><div class="small muted">Fill in your title, phone and contact info.</div></a>` : ""}
-      <p class="small muted" style="margin:12px 2px">For private questions, use <a href="#/board">Message the board</a>. You can send it to the whole board or to one board member.</p>
+      ${isBoard() ? "" : html`<p class="small muted" style="margin:12px 2px">For private questions, use <a href="#/board">Message the board</a>. You can send it to the whole board or to one board member.</p>`}
       ${list.map(b => html`<div class="card"><div class="row">${photoOf(b.profile_id && S.names.get(b.profile_id)?.avatar_path, b.name, 48)}
         <div class="grow"><b>${b.name}</b>${b.invite_code ? html` <span class="badge b-pending">Invited</span>` : ""}
           <div class="small muted">${b.invite_code ? "Hasn't joined yet" : b.title || "Board member"}</div>
@@ -1490,12 +1491,12 @@ async function viewGuide(id) {
   if (!g) return { title: "What do I do now?", back: true, body: html`<div class="empty">Guide not found.</div>` };
   return {
     title: g.title, back: true,
-    body: html`<button class="btn btn-gold btn-block ask-board-btn" id="askB">${I.board} Ask the board a question</button>
+    body: html`${isBoard() ? "" : html`<button class="btn btn-gold btn-block ask-board-btn" id="askB">${I.board} Ask the board a question</button>`}
       <article class="card guide">${g.summary ? html`<p class="muted" style="margin-top:0">${g.summary}</p>` : ""}${guideHtml(g.body)}</article>
       <p class="small muted" style="margin:12px 2px">General information, not legal advice. Section numbers refer to our contract (CBA) and KCSO Policy & Procedure; read them under <a href="#/docs">Contract & documents</a>. Last updated ${new Date(g.updated_at).toLocaleDateString()}.</p>
       ${isBoard() ? html`<div class="btn-row"><button class="btn btn-ghost" id="editG">Edit this guide</button>${isAdmin() ? html`<button class="btn btn-danger" id="delG">Delete</button>` : ""}</div>` : ""}`,
     mount(root) {
-      $("#askB", root).onclick = () => newBoardMessage("Question about: " + g.title);
+      $("#askB", root)?.addEventListener("click", () => newBoardMessage("Question about: " + g.title));
       $("#editG", root)?.addEventListener("click", () => guideForm(g));
       $("#delG", root)?.addEventListener("click", async () => {
         if (!await confirmBox("Delete this guide?", "Members will no longer see it.", "Delete", true)) return;
@@ -1812,7 +1813,7 @@ async function viewLibGroup(src, key) {
       </div>
       <div class="lib-navrow">${nav(prev, "prev")}${nav(next, "next")}</div>
       <a class="btn btn-ghost btn-block" href="#/library/${src}" style="margin-top:8px">All of the ${LIB_NAME[src]}</a>
-      <div class="card" style="margin-top:12px"><div class="small muted">Not sure how this applies to you?</div><a class="btn btn-primary btn-block" href="#/board" style="margin-top:8px">💬 Ask the board</a></div>
+      ${isBoard() ? "" : html`<div class="card" style="margin-top:12px"><div class="small muted">Not sure how this applies to you?</div><a class="btn btn-primary btn-block" href="#/board" style="margin-top:8px">💬 Ask the board</a></div>`}
       <p class="small muted" style="margin:12px 2px">For reference only. If this differs from the signed original, the signed original controls.</p>`,
     mount(root) {
       $("#clrT", root)?.addEventListener("click", () => { libTerms = ""; render(); });
