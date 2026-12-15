@@ -257,7 +257,7 @@ export const api = {
 
   async me() { return wait(me()); },
   async updateMe(f) { Object.assign(me(), { full_name: f.full_name, preferred_name: f.preferred_name || null, phone: f.phone }); save(); },
-  async directoryNames() { return wait(db.profiles.filter(p => p.active).map(({ id, full_name, role, title, preferred_name }) => ({ id, full_name, role, title, preferred_name }))); },
+  async directoryNames() { return wait(db.profiles.filter(p => p.active).map(({ id, full_name, role, title, preferred_name, avatar_path }) => ({ id, full_name, role, title, preferred_name, avatar_path }))); },
 
   announcements: {
     async list() { return wait([...db.announcements].sort((a, b) => (b.pinned - a.pinned) || b.created_at.localeCompare(a.created_at))); },
@@ -382,6 +382,13 @@ export const api = {
     async remove(id) { db.board = db.board.filter(b => b.id !== id); save(); }
   },
 
+  avatar: {
+    async urls(paths) { return Object.fromEntries(paths.filter(x => x && x.startsWith("data:")).map(x => [x, x])); },
+    async set(blob) {
+      const path = blob ? await new Promise(ok => { const r = new FileReader(); r.onload = () => ok(r.result); r.readAsDataURL(blob); }) : null;
+      db.profiles.find(x => x.id === db.me).avatar_path = path; save(); return path;
+    }
+  },
   admin: {
     async members() { return wait([...db.profiles].sort((a, b) => a.full_name.localeCompare(b.full_name))); },
     async record(id) {

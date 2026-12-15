@@ -80,6 +80,20 @@ export const api = {
     check(await sb.from("profiles").update({ full_name: fields.full_name, preferred_name: fields.preferred_name || null, phone: fields.phone }).eq("id", uid));
   },
   async directoryNames() { return check(await sb.from("member_directory").select("*")); },
+  avatar: {
+    async urls(paths) {
+      paths = [...new Set(paths.filter(Boolean))]; if (!paths.length) return {};
+      const r = check(await sb.storage.from("people").createSignedUrls(paths, 3600));
+      return Object.fromEntries(r.filter(x => x.signedUrl).map(x => [x.path, x.signedUrl]));
+    },
+    async set(blob, oldPath) {
+      let path = null;
+      if (blob) { path = `members/${uid}/${Date.now()}.jpg`; check(await sb.storage.from("people").upload(path, blob, { contentType: "image/jpeg" })); }
+      check(await sb.rpc("set_my_avatar", { p_path: path }));
+      if (oldPath) await sb.storage.from("people").remove([oldPath]);
+      return path;
+    }
+  },
 
   announcements: {
     async list() { return check(await sb.from("announcements").select("*").order("pinned", { ascending: false }).order("created_at", { ascending: false }).limit(100)); },

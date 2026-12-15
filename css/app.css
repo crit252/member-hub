@@ -309,3 +309,26 @@ img.logo { object-fit: contain; filter: drop-shadow(0 1px 2px rgba(0,0,0,.35)); 
 .bz-tiles.four { grid-template-columns: repeat(4, 1fr); gap: 8px; }
 .bz-tiles.four .tile { padding-left: 4px; padding-right: 4px; font-size: 12px; }
 .board-zone-head .grow { flex: 1; }
+
+/* Security monitor */
+.sec-range { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin: 10px 0; }
+.sec-range select { width: auto; }
+.sec-stats button { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 2px; padding: 10px 4px; border-radius: 12px; background: var(--card); border: 1px solid var(--line); color: inherit; font: inherit; cursor: pointer; }
+.sec-stats button b { font-size: 24px; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.sec-stats button span { font-size: 11px; line-height: 1.2; color: var(--muted); }
+.sec-stats button.hot { border-color: var(--red); } .sec-stats button.hot b { color: var(--red); }
+.sec-stats button.warm { border-color: var(--gold); } .sec-stats button.warm b { color: var(--gold); }
+.sec-tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; padding: 4px; border-radius: 12px; background: var(--line); margin: 4px 0 12px; }
+.sec-tabs button { border: 0; background: transparent; color: var(--text); padding: 8px 2px; border-radius: 9px; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.sec-tabs button.on { background: var(--card); box-shadow: var(--shadow); }
+.sec-tools { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+.sec-tools > * { flex: 1 1 150px; min-width: 0; }
+.sec-day { font-weight: 700; font-size: 13px; margin: 14px 2px 6px; text-transform: uppercase; letter-spacing: .03em; }
+.sec-time { width: 64px; flex: none; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.sec-kind { font-size: 11px; font-weight: 700; padding: 2px 6px; border-radius: 6px; background: var(--line); color: var(--muted); white-space: nowrap; }
+.sec-kind.k-sign_in { background: var(--green-soft); color: var(--green); }
+.sec-kind.k-password_changed, .sec-kind.k-password_reset_requested { background: var(--amber-soft); color: var(--amber); }
+.sec-kind.k-account_deleted, .sec-kind.k-signed_out_by_board, .sec-kind.k-signed_out_by_officer { background: var(--red-soft); color: var(--red); }
+button.link { background: none; border: 0; color: var(--gold); font: inherit; cursor: pointer; padding: 0; }
+.card-photo { border: 2px solid rgba(255,255,255,.6); }
+.bz-fade { opacity: 0; transition: opacity .6s ease; }

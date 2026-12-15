@@ -1908,6 +1908,37 @@ revoke all on function public.ia_link_member(uuid, uuid) from public, anon;
 grant execute on function public.member_record(uuid) to authenticated;
 grant execute on function public.ia_link_member(uuid, uuid) to authenticated;
 
+-- =====================================================================
+-- 18. PROFILE PHOTOS
+-- =====================================================================
+-- Each member may upload one photo to the private 'people' bucket under
+-- members/<their id>/. Signed-in members can see photos; only the owner
+-- (or an admin) can add or remove theirs.
+alter table public.profiles add column if not exists avatar_path text;
+
+create or replace view public.member_directory as
+  select id, full_name, role, title, preferred_name, public.display_name(full_name, preferred_name) as display_name, avatar_path
+  from public.profiles where active and public.is_member();
+
+create or replace function public.set_my_avatar(p_path text) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if auth.uid() is null or not public.is_member() then raise exception 'Not allowed.'; end if;
+  if p_path is not null and p_path not like 'members/' || auth.uid()::text || '/%' then raise exception 'That photo is not yours.'; end if;
+  update public.profiles set avatar_path = p_path where id = auth.uid();
+end $$;
+revoke all on function public.set_my_avatar(text) from public, anon;
+grant execute on function public.set_my_avatar(text) to authenticated;
+
+drop policy if exists "own photo add"    on storage.objects;
+drop policy if exists "own photo remove" on storage.objects;
+create policy "own photo add" on storage.objects for insert
+  with check (bucket_id = 'people' and public.is_member()
+              and (storage.foldername(name))[1] = 'members' and (storage.foldername(name))[2] = auth.uid()::text);
+create policy "own photo remove" on storage.objects for delete
+  using (bucket_id = 'people' and (storage.foldername(name))[1] = 'members'
+         and ((storage.foldername(name))[2] = auth.uid()::text or public.is_admin()));
+
 -- Give every current board member/admin a directory listing they can edit.
 do $$ begin perform public.ensure_board_listing(id) from public.profiles where active and role in ('board','admin'); end $$;
 

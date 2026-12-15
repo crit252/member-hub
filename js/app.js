@@ -115,6 +115,15 @@ function dispName(p) {
   return i > 0 ? pref + full.slice(i) : pref;
 }
 const firstName = p => ((p?.preferred_name || "").trim() || (p?.full_name || "").trim()).split(" ")[0];
+// Profile photos: signed links are fetched once and kept in S.photos (path -> link).
+const photoOf = (path, name, size = 52, cls = "") => path && S.photos?.[path]
+  ? html`<img class="avatar ${cls}" src="${S.photos[path]}" alt="" style="width:${size}px;height:${size}px" loading="lazy">`
+  : html`<div class="avatar avatar-i ${cls}" style="width:${size}px;height:${size}px;font-size:${Math.round(size * 0.38)}px">${(name || "?").split(" ").filter(Boolean).map(w => w[0]).slice(0, 2).join("").toUpperCase()}</div>`;
+async function loadPhotos() {
+  const paths = [S.me?.avatar_path, ...[...S.names.values()].map(n => n.avatar_path)].filter(p => p && !S.photos?.[p]);
+  if (!paths.length) return;
+  try { S.photos = { ...(S.photos || {}), ...(await api.avatar.urls(paths)) }; } catch {}
+}
 const nameOf = id => { const n = S.names.get(id); return n ? (n.display_name || dispName(n)) : (id === S.me?.id ? dispName(S.me) : "Former member"); };
 let deferredInstall = null;
 addEventListener("beforeinstallprompt", e => { e.preventDefault(); deferredInstall = e; });
@@ -158,6 +167,7 @@ async function loadMe() {
     S.me = await api.me();
     if (S.me?.active) {
       (await api.directoryNames()).forEach(n => S.names.set(n.id, n));
+      await loadPhotos();
       resubscribePush();
       S.secOfficer = await api.security.isOfficer();
       logOpen();
@@ -469,6 +479,8 @@ async function viewHome() {
           ${isBoard() ? html`<div class="btn-row" style="margin-top:10px"><button class="btn btn-sm btn-ghost" data-pin="${a.id}" data-v="${a.pinned ? "" : "1"}">${a.pinned ? "Unpin" : "Pin to top"}</button><button class="btn btn-sm btn-danger" data-del="${a.id}">Delete</button></div>` : ""}
         </article>`) : html`<div class="empty">No announcements yet.</div>`}`,
     mount(root) {
+      const clr = $(".board-zone .bz-clear", root);
+      if (clr) setTimeout(() => { if (!document.body.contains(clr)) return; clr.classList.add("bz-fade"); setTimeout(() => clr.remove(), 600); }, 30000);
       $$("[data-jump]", root).forEach(a => a.onclick = e => { e.preventDefault(); $("#bz-needs", root)?.scrollIntoView({ behavior: "smooth", block: "center" }); });
       $("#joinedOk", root)?.addEventListener("click", () => { localStorage.setItem(seenKey, Date.now()); toast("Dismissed"); render(); });
       $$("[data-can]", root).forEach(b => b.onclick = () => answerRep(b.dataset.can, true, b));
@@ -987,8 +999,8 @@ function viewMore() {
   const item = (href, icon, label, extra = "") => html`<a class="item" href="${href}"><div class="icon-bubble">${icon}</div><div class="grow">${label}</div>${extra}${I.chev}</a>`;
   return {
     body: html`
-      <div class="card row"><div class="icon-bubble" style="width:52px;height:52px;font-weight:800;font-size:1.2rem">${(S.me.full_name || "?").split(" ").map(w => w[0]).slice(0, 2).join("")}</div>
-        <div class="grow"><b>${dispName(S.me)}</b><div class="small muted">${S.me.title || roleLabel(effRole())}${S.me.badge_number ? ` · #${S.me.badge_number}` : ""}</div></div></div>
+      <a class="card row tap" href="#/profile" style="color:inherit;text-decoration:none">${photoOf(S.me.avatar_path, S.me.full_name, 52)}
+        <div class="grow"><b>${dispName(S.me)}</b><div class="small muted">${S.me.title || roleLabel(effRole())}${S.me.badge_number ? ` · #${S.me.badge_number}` : ""}</div><div class="small" style="color:var(--gold)">${S.me.avatar_path ? "My profile" : "Add a profile photo"} ›</div></div></a>
       <div class="card list">
         ${item("#/card", I.card, "My member card")}
         ${item("#/guides", I.life, "What do I do now?")}
@@ -1022,7 +1034,8 @@ function viewCard() {
   return {
     title: "Member card", back: true,
     body: html`<div class="idcard"><div class="row">${I.logo}<div><div style="font-weight:800">${C.shortName}</div><div class="small" style="opacity:.8">${C.unitName}</div></div></div>
-      <div class="name">${S.me.full_name}</div>${S.me.preferred_name ? html`<div class="small" style="opacity:.85">Goes by ${S.me.preferred_name}</div>` : ""}<div style="opacity:.85">${S.me.title || roleLabel(S.me.role)}</div>
+      <div class="row" style="gap:14px;align-items:center;margin-top:12px">${photoOf(S.me.avatar_path, S.me.full_name, 76, "card-photo")}<div class="grow" style="min-width:0">
+      <div class="name" style="margin-top:0">${S.me.full_name}</div>${S.me.preferred_name ? html`<div class="small" style="opacity:.85">Goes by ${S.me.preferred_name}</div>` : ""}<div style="opacity:.85">${S.me.title || roleLabel(S.me.role)}</div></div></div>
       <div class="grid"><div>Badge / ID<b>${S.me.badge_number || "—"}</b></div><div>Seniority date<b>${S.me.seniority_date ? fmtDate0(S.me.seniority_date) : html`<a href="#/profile" style="color:inherit">Add yours</a>`}</b></div></div>
       <div class="live"><span class="pulse"></span><span>Active member · <span id="clock"></span></span></div></div>
       <p class="hint center" style="margin-top:12px">The live clock shows this is the real app, not a screenshot.</p>`,
@@ -1149,7 +1162,7 @@ async function viewDirectory() {
         <button class="btn btn-ghost btn-block btn-sm" id="add" style="margin-top:6px">Add a listing without an app account</button>` : ""}
       ${isBoard() && !mine ? html`<a class="card tap" href="#/profile"><b>Add yourself to the directory →</b><div class="small muted">Fill in your title, phone and contact info.</div></a>` : ""}
       <p class="small muted" style="margin:12px 2px">For private questions, use <a href="#/board">Message the board</a>. You can send it to the whole board or to one board member.</p>
-      ${list.map(b => html`<div class="card"><div class="row"><div class="icon-bubble" style="font-weight:800">${initials(b.name)}</div>
+      ${list.map(b => html`<div class="card"><div class="row">${photoOf(b.profile_id && S.names.get(b.profile_id)?.avatar_path, b.name, 48)}
         <div class="grow"><b>${b.name}</b>${b.invite_code ? html` <span class="badge b-pending">Invited</span>` : ""}
           <div class="small muted">${b.invite_code ? "Hasn't joined yet" : b.title || "Board member"}</div>
           ${b.note ? html`<div class="small" style="margin-top:4px">${b.note}</div>` : ""}</div>
@@ -1208,7 +1221,12 @@ function viewAbout() {
 function viewProfile() {
   return {
     title: "My profile", back: true,
-    body: html`<form class="card" id="pf"><label for="n">Legal name</label><input id="n" value="${S.me.full_name}" required>
+    body: html`<div class="card"><h2 style="margin-top:0">Profile photo</h2>
+        <div class="row" style="gap:16px;align-items:center">${photoOf(S.me.avatar_path, S.me.full_name, 88)}
+          <div class="grow"><p class="small muted" style="margin:0 0 8px">Shown to other members on your member card, in messages and in the Board directory. Use a clear photo of your face.</p>
+            <label class="btn btn-primary btn-sm" style="display:inline-flex;margin:0 6px 6px 0;cursor:pointer">${S.me.avatar_path ? "Change photo" : "Add a photo"}<input type="file" id="avf" accept="image/*" hidden></label>
+            ${S.me.avatar_path ? html`<button type="button" class="btn btn-ghost btn-sm" id="avx">Remove</button>` : ""}</div></div></div>
+      <form class="card" id="pf"><label for="n">Legal name</label><input id="n" value="${S.me.full_name}" required>
         <label for="pn">What do you like to be called? <span class="muted">(optional)</span></label><input id="pn" maxlength="60" value="${S.me.preferred_name || ""}" placeholder="e.g. Bob">
         <div class="hint">Other members will see you as <b id="pnv">${dispName(S.me)}</b>.</div>
         <label for="ph">Mobile phone <span class="muted">(visible to board only)</span></label><input id="ph" value="${S.me.phone || ""}" type="tel" autocomplete="tel" required pattern="[^0-9]*([0-9][^0-9]*){10,15}" title="Enter a 10-digit phone number" placeholder="616-555-0100">
@@ -1222,6 +1240,17 @@ function viewProfile() {
       <form class="card" id="pw"><h2>Change password</h2><label for="p1">New password</label><input id="p1" type="password" minlength="8" autocomplete="new-password" required>
         <button class="btn btn-ghost btn-block" style="margin-top:14px">Update password</button></form>`,
     mount(root) {
+      $("#avf", root).onchange = async e => {
+        const f = e.target.files[0]; if (!f) return;
+        if (f.size > 15e6) return toast("That photo is too large. Try a smaller one.");
+        toast("Uploading photo…", 30000);
+        try { const blob = await shrinkPhoto(f); await api.avatar.set(blob, S.me.avatar_path); await loadMe(); await loadPhotos(); toast("Photo saved"); render(); }
+        catch (err) { toast(err.message || "Upload failed"); }
+      };
+      $("#avx", root)?.addEventListener("click", async () => {
+        if (!await confirmBox("Remove your photo?", "Your initials will show instead.", "Remove", true)) return;
+        await api.avatar.set(null, S.me.avatar_path); await loadMe(); toast("Photo removed"); render();
+      });
       $("#pf", root).onsubmit = async e => { e.preventDefault(); await busy(e.submitter, () => api.updateMe({ full_name: $("#n", root).value.trim(), preferred_name: $("#pn", root).value.trim(), phone: $("#ph", root).value.trim() })); await loadMe(); toast("Saved"); };
       $("#sf", root).onsubmit = async e => {
         e.preventDefault(); const d = $("#sdv", root).value;
@@ -2035,38 +2064,117 @@ function secAnalyze(d) {
   return { users, online, alerts, byUser };
 }
 
-let secQuery = "";
+let secQuery = "", secTab = "overview", secDays = 30, secSort = "last", secType = "", secUser = "", secAct = "", secShowOpens = false;
+function secCsv(rows, who) {
+  const q = v => `"${String(v ?? "").replace(/"/g, '""')}"`;
+  const csv = ["Date,Time,Member,Event,Method,Device,Internet address", ...rows.map(e => { const d = new Date(e.at);
+    return [d.toLocaleDateString(), d.toLocaleTimeString(), who(e.user_id, e), kindLabel(e.kind), methodLabel(e.detail?.method), e.ua ? device(e.ua).label : "", e.ip || ""].map(q).join(","); })].join("\r\n");
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+  a.download = `security-activity-${new Date().toISOString().slice(0, 10)}.csv`; a.click();
+}
 async function viewSecurity() {
   if (!S.secOfficer || viewAs()) return { title: "Not found", back: true, body: html`<div class="empty">This page isn't available.</div>` };
-  const d = await api.security.data(90);
+  const d = await api.security.data(secDays);
   const A = secAnalyze(d);
   const who = (id, e) => A.byUser.get(id)?.name || e?.detail?.name || "Deleted account";
-  const evRow = e => html`<tr data-u="${e.user_id || ""}"><td class="nowrap">${fmtDate(e.at)}</td><td><b>${who(e.user_id, e)}</b><div class="small muted">${kindLabel(e.kind)}${e.detail?.method ? " · " + methodLabel(e.detail.method) : ""}</div></td>
-    <td class="small">${e.ua ? device(e.ua).label : ""}${e.detail?.app === true ? " (app)" : ""}<div class="muted">${e.ip || ""}</div></td></tr>`;
-  const userRow = u => html`<button class="item" data-u="${u.id}"><div class="grow"><b>${u.name}</b>${u.active ? "" : html` <span class="badge b-rejected">Disabled</span>`}
-      <div class="small muted">${u.last ? "Last seen " + ago(u.last) : "Not seen in 90 days"} · ${u.devices.size} device${u.devices.size === 1 ? "" : "s"} · ${u.sessions.length} open session${u.sessions.length === 1 ? "" : "s"}</div></div>${I.chev}</button>`;
-  const sorted = [...A.users].sort((a, b) => (b.last || "").localeCompare(a.last || ""));
-  const history = d.events.filter(e => e.kind !== "app_open").slice(0, 150);
+  const since = Date.now() - secDays * 864e5;
+  const inRange = e => new Date(e.at).getTime() >= since;
+  const signIns = d.events.filter(e => e.kind === "sign_in" && inRange(e));
+  const today = d.events.filter(e => e.kind === "sign_in" && new Date(e.at).toDateString() === new Date().toDateString());
+  const allDevices = A.users.flatMap(u => [...u.devices.values()].map(v => ({ ...v, u })));
+  const warn = A.alerts.filter(a => a.level === "warn").length;
+
+  const stat = (n, label, tab, cls = "") => html`<button type="button" class="${cls}" data-tab="${tab}"><b>${n}</b><span>${label}</span></button>`;
+  const tabs = [["overview", "Overview"], ["members", "Members"], ["activity", "Activity"], ["devices", "Devices"]];
+
+  // ----- Overview
+  const overview = html`
+    <div class="section-title"><h2>Alerts</h2><span class="small muted">${A.alerts.length}</span></div>
+    ${A.alerts.length ? html`<div class="card list">${A.alerts.map(a => html`<button class="item" ${a.u ? raw(`data-u="${esc(a.u.id)}"`) : ""}><div class="icon-bubble">${a.level === "warn" ? "⚠️" : "ℹ️"}</div><div class="grow">${a.u ? html`<b>${a.u.name}</b>: ` : ""}${a.text}<div class="small muted">${a.sub}</div></div>${a.u ? I.chev : ""}</button>`)}</div>`
+      : html`<div class="bz-clear">${I.check} <b>Nothing unusual.</b></div>`}
+    <div class="section-title"><h2>Online now</h2><span class="small muted">active in the last 15 minutes</span></div>
+    ${A.online.length ? html`<div class="card list">${A.online.map(u => { const dv = [...u.devices.values()].sort((a, b) => b.last.localeCompare(a.last))[0];
+        return html`<button class="item" data-u="${u.id}"><div class="grow"><b>${u.name}</b><div class="small muted">${dv ? dv.label : ""} · ${ago(u.last)}</div></div>${I.chev}</button>`; })}</div>`
+      : html`<div class="card small muted">No one right now.</div>`}
+    <div class="section-title"><h2>Latest sign-ins</h2><button type="button" class="link small" data-tab="activity">See all activity →</button></div>
+    ${signIns.length ? html`<div class="card list">${signIns.slice(0, 8).map(e => html`<button class="item" data-u="${e.user_id || ""}"><div class="grow"><b>${who(e.user_id, e)}</b><div class="small muted">${fmtDate(e.at)}${e.ua ? " · " + device(e.ua).label : ""}${e.ip ? " · " + e.ip : ""}</div></div>${I.chev}</button>`)}</div>`
+      : html`<div class="card small muted">No sign-ins in this period.</div>`}`;
+
+  // ----- Members
+  const flags = u => {
+    const f = [], devs = [...u.devices.values()];
+    if (devs.some(v => Date.now() - new Date(v.first) < 7 * 864e5 && devs.some(o => o !== v && o.first < v.first))) f.push(["New device", "b-pending"]);
+    if ([...u.ips.values()].filter(v => Date.now() - new Date(v.last) < 30 * 864e5).length > 6) f.push(["Many IPs", "b-pending"]);
+    if (!u.last) f.push(["Not seen", "b-closed"]);
+    if (!u.active) f.push(["Disabled", "b-rejected"]);
+    return f;
+  };
+  const sorters = { last: (a, b) => (b.last || "").localeCompare(a.last || ""), devices: (a, b) => b.devices.size - a.devices.size || a.name.localeCompare(b.name),
+    ips: (a, b) => b.ips.size - a.ips.size || a.name.localeCompare(b.name), name: (a, b) => a.name.localeCompare(b.name),
+    flagged: (a, b) => flags(b).length - flags(a).length || (b.last || "").localeCompare(a.last || "") };
+  const members = [...A.users].sort(sorters[secSort] || sorters.last);
+  const membersTab = html`
+    <div class="sec-tools"><input type="search" id="sq" placeholder="Search name, email, badge" value="${secQuery}">
+      <select id="ssort" aria-label="Sort members">${[["last", "Last seen"], ["flagged", "Flagged first"], ["devices", "Most devices"], ["ips", "Most internet addresses"], ["name", "Name A–Z"]].map(([v, l]) => html`<option value="${v}" ${secSort === v ? "selected" : ""}>Sort: ${l}</option>`)}</select></div>
+    <div class="card list" id="slist">${members.map(u => html`<button class="item" data-u="${u.id}" data-q="${[u.name, u.email, u.badge].join(" ").toLowerCase()}"><div class="grow"><b>${u.name}</b> ${flags(u).map(([t, c]) => html`<span class="badge ${c}">${t}</span> `)}
+        <div class="small muted">${u.last ? "Last seen " + ago(u.last) : "Not seen in " + secDays + " days"} · ${u.devices.size} device${u.devices.size === 1 ? "" : "s"} · ${u.ips.size} IP${u.ips.size === 1 ? "" : "s"} · ${u.sessions.length} open session${u.sessions.length === 1 ? "" : "s"}</div></div>${I.chev}</button>`)}</div>`;
+
+  // ----- Activity
+  const kinds = [...new Set(d.events.map(e => e.kind))].filter(k => k !== "app_open").sort((a, b) => kindLabel(a).localeCompare(kindLabel(b)));
+  const aq = secAct.toLowerCase();
+  const acts = d.events.filter(e => inRange(e) && (secShowOpens || e.kind !== "app_open" || secType === "app_open") && (!secType || e.kind === secType) && (!secUser || e.user_id === secUser)
+    && (!aq || [who(e.user_id, e), e.ip, e.ua ? device(e.ua).label : "", kindLabel(e.kind)].join(" ").toLowerCase().includes(aq)));
+  const byDay = []; acts.slice(0, 400).forEach(e => { const k = new Date(e.at).toDateString(); const g = byDay[byDay.length - 1]; if (g && g.k === k) g.rows.push(e); else byDay.push({ k, at: e.at, rows: [e] }); });
+  const dayLabel = at => { const x = new Date(at), t = new Date(); const y = new Date(t); y.setDate(t.getDate() - 1);
+    return x.toDateString() === t.toDateString() ? "Today" : x.toDateString() === y.toDateString() ? "Yesterday" : x.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" }); };
+  const activityTab = html`
+    <div class="sec-tools">
+      <select id="stype" aria-label="Event type"><option value="">All events</option>${kinds.map(k => html`<option value="${k}" ${secType === k ? "selected" : ""}>${kindLabel(k)}</option>`)}<option value="app_open" ${secType === "app_open" ? "selected" : ""}>Used the app</option></select>
+      <select id="suser" aria-label="Member"><option value="">All members</option>${[...A.users].sort((a, b) => a.name.localeCompare(b.name)).map(u => html`<option value="${u.id}" ${secUser === u.id ? "selected" : ""}>${u.name}</option>`)}</select>
+      <input type="search" id="sact" placeholder="Search IP, device or name" value="${secAct}">
+    </div>
+    <div class="row" style="justify-content:space-between;margin:4px 2px 8px;gap:8px;flex-wrap:wrap">
+      <label class="check small" style="margin:0"><input type="checkbox" id="sopen" ${secShowOpens ? "checked" : ""}> Include "Used the app"</label>
+      <span class="small muted">${acts.length} event${acts.length === 1 ? "" : "s"}${acts.length > 400 ? " · showing newest 400" : ""}</span>
+      <button type="button" class="btn btn-sm btn-ghost" id="scsv" ${acts.length ? "" : "disabled"}>${I.download || ""} Spreadsheet</button>
+    </div>
+    ${byDay.length ? byDay.map(g => html`<div class="sec-day">${dayLabel(g.at)} <span class="muted">· ${g.rows.length}</span></div>
+      <div class="card list">${g.rows.map(e => html`<button class="item" data-u="${e.user_id || ""}"><div class="sec-time">${new Date(e.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</div>
+        <div class="grow"><b>${who(e.user_id, e)}</b> <span class="sec-kind k-${e.kind}">${kindLabel(e.kind)}</span>${e.detail?.method ? html` <span class="small muted">by ${methodLabel(e.detail.method)}</span>` : ""}
+          <div class="small muted">${e.ua ? device(e.ua).label : ""}${e.detail?.app === true ? " (app)" : ""}${e.ip ? " · " + e.ip : ""}</div></div></button>`)}</div>`)
+      : html`<div class="card small muted">No activity matches these filters.</div>`}`;
+
+  // ----- Devices
+  const devicesTab = html`
+    <p class="small muted" style="margin:0 2px 8px">Every device used in the last ${secDays} days, newest first. A device is a browser on a phone or computer.</p>
+    <div class="card list">${allDevices.sort((a, b) => b.last.localeCompare(a.last)).map(v => html`<button class="item" data-u="${v.u.id}"><div class="grow"><b>${v.label}</b> · ${v.u.name}
+      ${Date.now() - new Date(v.first) < 7 * 864e5 ? html` <span class="badge b-pending">New this week</span>` : ""}
+      <div class="small muted">Last used ${ago(v.last)} · first seen ${fmtDay(v.first)}${v.ips.size ? " · " + [...v.ips].slice(0, 3).join(", ") + (v.ips.size > 3 ? ` +${v.ips.size - 3}` : "") : ""}</div></div>${I.chev}</button>`)}</div>`;
+
   return {
     title: "Security monitor", back: true,
-    body: html`<div class="secret-seal">${I.lock}<div><b>Only you can see this page.</b> It shows sign-ins, devices and internet (IP) addresses for the last 90 days. It never shows how anyone voted.</div></div>
-      <div class="section-title"><h2>Alerts</h2><span class="small muted">${A.alerts.length}</span></div>
-      ${A.alerts.length ? html`<div class="card list">${A.alerts.map(a => html`<button class="item" ${a.u ? raw(`data-u="${esc(a.u.id)}"`) : ""}><div class="icon-bubble">${a.level === "warn" ? "⚠️" : "ℹ️"}</div><div class="grow">${a.u ? html`<b>${a.u.name}</b>: ` : ""}${a.text}<div class="small muted">${a.sub}</div></div></button>`)}</div>`
-        : html`<div class="card small muted">${I.check} Nothing unusual.</div>`}
-      <div class="section-title"><h2>Online now</h2><span class="small muted">active in the last 15 minutes</span></div>
-      ${A.online.length ? html`<div class="card list">${A.online.map(u => { const dv = [...u.devices.values()].sort((a, b) => b.last.localeCompare(a.last))[0];
-          return html`<button class="item" data-u="${u.id}"><div class="grow"><b>${u.name}</b><div class="small muted">${dv ? dv.label : ""} · ${ago(u.last)}</div></div>${I.chev}</button>`; })}</div>`
-        : html`<div class="card small muted">No one right now.</div>`}
-      <div class="section-title"><h2>Members</h2></div>
-      <input type="search" id="sq" placeholder="Search by name" value="${secQuery}" style="margin-bottom:8px">
-      <div class="card list" id="slist">${sorted.map(userRow)}</div>
-      <div class="section-title"><h2>Sign-in history</h2><span class="small muted">latest 150</span></div>
-      <div class="card" style="overflow-x:auto"><table class="simple">${history.map(evRow)}</table></div>
-      <p class="small muted">"Used the app" records are kept for detail but left out of this list; open a member to see them. Internet addresses identify a connection, not an exact place. Records are deleted after about 13 months.</p>`,
+    body: html`<div class="secret-seal">${I.lock}<div><b>Only you can see this page.</b> Sign-ins, devices and internet (IP) addresses. It never shows how anyone voted.</div></div>
+      <div class="sec-range"><span class="small muted">Showing</span><select id="sdays" aria-label="Time period">${[[1, "Today"], [7, "Last 7 days"], [30, "Last 30 days"], [90, "Last 90 days"], [365, "Last 12 months"]].map(([v, l]) => html`<option value="${v}" ${secDays === v ? "selected" : ""}>${l}</option>`)}</select></div>
+      <div class="bz-stats sec-stats">
+        ${stat(A.online.length, "Online now", "overview", A.online.length ? "warm" : "")}
+        ${stat(today.length, "Sign-ins today", "activity")}
+        ${stat(A.alerts.length, "Alerts", "overview", warn ? "hot" : "")}
+        ${stat(allDevices.length, "Devices", "devices")}
+      </div>
+      <div class="seg sec-tabs" role="tablist">${tabs.map(([k, l]) => html`<button type="button" role="tab" data-tab="${k}" class="${secTab === k ? "on" : ""}" aria-selected="${secTab === k}">${l}</button>`)}</div>
+      <div id="spane">${secTab === "members" ? membersTab : secTab === "activity" ? activityTab : secTab === "devices" ? devicesTab : overview}</div>
+      <p class="small muted" style="margin-top:14px">Internet addresses identify a connection, not an exact place. Records are deleted after about 13 months.</p>`,
     mount(root) {
-      const filt = () => { const q = secQuery.toLowerCase(); $$("#slist [data-u]", root).forEach(b => b.style.display = b.textContent.toLowerCase().includes(q) ? "" : "none"); };
-      $("#sq", root).oninput = e => { secQuery = e.target.value; filt(); }; filt();
-      root.addEventListener("click", e => { const b = e.target.closest("[data-u]"); if (b && b.dataset.u) secMember(A.byUser.get(b.dataset.u)); });
+      $$("[data-tab]", root).forEach(b => b.onclick = e => { e.stopPropagation(); secTab = b.dataset.tab; render(); });
+      $("#sdays", root).onchange = e => { secDays = +e.target.value; render(); };
+      const sq = $("#sq", root); if (sq) { const filt = () => { const q = secQuery.toLowerCase(); $$("#slist [data-u]", root).forEach(b => b.style.display = b.dataset.q.includes(q) ? "" : "none"); }; sq.oninput = e => { secQuery = e.target.value; filt(); }; filt(); }
+      $("#ssort", root)?.addEventListener("change", e => { secSort = e.target.value; render(); });
+      $("#stype", root)?.addEventListener("change", e => { secType = e.target.value; render(); });
+      $("#suser", root)?.addEventListener("change", e => { secUser = e.target.value; render(); });
+      $("#sopen", root)?.addEventListener("change", e => { secShowOpens = e.target.checked; render(); });
+      const sa = $("#sact", root); if (sa) sa.oninput = () => { clearTimeout(sa._t); sa._t = setTimeout(() => { secAct = sa.value; render().then(() => { const n = $("#sact"); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }); }, 400); };
+      $("#scsv", root)?.addEventListener("click", () => secCsv(acts, who));
+      root.addEventListener("click", e => { const b = e.target.closest("[data-u]"); if (b && b.dataset.u && A.byUser.get(b.dataset.u)) secMember(A.byUser.get(b.dataset.u)); });
     }
   };
 }
