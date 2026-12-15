@@ -629,21 +629,7 @@ async function viewThreads() {
     mount(root) {
       bindSeg(root);
       $$("[data-f]", root).forEach(b => b.onclick = () => { threadFilter = b.dataset.f; render(); });
-      $("#newT", root).onclick = async () => { const people = await boardRecipients(); modal(html`<h2>Message the board</h2><form id="f">
-          <label for="to">Send to</label><select id="to"><option value="">Entire board</option>${people.map(b => html`<option value="${b.profile_id}">${b.name}${b.title ? " – " + b.title : ""}</option>`)}</select>
-          <p class="small muted" id="toHint" style="margin:6px 0 0">Every board member will see this.</p>
-          <label for="s">Subject</label><input id="s" maxlength="200" required placeholder="e.g. Question about shift bid">
-          <label for="b">Message</label><textarea id="b" required></textarea>
-          <div class="btn-row" style="margin-top:12px"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary">Send</button></div></form>`,
-        (m, close) => {
-          const to = $("#to", m);
-          to.onchange = () => { $("#toHint", m).textContent = to.value ? `Only ${to.selectedOptions[0].textContent.split(" – ")[0]} will see this.` : "Every board member will see this."; };
-          $("#f", m).onsubmit = async e => {
-            e.preventDefault();
-            const id = await busy(e.submitter, () => api.threads.create($("#s", m).value.trim(), $("#b", m).value.trim(), to.value || null));
-            api.push.notify("board_message", id); close(); toast(to.value ? "Sent to " + to.selectedOptions[0].textContent.split(" – ")[0] : "Sent to the board"); location.hash = "#/board/" + id;
-          };
-        }); };
+      $("#newT", root).onclick = () => newBoardMessage();
     }
   };
 }
@@ -1372,28 +1358,23 @@ function guideHtml(src) {
   close();
   return raw(out.join(""));
 }
-// The executive board: President, Vice President, Secretary, Treasurer (matched from Board directory titles).
-const EXEC_ROLES = [["President", t => /president/i.test(t) && !/vice/i.test(t)], ["Vice President", t => /vice/i.test(t) && /president/i.test(t)],
-  ["Secretary", t => /secretary/i.test(t)], ["Treasurer", t => /treasurer/i.test(t)]];
-function groupSmsHref(phones) {
-  const nums = phones.map(p => String(p).replace(/[^\d+]/g, "")).join(",");
-  return /iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent) ? "sms://open?addresses=" + nums : "sms:" + nums;
-}
-async function callUnionCard() {
-  const dir = await api.board.list().catch(() => []);
-  const used = new Set(), execs = [];
-  for (const [role, test] of EXEC_ROLES) {
-    const b = dir.find(x => !used.has(x.id) && test(x.title || ""));
-    if (b) { used.add(b.id); execs.push(b); }
-  }
-  const phones = execs.filter(b => b.phone).map(b => b.phone);
-  return html`<div class="card callout" style="padding:14px"><b>Contact the executive board first</b>
-    <div class="small" style="opacity:.85;margin:4px 0 8px">President, Vice President, Secretary and Treasurer. Reach any of them, day or night.</div>
-    ${execs.length ? html`<div class="exec-list">${execs.map(b => html`<div class="exec-row"><div class="grow"><b>${b.name}</b><div class="small" style="opacity:.85">${b.title}</div></div>
-        ${b.phone ? html`<a class="btn btn-gold btn-sm" href="${telHref(b.phone)}" aria-label="Call ${b.name}">${I.phone} Call</a><a class="btn btn-sm btn-ghost-light" href="${smsHref(b.phone)}" aria-label="Text ${b.name}">Text</a>` : html`<span class="small" style="opacity:.7">No phone listed</span>`}</div>`)}</div>`
-      : html`<div class="small" style="opacity:.85;margin-bottom:8px">The executive board's contact details will appear here once they've joined the app.</div>`}
-    <div class="btn-row" style="margin-top:10px">${phones.length > 1 ? html`<a class="btn btn-gold btn-sm" href="${groupSmsHref(phones)}">Text all ${phones.length}</a>` : ""}
-    <a class="btn btn-sm btn-ghost-light" href="#/board">Message the board</a><a class="btn btn-sm btn-ghost-light" href="#/directory">All board members</a></div></div>`;
+// New message to the whole board or one board member. Used by Messages and by the guides.
+async function newBoardMessage(subject = "") {
+  const people = await boardRecipients(); modal(html`<h2>Message the board</h2><form id="f">
+          <label for="to">Send to</label><select id="to"><option value="">Entire board</option>${people.map(b => html`<option value="${b.profile_id}">${b.name}${b.title ? " – " + b.title : ""}</option>`)}</select>
+          <p class="small muted" id="toHint" style="margin:6px 0 0">Every board member will see this.</p>
+          <label for="s">Subject</label><input id="s" maxlength="200" required placeholder="e.g. Question about shift bid" value="${subject}">
+          <label for="b">Message</label><textarea id="b" required></textarea>
+          <div class="btn-row" style="margin-top:12px"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary">Send</button></div></form>`,
+        (m, close) => {
+          const to = $("#to", m);
+          to.onchange = () => { $("#toHint", m).textContent = to.value ? `Only ${to.selectedOptions[0].textContent.split(" – ")[0]} will see this.` : "Every board member will see this."; };
+          $("#f", m).onsubmit = async e => {
+            e.preventDefault();
+            const id = await busy(e.submitter, () => api.threads.create($("#s", m).value.trim(), $("#b", m).value.trim(), to.value || null));
+            api.push.notify("board_message", id); close(); toast(to.value ? "Sent to " + to.selectedOptions[0].textContent.split(" – ")[0] : "Sent to the board"); location.hash = "#/board/" + id;
+          };
+        });
 }
 async function viewGuides() {
   const list = await api.guides.list();
@@ -1406,15 +1387,16 @@ async function viewGuides() {
   };
 }
 async function viewGuide(id) {
-  const [g, card] = await Promise.all([api.guides.get(id), callUnionCard()]);
+  const g = await api.guides.get(id);
   if (!g) return { title: "What do I do now?", back: true, body: html`<div class="empty">Guide not found.</div>` };
   return {
     title: g.title, back: true,
-    body: html`${card}
+    body: html`<button class="btn btn-gold btn-block ask-board-btn" id="askB">${I.board} Ask the board a question</button>
       <article class="card guide">${g.summary ? html`<p class="muted" style="margin-top:0">${g.summary}</p>` : ""}${guideHtml(g.body)}</article>
       <p class="small muted" style="margin:12px 2px">General information, not legal advice. Section numbers refer to our contract (CBA) and KCSO Policy & Procedure; read them under <a href="#/docs">Contract & documents</a>. Last updated ${new Date(g.updated_at).toLocaleDateString()}.</p>
       ${isBoard() ? html`<div class="btn-row"><button class="btn btn-ghost" id="editG">Edit this guide</button>${isAdmin() ? html`<button class="btn btn-danger" id="delG">Delete</button>` : ""}</div>` : ""}`,
     mount(root) {
+      $("#askB", root).onclick = () => newBoardMessage("Question about: " + g.title);
       $("#editG", root)?.addEventListener("click", () => guideForm(g));
       $("#delG", root)?.addEventListener("click", async () => {
         if (!await confirmBox("Delete this guide?", "Members will no longer see it.", "Delete", true)) return;
