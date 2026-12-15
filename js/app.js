@@ -97,8 +97,14 @@ const appUrl = () => location.origin + location.pathname;
 
 // ---------- state ----------
 const S = { session: null, me: null, names: new Map(), recovery: false, counts: { votes: 0, board: 0, mod: 0 } };
-const isBoard = () => ["board", "admin"].includes(S.me?.role);
-const isAdmin = () => S.me?.role === "admin";
+// An administrator can preview the app as a member or board member ("View app as").
+// This only changes what the screens show; the server still enforces the real role.
+const realAdmin = () => S.me?.role === "admin";
+const viewAsKey = () => "viewAs:" + (S.me?.id || "");
+const viewAs = () => { const v = realAdmin() && !DEMO ? localStorage.getItem(viewAsKey()) : null; return v === "member" || v === "board" ? v : null; };
+const effRole = () => viewAs() || S.me?.role;
+const isBoard = () => ["board", "admin"].includes(effRole());
+const isAdmin = () => effRole() === "admin";
 // "Bob Smith" when Robert Smith prefers Bob. Same rule as public.display_name() in the database.
 function dispName(p) {
   if (!p) return "";
@@ -169,6 +175,27 @@ async function refreshCounts() {
   } catch {}
 }
 
+function setViewAs(role) {
+  if (role && role !== "admin") localStorage.setItem(viewAsKey(), role); else localStorage.removeItem(viewAsKey());
+  S.counts = { votes: 0, board: 0, mod: 0 }; location.hash = "#/home"; render();
+  toast(role && role !== "admin" ? `Previewing as ${roleLabel(role)}` : "Back to your administrator view");
+}
+function previewBar() {
+  const v = viewAs(); if (!v) return "";
+  return html`<div class="demo-bar preview-bar"><b>PREVIEW</b> — you're seeing the app as a ${v === "board" ? "board member" : "member"}.
+    <select id="pvRole" aria-label="Preview as"><option value="member" ${v === "member" ? "selected" : ""}>Member</option><option value="board" ${v === "board" ? "selected" : ""}>Board member</option></select>
+    <button id="pvExit">Exit preview</button></div>`;
+}
+function viewAsDialog() {
+  const v = viewAs() || "admin";
+  modal(html`<h2>View the app as…</h2>
+    <p class="small muted">See exactly which screens and buttons a member or board member gets. Your account doesn't change, and you can switch back any time from the bar at the top.</p>
+    <div class="card list" style="margin:0">${[["member", "Member", "Votes, messages, documents, peer support, guides"], ["board", "Board member", "Adds the Board only section, Discipline, invites, Ask the Contract"], ["admin", "Administrator (you)", "Everything, including the Admin panel"]].map(([r, t, d]) => html`<button type="button" class="item" data-va="${r}"><div class="grow"><b>${t}</b><div class="small muted">${d}</div></div>${v === r ? html`<span class="badge b-open">Current</span>` : ""}</button>`)}</div>
+    <p class="hint" style="margin-top:10px">Preview changes only what you see. Anything you actually do, like casting a ballot or sending a message, still counts as you.</p>
+    <button class="btn btn-ghost btn-block" style="margin-top:10px" data-close>Cancel</button>`,
+    (md, close) => $$("[data-va]", md).forEach(b => b.onclick = () => { close(); setViewAs(b.dataset.va); }));
+}
+
 function demoBar() {
   if (!DEMO) return "";
   return html`<div class="demo-bar"><b>DEMO MODE</b> — sample data only.
@@ -202,7 +229,7 @@ async function render() {
   const h = location.hash || "#/home";
   const route = ROUTES.find(([re]) => re.test(h));
   const tab = TAB_OF(h);
-  app.innerHTML = rend(html`${demoBar()}<header class="topbar" id="top"></header><main id="view"><div class="spinner"></div></main>
+  app.innerHTML = rend(html`${demoBar()}${previewBar()}<header class="topbar" id="top"></header><main id="view"><div class="spinner"></div></main>
     <nav class="tabbar" id="tabs" aria-label="Main">
       <a href="#/home" data-tab="home">${I.home}Home</a><a href="#/votes" data-tab="votes">${I.vote}Votes</a>
       <a href="${isBoard() ? "#/ask" : "#/board"}" data-tab="ask">${I.board}Ask</a><a href="#/community" data-tab="community">${I.community}Community</a>
@@ -227,6 +254,8 @@ function paintTabs() {
 }
 function bindDemo() {
   if (!DEMO) return;
+  $("#pvExit")?.addEventListener("click", () => setViewAs(null));
+  const pv = $("#pvRole"); if (pv) pv.onchange = () => setViewAs(pv.value);
   const sel = $("#demoRole"); if (sel) { sel.value = api.demoRole(); sel.onchange = async () => { api.demoSwitch(sel.value); await loadMe(); S.counts = { votes: 0, board: 0, mod: 0 }; render(); }; }
   const r = $("#demoReset"); if (r) r.onclick = () => { api.demoReset(); location.hash = "#/home"; location.reload(); };
 }
@@ -951,7 +980,7 @@ function viewMore() {
   return {
     body: html`
       <div class="card row"><div class="icon-bubble" style="width:52px;height:52px;font-weight:800;font-size:1.2rem">${(S.me.full_name || "?").split(" ").map(w => w[0]).slice(0, 2).join("")}</div>
-        <div class="grow"><b>${dispName(S.me)}</b><div class="small muted">${S.me.title || roleLabel(S.me.role)}${S.me.badge_number ? ` · #${S.me.badge_number}` : ""}</div></div></div>
+        <div class="grow"><b>${dispName(S.me)}</b><div class="small muted">${S.me.title || roleLabel(effRole())}${S.me.badge_number ? ` · #${S.me.badge_number}` : ""}</div></div></div>
       <div class="card list">
         ${item("#/card", I.card, "My member card")}
         ${item("#/guides", I.life, "What do I do now?")}
@@ -967,7 +996,8 @@ function viewMore() {
         ${isBoard() ? item("#/discipline", I.lock, html`Discipline (IA cases)<div class="small muted">Board only · confidential</div>`) : ""}
         ${item("#/about", I.shield, "How voting & privacy work")}
       </div>
-      ${S.secOfficer ? html`<div class="card list">${item("#/security", I.lock, html`<b>Security monitor</b><div class="small muted">Only you can see this</div>`)}</div>` : ""}
+      ${realAdmin() && !DEMO ? html`<div class="card list">${item("#viewas", I.people, html`<b>View app as…</b><div class="small muted">${viewAs() ? "Previewing as " + roleLabel(viewAs()).toLowerCase() : "Preview what members and board members see"}</div>`)}</div>` : ""}
+      ${S.secOfficer && !viewAs() ? html`<div class="card list">${item("#/security", I.lock, html`<b>Security monitor</b><div class="small muted">Only you can see this</div>`)}</div>` : ""}
       ${isAdmin() ? html`<div class="card list">${item("#/admin", I.gear, html`<b>Admin panel</b>`, S.counts.mod ? html`<span class="pip badge b-rejected">${S.counts.mod}</span>` : "")}</div>` : ""}
       <div class="card list">
         ${item("#/profile", I.user, "Edit my profile & password")}
@@ -975,7 +1005,8 @@ function viewMore() {
         <button class="item" id="so"><div class="icon-bubble">${I.out}</div><div class="grow">Sign out</div></button>
       </div>
       <p class="center small muted">${C.appName} · ${DEMO ? "Demo" : "Secure connection"}</p>`,
-    mount(root) { $("#so", root).onclick = async () => { await unsubscribePush(); await api.signOut(); location.hash = "#/home"; }; }
+    mount(root) { $$('a[href="#viewas"]', root).forEach(a => a.onclick = e => { e.preventDefault(); viewAsDialog(); });
+      $("#so", root).onclick = async () => { await unsubscribePush(); await api.signOut(); location.hash = "#/home"; }; }
   };
 }
 
@@ -1998,7 +2029,7 @@ function secAnalyze(d) {
 
 let secQuery = "";
 async function viewSecurity() {
-  if (!S.secOfficer) return { title: "Not found", back: true, body: html`<div class="empty">This page isn't available.</div>` };
+  if (!S.secOfficer || viewAs()) return { title: "Not found", back: true, body: html`<div class="empty">This page isn't available.</div>` };
   const d = await api.security.data(90);
   const A = secAnalyze(d);
   const who = (id, e) => A.byUser.get(id)?.name || e?.detail?.name || "Deleted account";
