@@ -202,6 +202,29 @@ export const api = {
   seniority: {
     async edit(title, action, rank, entry) { return check(await sb.rpc("seniority_edit", { p_title: title, p_action: action, p_rank: rank ?? null, p_entry: entry || null })); }
   },
+  boardChat: {
+    async topics() {
+      const [t, r] = await Promise.all([sb.from("board_topics").select("*").order("last_activity_at", { ascending: false }), sb.from("board_reads").select("topic_id, read_at, muted").eq("user_id", uid)]);
+      const reads = Object.fromEntries(check(r).map(x => [x.topic_id, x]));
+      return check(t).map(x => ({ ...x, read_at: reads[x.id]?.read_at || null, muted: !!reads[x.id]?.muted }));
+    },
+    async topic(id) {
+      const [t, p, r] = await Promise.all([sb.from("board_topics").select("*").eq("id", id).maybeSingle(), sb.from("board_posts").select("*").eq("topic_id", id).order("created_at"), sb.from("board_reads").select("read_at, muted").eq("user_id", uid).eq("topic_id", id).maybeSingle()]);
+      const topic = check(t); return topic ? { ...topic, posts: check(p), read_at: check(r)?.read_at || null, muted: !!check(r)?.muted } : null;
+    },
+    async create(title, body) {
+      const t = check(await sb.from("board_topics").insert({ title, created_by: uid }).select("id").single());
+      const p = check(await sb.from("board_posts").insert({ topic_id: t.id, body, author_id: uid }).select("id").single());
+      return { topic: t.id, post: p.id };
+    },
+    async post(topicId, body) { return check(await sb.from("board_posts").insert({ topic_id: topicId, body, author_id: uid }).select("id").single()).id; },
+    async removePost(id) { check(await sb.from("board_posts").delete().eq("id", id)); },
+    async removeTopic(id) { check(await sb.from("board_topics").delete().eq("id", id)); },
+    async markRead(id, muted) { check(await sb.from("board_reads").upsert({ user_id: uid, topic_id: id, read_at: new Date().toISOString(), ...(muted === undefined ? {} : { muted }) })); },
+    async setMuted(id, muted) { check(await sb.from("board_reads").upsert({ user_id: uid, topic_id: id, muted })); },
+    async unread() { return check(await sb.rpc("board_chat_unread")) || 0; }
+  },
+
   library: {
     async toc(source) {
       const out = [];

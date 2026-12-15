@@ -456,9 +456,10 @@ create trigger protect_profile before update on public.profiles
   for each row execute function public.protect_profile_fields();
 
 -- Names everyone can see (no emails, phones, or badge numbers).
+alter table public.profiles add column if not exists avatar_path text;
 create or replace view public.member_directory as
-  select id, full_name, role, title, preferred_name, public.display_name(full_name, preferred_name) as display_name from public.profiles
-  where active and public.is_member();
+  select id, full_name, role, title, preferred_name, public.display_name(full_name, preferred_name) as display_name, avatar_path
+  from public.profiles where active and public.is_member();
 
 -- ---------------------------------------------------------------------
 -- 4. SECRET-BALLOT VOTING
@@ -1938,6 +1939,80 @@ create policy "own photo add" on storage.objects for insert
 create policy "own photo remove" on storage.objects for delete
   using (bucket_id = 'people' and (storage.foldername(name))[1] = 'members'
          and ((storage.foldername(name))[2] = auth.uid()::text or public.is_admin()));
+
+-- =====================================================================
+-- 19. BOARD CHAT: topics only board members and admins can see
+-- =====================================================================
+create table if not exists public.board_topics (
+  id                uuid primary key default gen_random_uuid(),
+  title             text not null check (length(trim(title)) between 1 and 200),
+  created_by        uuid references public.profiles(id) on delete set null default auth.uid(),
+  created_at        timestamptz not null default now(),
+  last_activity_at  timestamptz not null default now(),
+  last_message_by   uuid references public.profiles(id) on delete set null,
+  message_count     int not null default 0
+);
+create table if not exists public.board_posts (
+  id         uuid primary key default gen_random_uuid(),
+  topic_id   uuid not null references public.board_topics(id) on delete cascade,
+  author_id  uuid references public.profiles(id) on delete set null default auth.uid(),
+  body       text not null check (length(trim(body)) between 1 and 5000),
+  created_at timestamptz not null default now()
+);
+create index if not exists board_posts_topic on public.board_posts(topic_id, created_at);
+create table if not exists public.board_reads (
+  user_id  uuid not null references public.profiles(id) on delete cascade default auth.uid(),
+  topic_id uuid not null references public.board_topics(id) on delete cascade,
+  read_at  timestamptz not null default now(),
+  muted    boolean not null default false,
+  primary key (user_id, topic_id)
+);
+alter table public.board_topics enable row level security;
+alter table public.board_posts  enable row level security;
+alter table public.board_reads  enable row level security;
+
+drop policy if exists "bt read" on public.board_topics;   drop policy if exists "bt add" on public.board_topics;
+drop policy if exists "bt edit" on public.board_topics;   drop policy if exists "bt remove" on public.board_topics;
+drop policy if exists "bp read" on public.board_posts;    drop policy if exists "bp add" on public.board_posts;
+drop policy if exists "bp remove" on public.board_posts;
+drop policy if exists "br own" on public.board_reads;
+create policy "bt read"   on public.board_topics for select using (public.is_board());
+create policy "bt add"    on public.board_topics for insert with check (public.is_board() and created_by = auth.uid());
+create policy "bt edit"   on public.board_topics for update using (public.is_board() and (created_by = auth.uid() or public.is_admin())) with check (public.is_board());
+create policy "bt remove" on public.board_topics for delete using (public.is_admin() or (public.is_board() and created_by = auth.uid()));
+create policy "bp read"   on public.board_posts for select using (public.is_board());
+create policy "bp add"    on public.board_posts for insert with check (public.is_board() and author_id = auth.uid());
+create policy "bp remove" on public.board_posts for delete using (public.is_admin() or (public.is_board() and author_id = auth.uid()));
+create policy "br own"    on public.board_reads for all using (user_id = auth.uid() and public.is_board()) with check (user_id = auth.uid() and public.is_board());
+
+-- Keep each topic's "last activity" current; mark it read for the person who posted.
+create or replace function public.board_post_after() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if tg_op = 'INSERT' then
+    update public.board_topics set last_activity_at = new.created_at, last_message_by = new.author_id, message_count = message_count + 1 where id = new.topic_id;
+    insert into public.board_reads(user_id, topic_id, read_at) values (new.author_id, new.topic_id, new.created_at)
+      on conflict (user_id, topic_id) do update set read_at = excluded.read_at;
+  else
+    update public.board_topics set message_count = greatest(message_count - 1, 0) where id = old.topic_id;
+  end if;
+  return null;
+end $$;
+drop trigger if exists board_post_after on public.board_posts;
+create trigger board_post_after after insert or delete on public.board_posts for each row execute function public.board_post_after();
+
+-- Topics with messages from someone else since I last opened them.
+create or replace function public.board_chat_unread() returns int
+language sql stable security definer set search_path = public as $$
+  select case when not public.is_board() then 0 else (
+    select count(*)::int from public.board_topics t
+      left join public.board_reads r on r.topic_id = t.id and r.user_id = auth.uid()
+     where t.message_count > 0 and t.last_message_by is distinct from auth.uid()
+       and t.last_activity_at > coalesce(r.read_at, '-infinity'::timestamptz)) end
+$$;
+revoke all on function public.board_chat_unread() from public, anon;
+grant execute on function public.board_chat_unread() to authenticated;
+grant select, insert, update, delete on public.board_topics, public.board_posts, public.board_reads to authenticated;
 
 -- Give every current board member/admin a directory listing they can edit.
 do $$ begin perform public.ensure_board_listing(id) from public.profiles where active and role in ('board','admin'); end $$;

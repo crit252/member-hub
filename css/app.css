@@ -352,3 +352,20 @@ mark { background: color-mix(in srgb, var(--gold) 45%, transparent); color: inhe
 .lib-nav span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lib-navrow > a:last-child { justify-content: flex-end; }
 .free-search { border-color: var(--gold); text-decoration: none; color: inherit; display: block; }
+
+/* Board chat */
+.bz-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 4px 0 0; }
+.bz-actions .btn { margin: 0; justify-content: center; }
+.bz-chat { position: relative; }
+.bz-chat .pip { position: static; margin-left: 6px; }
+.bc-topic.unread b { color: var(--text); font-weight: 800; }
+.bc-day { text-align: center; font-size: 12px; color: var(--muted); margin: 14px 0 8px; }
+.bc-msg { display: flex; gap: 8px; align-items: flex-end; margin: 6px 0; }
+.bc-msg.mine { justify-content: flex-end; }
+.bc-bubble { max-width: 80%; background: var(--card); border: 1px solid var(--line); border-radius: 16px 16px 16px 4px; padding: 8px 12px; }
+.bc-msg.mine .bc-bubble { background: var(--navy); color: #fff; border-color: var(--navy); border-radius: 16px 16px 4px 16px; }
+.bc-who { font-size: 12px; font-weight: 700; margin-bottom: 2px; }
+.bc-meta { font-size: 11px; opacity: .7; margin-top: 4px; text-align: right; }
+.bc-msg.mine .bc-del { color: #fff; }
+.bc-del { font-size: 11px; }
+.bc-compose { margin-top: 14px; }

@@ -180,6 +180,8 @@ async function refreshCounts() {
     const polls = await api.polls.list();
     S.counts.votes = polls.filter(p => p.status === "open" && !p.my_receipt).length;
     if (isBoard()) S.counts.board = (await api.threads.list()).filter(t => t.awaiting_board && t.status === "open").length;
+    S.counts.bchat = isBoard() ? await api.boardChat.unread().catch(() => 0) : 0;
+    const bc = $("#bchatPip"); if (bc) { bc.textContent = S.counts.bchat || ""; bc.hidden = !S.counts.bchat; }
     if (isAdmin()) S.counts.mod = (await api.posts.pending()).length;
     paintTabs();
   } catch {}
@@ -223,7 +225,7 @@ const ROUTES = [
   [/^#\/notifications$/, () => viewNotifications()], [/^#\/about$/, () => viewAbout()], [/^#\/profile$/, () => viewProfile()], [/^#\/install$/, () => viewInstall()],
   [/^#\/admin$/, () => viewAdmin()], [/^#\/admin\/members$/, () => viewAdminMembers()], [/^#\/admin\/invites$/, () => viewAdminInvites()],
   [/^#\/admin\/moderation$/, () => viewModeration()], [/^#\/admin\/audit$/, () => viewAudit()], [/^#\/admin\/push$/, () => viewPushSetup()],
-  [/^#\/security$/, () => viewSecurity()],
+  [/^#\/security$/, () => viewSecurity()], [/^#\/boardchat$/, () => viewBoardChat()], [/^#\/boardchat\/([0-9a-z-]+)$/, m => viewBoardTopic(m[1])],
   [/^#\/events$/, () => viewEvents()], [/^#\/resources$/, () => viewResources()], [/^#\/guides$/, () => viewGuides()], [/^#\/guides\/([^/]+)$/, m => viewGuide(m[1])], [/^#\/library\/(CBA|HR|Bylaws|Seniority|KCSO)$/, m => viewLibrary(m[1])], [/^#\/library\/(CBA|HR|Bylaws|KCSO)\/g\/(.+)$/, m => viewLibGroup(m[1], decodeURIComponent(m[2]))], [/^#\/reps$/, () => viewReps()], [/^#\/admin\/requests$/, () => viewInviteRequests()],
   [/^#\/discipline$/, () => viewDiscipline()], [/^#\/discipline\/new$/, () => viewCaseForm(null)],
   [/^#\/discipline\/([^/]+)\/edit$/, m => viewCaseForm(m[1])], [/^#\/discipline\/([^/]+)$/, m => viewCase(m[1])]
@@ -449,7 +451,8 @@ async function viewHome() {
           : html`<div class="bz-clear" id="bz-needs">${I.check} <b>All clear.</b> No messages or requests waiting.</div>`}
         ${myIA.length ? html`<div class="card"><div class="row" style="justify-content:space-between"><h2 style="margin:0">My IA interviews</h2><span class="badge b-gold">${myIA.length}</span></div>
           <div class="list needs-list">${myIA.map(c => html`<a class="item" href="#/discipline/${c.id}"><div class="icon-bubble">${I.lock}</div><div class="grow"><b>${iaWhen(c.interview_at)}</b><div class="small muted">${c.member_name || "Member"}${c.nature ? " · " + c.nature : ""}${c.interview_location ? " · " + c.interview_location : ""}</div></div>${I.chev}</a>`)}</div></div>` : ""}
-        <a class="btn btn-primary btn-block invite-cta" href="#/admin/invites">${I.key} Invite a member</a>
+        <div class="bz-actions"><a class="btn btn-primary invite-cta" href="#/admin/invites">${I.key} Invite a member</a>
+          <a class="btn btn-ghost bz-chat" href="#/boardchat">${I.board} Board chat<span class="pip" id="bchatPip" ${S.counts.bchat ? "" : "hidden"}>${S.counts.bchat || ""}</span></a></div>
         <div class="tiles bz-tiles ${isAdmin() ? "four" : ""}">
           ${tileBtn("#/ask", I.doc, "Ask the Contract")}
           ${tileBtn("#/discipline", I.lock, "Discipline")}
@@ -1010,6 +1013,7 @@ function viewMore() {
         ${item("#/reps", I.reps, "Peer Support")}
         ${item("#/directory", I.people, "Board directory")}
         ${item("#/notifications", I.bell, "Notifications")}
+        ${isBoard() ? item("#/boardchat", I.board, html`Board chat<div class="small muted">Board only · topics for board business</div>`) : ""}
         ${isBoard() ? item("#/ask", I.doc, "Ask the contract (AI answers, board only)") : ""}
         ${isBoard() ? item("#/ask/log", I.people, "Questions asked in Ask the Contract") : ""}
         ${isBoard() ? item("#/admin/invites", I.key, html`<b>Invite a member</b><div class="small muted">Text or email a one-time invite code</div>`) : ""}
@@ -2156,6 +2160,81 @@ function secAnalyze(d) {
   ipUsers.forEach((us, ip) => { if (us.length > 1) alerts.push({ u: null, level: "info", text: `${us.length} members used the same internet address ${ip}`, sub: us.map(x => x.name).join(", ") + ". Normal on shared Wi-Fi (station, home); otherwise check." }); });
   alerts.sort((a, b) => (a.level === "warn" ? 0 : 1) - (b.level === "warn" ? 0 : 1));
   return { users, online, alerts, byUser };
+}
+
+// ---- Board chat: topics only board members and admins can see -----------------------------
+async function viewBoardChat() {
+  if (!isBoard()) return { title: "Board chat", back: true, body: html`<div class="empty">Board members only.</div>` };
+  const topics = await api.boardChat.topics();
+  const unread = t => t.message_count > 0 && t.last_message_by !== S.me.id && (!t.read_at || t.last_activity_at > t.read_at);
+  return {
+    title: "Board chat", back: true,
+    body: html`<div class="secret-seal">${I.lock}<div><b>Board members and administrators only.</b> Everything here is visible to the whole board.</div></div>
+      <button class="btn btn-primary btn-block" id="newT" style="margin:12px 0">+ Start a new topic</button>
+      ${topics.length ? html`<div class="card list">${topics.map(t => html`<a class="item bc-topic ${unread(t) ? "unread" : ""}" href="#/boardchat/${t.id}">
+          <div class="grow"><b>${t.title}</b>${t.muted ? html` <span class="badge b-closed">Muted</span>` : ""}
+            <div class="small muted">${t.message_count} message${t.message_count === 1 ? "" : "s"} · ${t.last_message_by ? nameOf(t.last_message_by) + " · " : ""}${ago(t.last_activity_at)}</div></div>
+          ${unread(t) ? html`<span class="badge b-rejected">New</span>` : ""}${I.chev}</a>`)}</div>`
+        : html`<div class="empty">No topics yet. Start one for anything the board needs to discuss, like a meeting agenda or a member issue.</div>`}`,
+    mount(root) {
+      $("#newT", root).onclick = () => modal(html`<h2>Start a new topic</h2><form id="f">
+          <label for="tt">Topic</label><input id="tt" required maxlength="200" placeholder="e.g. January meeting agenda">
+          <label for="tb">First message</label><textarea id="tb" required maxlength="5000" placeholder="What does the board need to know or decide?"></textarea>
+          <div class="hint">The whole board can see this and gets a notification.</div>
+          <div class="btn-row" style="margin-top:12px"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary">Post</button></div></form>`,
+        (m, close) => $("#f", m).onsubmit = async e => {
+          e.preventDefault();
+          const r = await busy(e.submitter, () => api.boardChat.create($("#tt", m).value.trim(), $("#tb", m).value.trim()));
+          api.push.notify("board_chat", r.post); close(); location.hash = "#/boardchat/" + r.topic;
+        });
+    }
+  };
+}
+
+async function viewBoardTopic(id) {
+  if (!isBoard()) return { title: "Board chat", back: true, body: html`<div class="empty">Board members only.</div>` };
+  const t = await api.boardChat.topic(id);
+  if (!t) return { title: "Board chat", back: true, body: html`<div class="empty">This topic was deleted.</div>` };
+  api.boardChat.markRead(id).then(refreshCounts).catch(() => {});
+  const canDelTopic = isAdmin() || t.created_by === S.me.id;
+  let lastDay = "";
+  const bubble = p => {
+    const mine = p.author_id === S.me.id, day = new Date(p.created_at).toDateString();
+    const sep = day !== lastDay ? html`<div class="bc-day">${day === new Date().toDateString() ? "Today" : fmtDay(p.created_at)}</div>` : ""; lastDay = day;
+    const who = S.names.get(p.author_id);
+    return html`${sep}<div class="bc-msg ${mine ? "mine" : ""}">${mine ? "" : photoOf(who?.avatar_path, who?.full_name || nameOf(p.author_id), 32)}
+      <div class="bc-bubble">${mine ? "" : html`<div class="bc-who">${nameOf(p.author_id)}${who?.title ? html` <span class="muted">· ${who.title}</span>` : ""}</div>`}
+        <div class="body">${text(p.body)}</div>
+        <div class="bc-meta">${new Date(p.created_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}${mine || isAdmin() ? html` · <button type="button" class="link bc-del" data-del="${p.id}">Delete</button>` : ""}</div></div></div>`;
+  };
+  return {
+    title: "Board chat", back: true,
+    body: html`<div class="row" style="justify-content:space-between;align-items:flex-start;gap:8px"><h1 style="margin:0;font-size:1.25rem">${t.title}</h1>
+        <button type="button" class="btn btn-sm btn-ghost" id="mute" style="flex:none">${t.muted ? "🔔 Unmute" : "🔕 Mute"}</button></div>
+      <div class="small muted" style="margin:4px 0 10px">Started by ${nameOf(t.created_by)} · ${fmtDay(t.created_at)}${t.muted ? " · You won't get notifications for this topic" : ""}</div>
+      <div class="bc-thread" id="bcThread">${t.posts.map(bubble)}</div>
+      <form class="card bc-compose" id="bcf"><textarea id="bcb" required maxlength="5000" placeholder="Write a reply to the board…" rows="3"></textarea>
+        <button class="btn btn-primary btn-block" style="margin-top:8px">Send</button></form>
+      ${canDelTopic ? html`<button type="button" class="btn btn-ghost btn-block btn-sm" id="delT" style="margin-top:6px">Delete this topic</button>` : ""}`,
+    mount(root) {
+      const last = $$(".bc-msg", root).pop(); last?.scrollIntoView({ block: "end" });
+      $("#bcf", root).onsubmit = async e => {
+        e.preventDefault(); const body = $("#bcb", root).value.trim(); if (!body) return;
+        const pid = await busy(e.submitter, () => api.boardChat.post(id, body)); api.push.notify("board_chat", pid); render();
+      };
+      $("#mute", root).onclick = async () => { await api.boardChat.setMuted(id, !t.muted); toast(t.muted ? "Notifications on for this topic" : "Muted. You won't get notifications for this topic."); render(); };
+      $$("[data-del]", root).forEach(b => b.onclick = async () => { if (!await confirmBox("Delete this message?", "It's removed for the whole board.", "Delete", true)) return; await api.boardChat.removePost(b.dataset.del); render(); });
+      $("#delT", root)?.addEventListener("click", async () => { if (!await confirmBox("Delete this topic?", "The topic and all its messages are removed for the whole board.", "Delete", true)) return; await api.boardChat.removeTopic(id); toast("Topic deleted"); location.hash = "#/boardchat"; });
+      // Check for new messages every 20 seconds while this topic is open.
+      const here = location.hash, n = t.posts.length;
+      const tick = setInterval(async () => {
+        if (location.hash !== here || !document.body.contains(root)) return clearInterval(tick);
+        if ($("#bcb", root)?.value) return;
+        const x = await api.boardChat.topic(id).catch(() => null);
+        if (x && x.posts.length !== n) { clearInterval(tick); render(); }
+      }, 20000);
+    }
+  };
 }
 
 let secQuery = "", secTab = "overview", secDays = 30, secSort = "last", secType = "", secUser = "", secAct = "", secShowOpens = false;
