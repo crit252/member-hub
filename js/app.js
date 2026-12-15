@@ -218,7 +218,7 @@ function demoBar() {
 const ROUTES = [
   [/^#?\/?$/, () => viewHome()], [/^#\/home$/, () => viewHome()],
   [/^#\/votes$/, () => viewVotes()], [/^#\/votes\/new$/, () => viewNewPoll()], [/^#\/votes\/(.+)$/, m => viewPoll(m[1])],
-  [/^#\/ask$/, () => viewAsk()], [/^#\/ask\/log$/, () => viewAskLog()], [/^#\/ask\/t\/(.+)$/, m => viewAsk(m[1])], [/^#\/admin\/ask$/, () => viewAskSetup()],
+  [/^#\/ask(\/.*)?$/, () => { location.replace("#/docs"); return { title: "", body: "" }; }], [/^#\/admin\/ask$/, () => viewAskSetup()],
   [/^#\/board$/, () => viewThreads()], [/^#\/board\/(.+)$/, m => viewThread(m[1])],
   [/^#\/community$/, () => viewCommunity()], [/^#\/community\/(.+)$/, m => viewPost(m[1])],
   [/^#\/more$/, () => viewMore()], [/^#\/card$/, () => viewCard()], [/^#\/docs$/, () => viewDocs()], [/^#\/directory$/, () => viewDirectory()],
@@ -244,7 +244,7 @@ async function render() {
   app.innerHTML = rend(html`${demoBar()}${previewBar()}<header class="topbar" id="top"></header><main id="view"><div class="spinner"></div></main>
     <nav class="tabbar" id="tabs" aria-label="Main">
       <a href="#/home" data-tab="home">${I.home}Home</a><a href="#/votes" data-tab="votes">${I.vote}Votes</a>
-      <a href="${isBoard() ? "#/ask" : "#/board"}" data-tab="ask">${I.board}Ask</a><a href="#/community" data-tab="community">${I.community}Community</a>
+      <a href="#/board" data-tab="ask">${I.board}Ask</a><a href="#/community" data-tab="community">${I.community}Community</a>
       <a href="#/more" data-tab="more">${I.more}More</a></nav>`);
   $$("#tabs a").forEach(a => a.classList.toggle("active", a.dataset.tab === tab));
   bindDemo(); paintTabs();
@@ -463,8 +463,7 @@ async function viewHome() {
           : ""}
         ${myIA.length ? html`<div class="card"><div class="row" style="justify-content:space-between"><h2 style="margin:0">My IA interviews</h2><span class="badge b-gold">${myIA.length}</span></div>
           <div class="list needs-list">${myIA.map(c => html`<a class="item" href="#/discipline/${c.id}"><div class="icon-bubble">${I.lock}</div><div class="grow"><b>${iaWhen(c.interview_at)}</b><div class="small muted">${c.member_name || "Member"}${c.nature ? " · " + c.nature : ""}${c.interview_location ? " · " + c.interview_location : ""}</div></div>${I.chev}</a>`)}</div></div>` : ""}
-        <div class="tiles bz-tiles ${isAdmin() ? "four" : ""}">
-          ${tileBtn("#/ask", I.doc, "Ask the Contract")}
+        <div class="tiles bz-tiles ${isAdmin() ? "three" : ""}">
           ${tileBtn("#/discipline", I.lock, "Discipline")}
           ${tileBtn("#/admin/invites", I.key, "Invites & Requests", reqWaiting.length)}
           ${isAdmin() ? tileBtn("#/admin", I.gear, "Admin", pending.length) : ""}
@@ -699,7 +698,7 @@ async function viewThreads() {
   let list = all;
   if (isBoard()) list = threadFilter === "waiting" ? all.filter(t => t.awaiting_board && t.status === "open") : threadFilter === "mine" ? all.filter(t => t.member_id === S.me.id) : threadFilter === "closed" ? all.filter(t => t.status === "closed") : all;
   return {
-    body: html`${isBoard() ? askSeg("board") : ""}
+    body: html`
       <div class="card"><div class="row"><div class="icon-bubble">${I.lock}</div><div class="grow"><b>Private line to the board</b><div class="small muted">Ask a question or raise a concern. Send it to the whole board, or to one board member by name. Other members can't see your messages.</div></div></div>
       <button class="btn btn-primary btn-block" style="margin-top:12px" id="newT">+ New message to the board</button></div>
       ${isBoard() ? html`<div class="seg">${[["waiting", "Needs reply"], ["all", "All"], ["mine", "My own"], ["closed", "Closed"]].map(([k, l]) => html`<button data-f="${k}" class="${threadFilter === k ? "on" : ""}">${l}</button>`)}</div>` : html`<div class="section-title"><h2>Your conversations</h2></div>`}
@@ -961,23 +960,17 @@ async function viewAskLog() {
 }
 
 async function viewAskSetup() {
-  if (!isAdmin()) return adminOnly("Ask the Contract setup");
+  if (!isAdmin()) return adminOnly("Documents setup");
   const [counts, settings] = await Promise.all([api.ask.counts(), api.ask.settings()]);
   const total = docTotal(counts);
   return {
-    title: "Ask the Contract setup", back: true,
+    title: "Documents setup", back: true,
     body: html`<div class="card"><h2>Documents loaded</h2>
         <table class="simple"><tr><td>FOPLC contract (CBA)</td><td><b>${counts.CBA || 0}</b> sections</td></tr><tr><td>Kent County HR Manual</td><td><b>${counts.HR || 0}</b> sections</td></tr><tr><td>KCSO Policy &amp; Procedure</td><td><b>${counts.KCSO || 0}</b> sections</td></tr><tr><td>Union By-Laws</td><td><b>${counts.Bylaws || 0}</b> sections</td></tr><tr><td>Seniority lists</td><td><b>${counts.Seniority || 0}</b> sections</td></tr></table>
         <label for="df">${total ? "Replace documents" : "Load documents"}: choose the <i>FOPLC-documents-for-Ask-the-Contract.json</i> file</label>
         <input id="df" type="file" accept=".json,application/json">
         <div class="hint">The text is stored privately in your database. Only signed-in members can read it. Loading again replaces everything.</div>
-        <div id="lp"></div><button class="btn btn-primary btn-block" id="ld" style="margin-top:10px">Load documents</button></div>
-      <form class="card" id="sf"><h2>Settings</h2>
-        <label class="check"><input type="checkbox" id="en" ${settings.ask_enabled !== false ? "checked" : ""}> Ask the Contract is turned on for members</label>
-        <label for="lim">Questions per member per day</label><input id="lim" type="number" min="1" max="200" value="${settings.ask_daily_limit ?? 20}">
-        <div class="hint">Each question costs a few cents on your Anthropic account. Set a monthly spending limit there too (see the setup guide).</div>
-        <button class="btn btn-primary btn-block" style="margin-top:10px">Save settings</button></form>
-      <a class="card tap" href="#/ask/log"><b>See member questions →</b></a>`,
+        <div id="lp"></div><button class="btn btn-primary btn-block" id="ld" style="margin-top:10px">Load documents</button></div>`,
     mount(root) {
       $("#ld", root).onclick = async e => {
         const btn = e.currentTarget;
@@ -994,11 +987,6 @@ async function viewAskSetup() {
           }
           toast("Documents loaded"); render();
         } catch (err) { btn.disabled = false; $("#lp", root).innerHTML = rend(html`<div class="err">${err.message}</div>`); }
-      };
-      $("#sf", root).onsubmit = async e => {
-        e.preventDefault();
-        await busy(e.submitter, async () => { await api.ask.setSetting("ask_enabled", $("#en", root).checked); await api.ask.setSetting("ask_daily_limit", Math.max(1, +$("#lim", root).value || 20)); });
-        toast("Settings saved");
       };
     }
   };
@@ -1022,8 +1010,6 @@ function viewMore() {
         ${item("#/directory", I.people, "Board directory")}
         ${item("#/notifications", I.bell, "Notifications")}
         ${isBoard() ? item("#/boardchat", I.board, html`Board chat<div class="small muted">Board only · topics for board business</div>`) : ""}
-        ${isBoard() ? item("#/ask", I.doc, "Ask the contract (AI answers, board only)") : ""}
-        ${isBoard() ? item("#/ask/log", I.people, "Questions asked in Ask the Contract") : ""}
         ${isBoard() ? item("#/admin/invites", I.key, html`<b>Invite a member</b><div class="small muted">Text or email a one-time invite code</div>`) : ""}
         ${isBoard() && !isAdmin() ? item("#/admin/members", I.people, "Members & invite codes") : ""}
         ${isBoard() ? item("#/discipline", I.lock, html`Discipline (IA cases)<div class="small muted">Board only · confidential</div>`) : ""}
@@ -1707,7 +1693,7 @@ async function viewLibrary(src) {
         ${toc.length ? html`<div class="section-title"><h2>Contents</h2><span class="small muted">${groups.length} ${src === "CBA" ? "articles" : src === "KCSO" ? "policies" : src === "HR" ? "sections" : "items"}</span></div>
           ${src === "KCSO" ? chapters.map(ch => html`<details class="card lib-ch"><summary><b>Chapter ${ch}</b> <span class="muted small">· ${groups.filter(g => g.chapter === ch).length} policies</span></summary><div class="list">${groups.filter(g => g.chapter === ch).map(row)}</div></details>`)
             : html`<div class="card list">${groups.map(row)}</div>`}`
-          : html`<div class="empty">This document hasn't been loaded yet.${isAdmin() ? html`<br><span class="small">Load it from Admin panel → Ask the Contract setup.</span>` : ""}</div>`}
+          : html`<div class="empty">This document hasn't been loaded yet.${isAdmin() ? html`<br><span class="small">Load it from Admin panel → Documents setup.</span>` : ""}</div>`}
       </div>
       <p class="small muted" style="margin:12px 2px">For reference only. If this differs from the signed original, the signed original controls.</p>`,
     mount(root) { bindLibSearch(root, src); }
@@ -2492,7 +2478,7 @@ async function viewAdmin() {
         ${tile("#/votes/new", I.vote, "Create a vote", "Motions, bylaw changes, surveys")}
         ${tile("#/docs", I.doc, "Manage documents", "Upload contract, bylaws, minutes")}
         ${tile("#/directory", I.user, "Board directory", "Who's on the board and how to reach them")}
-        ${tile("#/admin/ask", I.doc, "Ask the Contract setup", "Load the contract, HR, KCSO policy, By-Laws & seniority; daily limit")}
+        ${tile("#/admin/ask", I.doc, "Documents setup", "Load the contract, HR, KCSO policy, By-Laws & seniority")}
         ${tile("#/admin/audit", I.shield, "Audit log", "Permanent record of admin actions")}
         ${tile("#/admin/push", I.bell, "Notifications setup", C.vapidPublicKey ? "Configured" : "Not set up yet")}
       </div>

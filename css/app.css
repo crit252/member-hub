@@ -407,3 +407,5 @@ mark { background: color-mix(in srgb, var(--gold) 45%, transparent); color: inhe
 .lou .pay-table { font-size: 13px; }
 .lou .pay-table th, .lou .pay-table td { padding: 8px 4px; }
 .lou-sum { margin: 10px 0 4px; line-height: 1.5; }
+
+.bz-tiles.three { grid-template-columns: repeat(3, 1fr); gap: 8px; }
