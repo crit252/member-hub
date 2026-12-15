@@ -98,7 +98,17 @@ const appUrl = () => location.origin + location.pathname;
 const S = { session: null, me: null, names: new Map(), recovery: false, counts: { votes: 0, board: 0, mod: 0 } };
 const isBoard = () => ["board", "admin"].includes(S.me?.role);
 const isAdmin = () => S.me?.role === "admin";
-const nameOf = id => S.names.get(id)?.full_name || (id === S.me?.id ? S.me.full_name : "Former member");
+// "Bob Smith" when Robert Smith prefers Bob. Same rule as public.display_name() in the database.
+function dispName(p) {
+  if (!p) return "";
+  const full = (p.full_name || "").trim(), pref = (p.preferred_name || "").trim();
+  if (!pref) return full;
+  if (pref.includes(" ")) return pref;
+  const i = full.indexOf(" ");
+  return i > 0 ? pref + full.slice(i) : pref;
+}
+const firstName = p => ((p?.preferred_name || "").trim() || (p?.full_name || "").trim()).split(" ")[0];
+const nameOf = id => { const n = S.names.get(id); return n ? (n.display_name || dispName(n)) : (id === S.me?.id ? dispName(S.me) : "Former member"); };
 let deferredInstall = null;
 addEventListener("beforeinstallprompt", e => { e.preventDefault(); deferredInstall = e; });
 
@@ -299,7 +309,9 @@ function showJoin(panel, prefill = "") {
 function showJoinDetails(panel, code, inv) {
   panel.innerHTML = rend(html`<h2>Create your account</h2><div class="ok">${I.check} Invite code accepted</div>
     <form id="f">
-      <label for="nm">Full name</label><input id="nm" autocomplete="name" value="${inv.full_name || ""}" ${inv.full_name ? "readonly" : ""} required>
+      <label for="nm">Legal name</label><input id="nm" autocomplete="name" value="${inv.full_name || ""}" ${inv.full_name ? "readonly" : ""} required placeholder="e.g. Robert Smith">
+      <label for="pn">What do you like to be called? <span class="muted">(optional)</span></label><input id="pn" maxlength="60" autocomplete="nickname" placeholder="e.g. Bob">
+      <div class="hint">Shown to other members in place of your legal first name. Your legal name stays on your member card and the seniority check.</div>
       <label for="bd">Badge / employee # <span class="muted">(optional)</span></label><input id="bd" value="${inv.badge_number || ""}" ${inv.badge_number ? "readonly" : ""}>
       <label for="sd">Seniority date</label><input id="sd" type="date" required max="${new Date().toISOString().slice(0, 10)}">
       <div class="hint">${SEN_HINT}</div>
@@ -319,7 +331,7 @@ function showJoinDetails(panel, code, inv) {
       const sd = $("#sd").value;
       const st = await busy(e.submitter, () => api.checkSeniority(code, $("#nm").value.trim(), sd));
       if (!await confirmSeniority(st)) { $("#sd").focus(); return; }
-      const r = await busy(e.submitter, () => api.signUp({ code, email: $("#em").value, password: $("#p1").value, full_name: $("#nm").value.trim(), badge_number: $("#bd").value.trim(), seniority_date: sd }));
+      const r = await busy(e.submitter, () => api.signUp({ code, email: $("#em").value, password: $("#p1").value, full_name: $("#nm").value.trim(), preferred_name: $("#pn").value.trim(), badge_number: $("#bd").value.trim(), seniority_date: sd }));
       if (!r.needsConfirm) setTimeout(() => api.push.notify("new_member", null).catch(() => {}), 1500);
       if (r.needsConfirm) panel.innerHTML = rend(html`<h2>Check your email</h2><p>We sent a confirmation link to <b>${$("#em").value}</b>. Tap it to finish, then sign in.</p>`);
     } catch (err) { $("#msg").innerHTML = rend(html`<div class="err">${err.message}</div>`); }
@@ -353,7 +365,7 @@ async function viewHome() {
   const pushOff = C.vapidPublicKey && "PushManager" in window && Notification.permission === "default" && isStandalone();
   return {
     body: html`
-      <h1 style="margin-top:4px">${greet}, ${(S.me.full_name || "").split(" ")[0]}</h1>
+      <h1 style="margin-top:4px">${greet}, ${firstName(S.me)}</h1>
       ${showInstall ? html`<div class="card install"><div class="row"><div class="icon-bubble">${I.download}</div><div class="grow"><b>Add this app to your home screen</b><div class="small muted">One tap to open, and you'll get vote alerts.</div></div></div>
         <div class="btn-row" style="margin-top:12px"><a class="btn btn-sm btn-primary" href="#/install">Show me how</a><button class="btn btn-sm btn-ghost" id="hideInst">Not now</button></div></div>` : ""}
       ${isBoard() && !S.me.title ? html`<a class="card install tap" href="#/profile"><div class="row"><div class="icon-bubble">${I.user}</div><div class="grow"><b>Finish your Board directory listing</b><div class="small muted">Add your title, phone and contact info so members know how to reach you.</div></div></div></a>` : ""}
@@ -914,7 +926,7 @@ function viewMore() {
   return {
     body: html`
       <div class="card row"><div class="icon-bubble" style="width:52px;height:52px;font-weight:800;font-size:1.2rem">${(S.me.full_name || "?").split(" ").map(w => w[0]).slice(0, 2).join("")}</div>
-        <div class="grow"><b>${S.me.full_name}</b><div class="small muted">${S.me.title || roleLabel(S.me.role)}${S.me.badge_number ? ` · #${S.me.badge_number}` : ""}</div></div></div>
+        <div class="grow"><b>${dispName(S.me)}</b><div class="small muted">${S.me.title || roleLabel(S.me.role)}${S.me.badge_number ? ` · #${S.me.badge_number}` : ""}</div></div></div>
       <div class="card list">
         ${item("#/card", I.card, "My member card")}
         ${item("#/guides", I.life, "What do I do now?")}
@@ -946,7 +958,7 @@ function viewCard() {
   return {
     title: "Member card", back: true,
     body: html`<div class="idcard"><div class="row">${I.logo}<div><div style="font-weight:800">${C.shortName}</div><div class="small" style="opacity:.8">${C.unitName}</div></div></div>
-      <div class="name">${S.me.full_name}</div><div style="opacity:.85">${S.me.title || roleLabel(S.me.role)}</div>
+      <div class="name">${S.me.full_name}</div>${S.me.preferred_name ? html`<div class="small" style="opacity:.85">Goes by ${S.me.preferred_name}</div>` : ""}<div style="opacity:.85">${S.me.title || roleLabel(S.me.role)}</div>
       <div class="grid"><div>Badge / ID<b>${S.me.badge_number || "—"}</b></div><div>Seniority date<b>${S.me.seniority_date ? fmtDate0(S.me.seniority_date) : html`<a href="#/profile" style="color:inherit">Add yours</a>`}</b></div></div>
       <div class="live"><span class="pulse"></span><span>Active member · <span id="clock"></span></span></div></div>
       <p class="hint center" style="margin-top:12px">The live clock shows this is the real app, not a screenshot.</p>`,
@@ -1127,7 +1139,9 @@ function viewAbout() {
 function viewProfile() {
   return {
     title: "My profile", back: true,
-    body: html`<form class="card" id="pf"><label for="n">Full name</label><input id="n" value="${S.me.full_name}" required>
+    body: html`<form class="card" id="pf"><label for="n">Legal name</label><input id="n" value="${S.me.full_name}" required>
+        <label for="pn">What do you like to be called? <span class="muted">(optional)</span></label><input id="pn" maxlength="60" value="${S.me.preferred_name || ""}" placeholder="e.g. Bob">
+        <div class="hint">Other members will see you as <b id="pnv">${dispName(S.me)}</b>.</div>
         <label for="ph">Phone <span class="muted">(visible to board only)</span></label><input id="ph" type="tel" value="${S.me.phone || ""}">
         <label>Email</label><input value="${S.me.email || ""}" disabled><div class="hint">To change your email or badge number, contact an administrator.</div>
         <button class="btn btn-primary btn-block" style="margin-top:14px">Save</button></form>
@@ -1139,7 +1153,7 @@ function viewProfile() {
       <form class="card" id="pw"><h2>Change password</h2><label for="p1">New password</label><input id="p1" type="password" minlength="8" autocomplete="new-password" required>
         <button class="btn btn-ghost btn-block" style="margin-top:14px">Update password</button></form>`,
     mount(root) {
-      $("#pf", root).onsubmit = async e => { e.preventDefault(); await busy(e.submitter, () => api.updateMe({ full_name: $("#n", root).value.trim(), phone: $("#ph", root).value.trim() })); await loadMe(); toast("Saved"); };
+      $("#pf", root).onsubmit = async e => { e.preventDefault(); await busy(e.submitter, () => api.updateMe({ full_name: $("#n", root).value.trim(), preferred_name: $("#pn", root).value.trim(), phone: $("#ph", root).value.trim() })); await loadMe(); toast("Saved"); };
       $("#sf", root).onsubmit = async e => {
         e.preventDefault(); const d = $("#sdv", root).value;
         const st = await busy(e.submitter, () => api.mySeniority(d, false));
@@ -2035,20 +2049,20 @@ async function viewAdminMembers() {
   if (!isBoard()) return { title: "Members", back: true, body: html`<div class="err">Board members only.</div>` };
   const members = await api.admin.members();
   const q = memberQuery.toLowerCase();
-  const list = members.filter(m => !q || [m.full_name, m.email, m.badge_number, m.title].join(" ").toLowerCase().includes(q));
+  const list = members.filter(m => !q || [m.full_name, m.preferred_name, m.email, m.badge_number, m.title].join(" ").toLowerCase().includes(q));
   return {
     title: isAdmin() ? "Members & roles" : "Members", back: true,
     body: html`<input id="q" type="search" placeholder="Search name, email, badge…" value="${memberQuery}">
       <div class="btn-row" style="margin-top:10px"><a class="btn btn-primary" href="#/admin/invites">${I.key} Invite a member</a><a class="btn btn-ghost" href="#/admin/requests">Invite requests</a></div>
       <p class="small muted" style="margin:10px 2px"><b>Member</b>: can read, vote, and post. <b>Board</b>: also posts announcements and answers Ask the Board. <b>Admin</b>: everything, including votes, invites, and approvals.</p>
-      <div class="card list">${list.map(m => html`<button class="item" data-id="${m.id}"><div class="grow"><b>${m.full_name}</b>${m.active ? "" : html` <span class="badge b-rejected">Inactive</span>`}
+      <div class="card list">${list.map(m => html`<button class="item" data-id="${m.id}"><div class="grow"><b>${m.full_name}</b>${m.preferred_name ? html` <span class="muted">(${m.preferred_name})</span>` : ""}${m.active ? "" : html` <span class="badge b-rejected">Inactive</span>`}
         <div class="small muted">${m.title ? m.title + " · " : ""}${m.email || ""}${m.badge_number ? " · #" + m.badge_number : ""}</div>${m.seniority_check === "differs" ? html`<span class="badge b-pending">Seniority date differs from list</span>` : ""}</div><span class="badge ${m.role === "member" ? "b-closed" : "b-gold"}">${roleLabel(m.role)}</span></button>`)}</div>
       <p class="small muted center">${members.filter(m => m.active).length} active · ${members.filter(m => !m.active).length} inactive</p>`,
     mount(root) {
       const q = $("#q", root); q.oninput = () => { memberQuery = q.value; clearTimeout(q._t); q._t = setTimeout(() => render().then(() => { const n = $("#q"); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }), 350); };
       $$("[data-id]", root).forEach(b => b.onclick = () => {
         const m = members.find(x => x.id === b.dataset.id);
-        modal(html`<h2>${m.full_name}</h2><p class="small muted">${m.email || ""}${m.phone ? " · " + m.phone : ""}${m.badge_number ? " · #" + m.badge_number : ""}<br>Joined ${fmtDay(m.created_at)}<br>Seniority date: <b>${m.seniority_date ? fmtDate0(m.seniority_date) : "not entered"}</b>${m.seniority_check === "matched" ? html` <span class="badge b-open">Matches ${m.seniority_list_name || "list"}</span>` : m.seniority_check === "differs" ? html` <span class="badge b-pending">${m.seniority_list_name || "List"} says ${fmtDate0(m.seniority_list_date)}</span>` : m.seniority_date ? html` <span class="badge b-closed">Not found on lists</span>` : ""}</p>
+        modal(html`<h2>${m.full_name}</h2>${m.preferred_name ? html`<p class="small" style="margin:-6px 0 6px">Goes by <b>${m.preferred_name}</b></p>` : ""}<p class="small muted">${m.email || ""}${m.phone ? " · " + m.phone : ""}${m.badge_number ? " · #" + m.badge_number : ""}<br>Joined ${fmtDay(m.created_at)}<br>Seniority date: <b>${m.seniority_date ? fmtDate0(m.seniority_date) : "not entered"}</b>${m.seniority_check === "matched" ? html` <span class="badge b-open">Matches ${m.seniority_list_name || "list"}</span>` : m.seniority_check === "differs" ? html` <span class="badge b-pending">${m.seniority_list_name || "List"} says ${fmtDate0(m.seniority_list_date)}</span>` : m.seniority_date ? html` <span class="badge b-closed">Not found on lists</span>` : ""}</p>
           ${isAdmin() ? html`<form id="f"><label for="r">Role</label><select id="r">${["member", "board", "admin"].map(r => html`<option value="${r}" ${m.role === r ? "selected" : ""}>${roleLabel(r)}</option>`)}</select>
           <label for="t">Title <span class="muted">(optional)</span></label><input id="t" value="${m.title || ""}" placeholder="e.g. Steward, Treasurer">
           <label class="check"><input type="checkbox" id="a" ${m.active ? "checked" : ""}> Active member (can sign in and vote)</label>

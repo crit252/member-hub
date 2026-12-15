@@ -256,8 +256,8 @@ export const api = {
   async updatePassword() { await wait(); },
 
   async me() { return wait(me()); },
-  async updateMe(f) { Object.assign(me(), { full_name: f.full_name, phone: f.phone }); save(); },
-  async directoryNames() { return wait(db.profiles.filter(p => p.active).map(({ id, full_name, role, title }) => ({ id, full_name, role, title }))); },
+  async updateMe(f) { Object.assign(me(), { full_name: f.full_name, preferred_name: f.preferred_name || null, phone: f.phone }); save(); },
+  async directoryNames() { return wait(db.profiles.filter(p => p.active).map(({ id, full_name, role, title, preferred_name }) => ({ id, full_name, role, title, preferred_name }))); },
 
   announcements: {
     async list() { return wait([...db.announcements].sort((a, b) => (b.pinned - a.pinned) || b.created_at.localeCompare(a.created_at))); },

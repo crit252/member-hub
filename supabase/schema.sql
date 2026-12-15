@@ -30,6 +30,21 @@ create table if not exists public.profiles (
   active        boolean not null default true,
   created_at    timestamptz not null default now()
 );
+
+-- Preferred name ("Bob" for Robert). Shown in place of the legal first name.
+alter table public.profiles add column if not exists preferred_name text;
+do $$ begin
+  alter table public.profiles add constraint preferred_name_len check (preferred_name is null or length(preferred_name) <= 60);
+exception when duplicate_object then null; end $$;
+create or replace function public.display_name(p_full text, p_pref text) returns text
+language sql immutable as $$
+  select case
+    when nullif(trim(coalesce(p_pref, '')), '') is null then coalesce(p_full, '')
+    when position(' ' in trim(p_pref)) > 0 then trim(p_pref)
+    when position(' ' in trim(coalesce(p_full, ''))) > 0 then trim(p_pref) || substring(trim(p_full) from position(' ' in trim(p_full)))
+    else trim(p_pref) end
+$$;
+
 alter table public.profiles add column if not exists seniority_date date;
 alter table public.profiles add column if not exists seniority_check text;
 alter table public.profiles add column if not exists seniority_list_date date;
@@ -260,12 +275,13 @@ begin
     raise exception 'INVALID_INVITE: This invite code is not valid or has already been used.';
   end if;
 
-  insert into public.profiles(id, full_name, badge_number, email, role)
+  insert into public.profiles(id, full_name, badge_number, email, role, preferred_name)
   values (new.id,
           coalesce(nullif(inv.full_name,''), nullif(new.raw_user_meta_data->>'full_name',''), split_part(new.email,'@',1)),
           coalesce(nullif(inv.badge_number,''), nullif(new.raw_user_meta_data->>'badge_number','')),
           new.email,
-          inv.role);
+          inv.role,
+          left(nullif(trim(new.raw_user_meta_data->>'preferred_name'),''), 60));
 
   update public.invite_codes set used_by = new.id, used_at = now() where code = inv.code;
   begin
@@ -276,7 +292,7 @@ begin
   end;
   if inv.role in ('board','admin') then
     update public.board_directory d set profile_id = new.id, invite_code = null,
-           name = (select full_name from public.profiles where id = new.id)
+           name = (select public.display_name(full_name, preferred_name) from public.profiles where id = new.id)
      where d.invite_code = inv.code and d.profile_id is null;
     if not found then perform public.ensure_board_listing(new.id); end if;
   end if;
@@ -363,7 +379,7 @@ end $$;
 create or replace function public.ensure_board_listing(p_profile uuid) returns void
 language sql security definer set search_path = public as $$
   insert into public.board_directory(name, profile_id, title)
-  select p.full_name, p.id, p.title from public.profiles p
+  select public.display_name(p.full_name, p.preferred_name), p.id, p.title from public.profiles p
   where p.id = p_profile and p.active and p.role in ('board','admin')
     and not exists (select 1 from public.board_directory d where d.profile_id = p.id)
 $$;
@@ -407,11 +423,12 @@ grant execute on function public.update_my_listing(text, text, text, text) to au
 create or replace function public.sync_listing_name() returns trigger
 language plpgsql security definer set search_path = public as $$
 begin
-  update public.board_directory set name = new.full_name where profile_id = new.id and name is distinct from new.full_name;
+  update public.board_directory set name = public.display_name(new.full_name, new.preferred_name)
+   where profile_id = new.id and name is distinct from public.display_name(new.full_name, new.preferred_name);
   return new;
 end $$;
 drop trigger if exists sync_listing_name on public.profiles;
-create trigger sync_listing_name after update of full_name on public.profiles
+create trigger sync_listing_name after update of full_name, preferred_name on public.profiles
   for each row execute function public.sync_listing_name();
 
 -- Stop members from changing their own role/active/badge directly.
@@ -433,7 +450,7 @@ create trigger protect_profile before update on public.profiles
 
 -- Names everyone can see (no emails, phones, or badge numbers).
 create or replace view public.member_directory as
-  select id, full_name, role, title from public.profiles
+  select id, full_name, role, title, preferred_name, public.display_name(full_name, preferred_name) as display_name from public.profiles
   where active and public.is_member();
 
 -- ---------------------------------------------------------------------

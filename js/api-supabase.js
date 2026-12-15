@@ -57,10 +57,10 @@ export const api = {
   async checkInvite(code) { return check(await sb.rpc("check_invite", { p_code: code })); },
   async checkSeniority(code, name, date) { return check(await sb.rpc("check_seniority", { p_code: code, p_name: name, p_date: date })); },
   async mySeniority(date, save) { return check(await sb.rpc("my_seniority", { p_date: date, p_save: !!save })); },
-  async signUp({ code, email, password, full_name, badge_number, seniority_date }) {
+  async signUp({ code, email, password, full_name, preferred_name, badge_number, seniority_date }) {
     const data = check(await sb.auth.signUp({
       email: email.trim(), password,
-      options: { data: { invite_code: code.trim().toUpperCase(), full_name, badge_number, seniority_date },
+      options: { data: { invite_code: code.trim().toUpperCase(), full_name, preferred_name, badge_number, seniority_date },
                  emailRedirectTo: location.origin + location.pathname }
     }));
     return { needsConfirm: !data.session };
@@ -74,7 +74,7 @@ export const api = {
     return check(await sb.from("profiles").select("*").eq("id", uid).maybeSingle());
   },
   async updateMe(fields) {
-    check(await sb.from("profiles").update({ full_name: fields.full_name, phone: fields.phone }).eq("id", uid));
+    check(await sb.from("profiles").update({ full_name: fields.full_name, preferred_name: fields.preferred_name || null, phone: fields.phone }).eq("id", uid));
   },
   async directoryNames() { return check(await sb.from("member_directory").select("*")); },
 
