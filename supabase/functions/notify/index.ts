@@ -40,7 +40,7 @@ Deno.serve(async (req) => {
     if (!user) return json({ error: "Not signed in" }, 401);
 
     const db = createClient(URL_, SERVICE);
-    const { data: me } = await db.from("profiles").select("id, role, active, full_name").eq("id", user.id).single();
+    const { data: me } = await db.from("profiles").select("id, role, active, full_name, badge_number, created_at").eq("id", user.id).single();
     if (!me?.active) return json({ error: "Not an active member" }, 403);
     const isBoard = me.role === "board" || me.role === "admin";
     const isAdmin = me.role === "admin";
@@ -51,7 +51,15 @@ Deno.serve(async (req) => {
     let targets: string[] = [];
     let msg: { title: string; body: string; url: string; tag?: string };
 
-    if (type === "announcement") {
+    if (type === "new_member") {
+      // Sent by the new member's own app right after they join with an invite code.
+      if (Date.now() - new Date(me.created_at).getTime() > 15 * 60 * 1000) return json({ error: "Not allowed" }, 403);
+      const { data: inv } = await db.from("invite_codes").select("created_by, role").eq("used_by", me.id).maybeSingle();
+      let by = "";
+      if (inv?.created_by) { const { data: p } = await db.from("profiles").select("full_name").eq("id", inv.created_by).maybeSingle(); by = p?.full_name ?? ""; }
+      audience = "admins";
+      msg = { title: "👋 New member joined", body: `${me.full_name}${me.badge_number ? " (#" + me.badge_number + ")" : ""}${inv && inv.role !== "member" ? " as " + inv.role : ""}${by ? " · invited by " + by : ""}`, url: "#/admin/members", tag: "join-" + me.id };
+    } else if (type === "announcement") {
       if (!isBoard) return json({ error: "Not allowed" }, 403);
       const { data: a } = await db.from("announcements").select("title, body").eq("id", id).single();
       if (!a) return json({ error: "Not found" }, 404);

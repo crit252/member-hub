@@ -15,7 +15,7 @@ function seed() {
     P(USERS.member, "Sam Taylor", "member", { badge_number: "4127" }),
     P(USERS.board, "Jordan Lee", "board", { title: "President" }),
     P(USERS.admin, "Alex Rivera", "admin", { title: "Secretary" }),
-    P("u4", "Casey Morgan", "member"), P("u5", "Riley Brooks", "member"), P("u6", "Drew Patel", "board", { title: "Steward" }),
+    P("u4", "Casey Morgan", "member"), P("u5", "Riley Brooks", "member", { created_at: hrs(-48) }), P("u6", "Drew Patel", "board", { title: "Steward" }),
     P("u7", "Morgan Hayes", "member"), P("u8", "Taylor Kim", "member")
   ];
   const p1 = uuid(), p2 = uuid(), p3 = uuid(), t1 = uuid(), post1 = uuid(), post2 = uuid();
