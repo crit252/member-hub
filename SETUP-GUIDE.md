@@ -253,7 +253,7 @@ Admins: **Admin panel → Members & roles**. Board members: **More → Members &
 - **Home** shows big buttons for every part of the app. Board members and admins also see a **Needs a response** box at the top, listing member messages waiting on the board, invite requests and (for admins) posts to approve. It says "All clear" when nothing is waiting.
 - **Events** (More → Events): board members and admins tap **+ Add an event**, with date, time, location and details. Leave **Send a notification to members** checked to alert everyone's phone. Members see the list and can tap **Add to my calendar**.
 - **Resources** (More → Resources): board members add phone numbers and links, grouped by category (for example EAP, peer support, critical incident line, FOP Legal Defense Plan, benefits, County HR). Members tap to call. Check every number before posting it.
-- **Reps & Peer Support** (More → Reps & Peer Support): board members list stewards and peer-support members with phone, email, shift or area, and an **On call now** switch. Members can call, text or email; they can't change anything.
+- **Reps & Peer Support** (More → Reps & Peer Support): board members list stewards and peer-support members with photo, job title, assignment, phone, email, a "Get to know me" bio, outside interests and an **On call now** switch. Members tap a person to read their bio, then call, text or email; they can't change anything. Photos are stored privately and only signed-in members can see them. The 2027 CISM Peer Support Team (37 people) is already loaded; when the team changes, edit or delete a listing, or add a new one with **+ Add a rep or peer supporter**.
 
 ### Invite requests
 

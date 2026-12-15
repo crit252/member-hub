@@ -1309,7 +1309,7 @@ async function viewReps() {
   return {
     title: "Reps & Peer Support", back: true,
     body: html`${isBoard() ? html`<button class="btn btn-primary btn-block" id="addP">+ Add a rep or peer supporter</button>` : ""}
-      ${peerShown ? html`<div class="card callout" style="padding:14px"><b>You don't have to carry it alone.</b><div class="small" style="margin-top:4px">Whether it's a difficult call, work stress or something outside of work, you can reach out to a peer. Choose someone you feel comfortable talking with. Peer support values privacy and confidentiality, within its limits. In a crisis, call or text <a href="tel:988">988</a>.</div></div>`
+      ${peerShown ? html`<div class="card callout" style="padding:14px"><b>You don't have to carry it alone.</b><div class="small" style="margin-top:4px">Whether it's a difficult call, work stress or something outside of work, you can reach out to a peer. Choose someone you feel comfortable talking with. Peer support values privacy and confidentiality, within its limits. In a crisis, call or text <a href="tel:988" style="color:var(--gold)"><b>988</b></a>.</div></div>`
         : html`<p class="small muted" style="margin:10px 2px">Contact a rep for help with an IA interview, discipline or a contract question.</p>`}
       ${roles.length > 1 ? html`<div class="seg">${[["all", "All"], ...roles.map(r => [r, r])].map(([k, l]) => html`<button data-f="${k}" class="${repFilter === k ? "on" : ""}">${l}</button>`)}</div>` : ""}
       ${list.length > 8 ? html`<input id="rq" type="search" placeholder="Search by name, job or assignment" value="${repQuery}" style="margin-bottom:10px">` : ""}
