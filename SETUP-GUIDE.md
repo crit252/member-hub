@@ -248,9 +248,24 @@ Admins: **Admin panel → Members & roles**. Board members: **More → Members &
 - **Delete member** (type DELETE to confirm) permanently removes their login, profile, private board messages and community posts. Ballots they cast stay counted; the voter list shows "Former member". Their email is freed for a future invite.
 - **Sign out everywhere** ends their sessions without blocking them, for example after a lost phone.
 
+### Home screen, Events, Resources, Reps & Peer Support
+
+- **Home** shows big buttons for every part of the app. Board members and admins also see a **Needs a response** box at the top, listing member messages waiting on the board, invite requests and (for admins) posts to approve. It says "All clear" when nothing is waiting.
+- **Events** (More → Events): board members and admins tap **+ Add an event**, with date, time, location and details. Leave **Send a notification to members** checked to alert everyone's phone. Members see the list and can tap **Add to my calendar**.
+- **Resources** (More → Resources): board members add phone numbers and links, grouped by category (for example EAP, peer support, critical incident line, FOP Legal Defense Plan, benefits, County HR). Members tap to call. Check every number before posting it.
+- **Reps & Peer Support** (More → Reps & Peer Support): board members list stewards and peer-support members with phone, email, shift or area, and an **On call now** switch. Members can call, text or email; they can't change anything.
+
+### Invite requests
+
+A coworker without a code taps **Request an invite** on the sign-in screen and enters their name, badge number and email. It appears in the board's **Needs a response** box and under **Members & invite codes → Invite requests**.
+
+- **Approve & send code** creates a one-time member code and opens your email with the invitation ready to send. Confirm the person is a member first.
+- **Decline** sends nothing.
+- The form doesn't say whether an email already has an account, and it limits repeat requests, so it can't be used to check who's a member.
+
 ### Discipline (IA cases)
 
-**More → Discipline (IA cases)** is for board members and admins only. Regular members can't see it or open it. Each case has the member's name, date, IA number, IA administrator, union rep, nature, punishment, narrative, status (open/closed), grievance details, dated notes and private file attachments (up to 50 MB each).
+**More → Discipline (IA cases)** is for board members and admins only. Regular members can't see it or open it. Each case has the member's name, date, IA number, IA administrator, union rep, nature, disposition, punishment, narrative, status (open/closed), grievance details, dated notes and private file attachments (up to 50 MB each).
 
 - Any board member can add a case and read every case.
 - The assigned union rep and administrators can edit a case, add notes and attach or remove files.
