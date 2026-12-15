@@ -380,15 +380,15 @@ async function viewHome() {
       </section>` : ""}
       <div class="section-title" style="margin-top:14px"><h2>Member services</h2></div>
       <div class="tiles">
-        ${tileBtn("#/votes", I.vote, "Votes", S.counts.votes || waiting.length)}
-        ${tileBtn("#/board", I.board, "Message the board", isBoard() ? needs.length : 0)}
-        ${tileBtn("#/docs", I.doc, "Contract & documents")}
-        ${tileBtn("#/events", I.cal, "Events")}
-        ${tileBtn("#/resources", I.life, "Resources")}
-        ${tileBtn("#/reps", I.reps, "Peer Support")}
         ${tileBtn("#/directory", I.people, "Board directory")}
         ${tileBtn("#/community", I.community, "Community")}
+        ${tileBtn("#/docs", I.doc, "Contract & documents")}
+        ${tileBtn("#/events", I.cal, "Events")}
         ${tileBtn("#/card", I.card, "Member card")}
+        ${tileBtn("#/board", I.board, "Message the board", isBoard() ? needs.length : 0)}
+        ${tileBtn("#/reps", I.reps, "Peer Support")}
+        ${tileBtn("#/resources", I.life, "Resources")}
+        ${tileBtn("#/votes", I.vote, "Votes", S.counts.votes || waiting.length)}
       </div>
       ${nextEvent ? html`<a class="card tap row" href="#/events" style="gap:12px"><div class="datebox"><b>${new Date(nextEvent.starts_at).getDate()}</b><span>${new Date(nextEvent.starts_at).toLocaleDateString(undefined, { month: "short" })}</span></div>
         <div class="grow"><div class="small muted">NEXT EVENT</div><b>${nextEvent.title}</b><div class="small muted">${eventWhen(nextEvent)}${nextEvent.location ? " · " + nextEvent.location : ""}</div></div>${I.chev}</a>` : ""}
