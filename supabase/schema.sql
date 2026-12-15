@@ -821,9 +821,12 @@ begin
   return null;
 exception when others then return null;   -- never block anyone from signing in or out
 end $$;
-drop trigger if exists security_session_log on auth.sessions;
-create trigger security_session_log after insert or delete on auth.sessions
-  for each row execute function public.on_auth_session();
+do $$ begin   -- if Supabase ever refuses this, the rest of the setup still finishes
+  drop trigger if exists security_session_log on auth.sessions;
+  create trigger security_session_log after insert or delete on auth.sessions
+    for each row execute function public.on_auth_session();
+exception when insufficient_privilege then raise notice 'Sign-in tracking could not be attached: %', sqlerrm;
+end $$;
 
 -- How they signed in: password, or an emailed link ("otp").
 create or replace function public.on_auth_method() returns trigger
@@ -834,9 +837,12 @@ begin
   return null;
 exception when others then return null;
 end $$;
-drop trigger if exists security_session_method on auth.mfa_amr_claims;
-create trigger security_session_method after insert on auth.mfa_amr_claims
-  for each row execute function public.on_auth_method();
+do $$ begin
+  drop trigger if exists security_session_method on auth.mfa_amr_claims;
+  create trigger security_session_method after insert on auth.mfa_amr_claims
+    for each row execute function public.on_auth_method();
+exception when insufficient_privilege then raise notice 'Sign-in method tracking could not be attached: %', sqlerrm;
+end $$;
 
 -- Password reset requests and password changes.
 create or replace function public.on_auth_user_change() returns trigger
