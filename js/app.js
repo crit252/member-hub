@@ -173,7 +173,7 @@ const ROUTES = [
   [/^#\/admin$/, () => viewAdmin()], [/^#\/admin\/members$/, () => viewAdminMembers()], [/^#\/admin\/invites$/, () => viewAdminInvites()],
   [/^#\/admin\/moderation$/, () => viewModeration()], [/^#\/admin\/audit$/, () => viewAudit()], [/^#\/admin\/push$/, () => viewPushSetup()],
   [/^#\/security$/, () => viewSecurity()],
-  [/^#\/events$/, () => viewEvents()], [/^#\/resources$/, () => viewResources()], [/^#\/library\/(CBA|HR|Bylaws|Seniority|KCSO)$/, m => viewLibrary(m[1])], [/^#\/reps$/, () => viewReps()], [/^#\/admin\/requests$/, () => viewInviteRequests()],
+  [/^#\/events$/, () => viewEvents()], [/^#\/resources$/, () => viewResources()], [/^#\/guides$/, () => viewGuides()], [/^#\/guides\/([^/]+)$/, m => viewGuide(m[1])], [/^#\/library\/(CBA|HR|Bylaws|Seniority|KCSO)$/, m => viewLibrary(m[1])], [/^#\/reps$/, () => viewReps()], [/^#\/admin\/requests$/, () => viewInviteRequests()],
   [/^#\/discipline$/, () => viewDiscipline()], [/^#\/discipline\/new$/, () => viewCaseForm(null)],
   [/^#\/discipline\/([^/]+)\/edit$/, m => viewCaseForm(m[1])], [/^#\/discipline\/([^/]+)$/, m => viewCase(m[1])]
 ];
@@ -391,6 +391,7 @@ async function viewHome() {
         ${tileBtn("#/board", I.board, "Message the board", isBoard() ? needs.length : 0)}
         ${tileBtn("#/reps", I.reps, "Peer Support")}
         ${tileBtn("#/votes", I.vote, "Votes", S.counts.votes || waiting.length)}
+        ${tileBtn("#/guides", I.life, "What do I do now?")}
       </div>
       ${nextEvent ? html`<a class="card tap row" href="#/events" style="gap:12px"><div class="datebox"><b>${new Date(nextEvent.starts_at).getDate()}</b><span>${new Date(nextEvent.starts_at).toLocaleDateString(undefined, { month: "short" })}</span></div>
         <div class="grow"><div class="small muted">NEXT EVENT</div><b>${nextEvent.title}</b><div class="small muted">${eventWhen(nextEvent)}${nextEvent.location ? " · " + nextEvent.location : ""}</div></div>${I.chev}</a>` : ""}
@@ -915,6 +916,7 @@ function viewMore() {
         <div class="grow"><b>${S.me.full_name}</b><div class="small muted">${S.me.title || roleLabel(S.me.role)}${S.me.badge_number ? ` · #${S.me.badge_number}` : ""}</div></div></div>
       <div class="card list">
         ${item("#/card", I.card, "My member card")}
+        ${item("#/guides", I.life, "What do I do now?")}
         ${item("#/docs", I.doc, "Documents (contract, bylaws, minutes)")}
         ${item("#/events", I.cal, "Events")}
         ${item("#/reps", I.reps, "Peer Support")}
@@ -1313,6 +1315,82 @@ function resourceForm(r = {}, cats = []) {
     close(); toast("Saved"); render();
   });
 }
+// ---------- WHAT DO I DO NOW? ----------
+// Guide text uses a tiny format: "## Heading", "> Important", "1. Step", "- Bullet", "**bold**".
+function guideHtml(src) {
+  const inline = t => esc(t).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/(^|[^\w*])\*(?!\s)([^*]+?)\*(?!\w)/g, "$1<i>$2</i>")
+    .replace(/\(((?:CBA|KCSO)[^)]*)\)/g, '<span class="cite">($1)</span>');
+  const out = []; let list = null;
+  const close = () => { if (list) { out.push(`</${list}>`); list = null; } };
+  for (const rawLine of String(src || "").split("\n")) {
+    const line = rawLine.replace(/\s+$/, "");
+    let m;
+    if (!line.trim()) { close(); continue; }
+    if ((m = line.match(/^##\s+(.*)/))) { close(); out.push(`<h3>${inline(m[1])}</h3>`); }
+    else if ((m = line.match(/^>\s?(.*)/))) { close(); out.push(`<div class="guide-callout">${inline(m[1])}</div>`); }
+    else if ((m = line.match(/^\d+[.)]\s+(.*)/))) { if (list !== "ol") { close(); out.push("<ol>"); list = "ol"; } out.push(`<li>${inline(m[1])}</li>`); }
+    else if ((m = line.match(/^(\s*)[-•]\s+(.*)/))) { if (list !== "ul") { close(); out.push("<ul>"); list = "ul"; } out.push(`<li${m[1].length ? ' class="sub"' : ""}>${inline(m[2])}</li>`); }
+    else { close(); out.push(`<p>${inline(line)}</p>`); }
+  }
+  close();
+  return raw(out.join(""));
+}
+async function callUnionCard() {
+  const dir = await api.board.list().catch(() => []);
+  const joined = dir.filter(b => !b.invite_code);
+  const pres = joined.find(b => /president/i.test(b.title || "") && !/vice/i.test(b.title || "")) || joined.find(b => b.phone);
+  return html`<div class="card callout" style="padding:14px"><b>Call the union first</b>
+    ${pres ? html`<div class="small" style="opacity:.85;margin:4px 0 10px">${pres.name}${pres.title ? " · " + pres.title : ""}</div>` : html`<div class="small" style="opacity:.85;margin:4px 0 10px">A board member will help you.</div>`}
+    <div class="btn-row">${pres?.phone ? html`<a class="btn btn-gold btn-sm" href="${telHref(pres.phone)}">${I.phone} Call ${pres.name.split(" ")[0]}</a><a class="btn btn-sm btn-ghost-light" href="${smsHref(pres.phone)}">Text</a>` : ""}
+    <a class="btn btn-sm btn-ghost-light" href="#/directory">All board members</a><a class="btn btn-sm btn-ghost-light" href="#/board">Message the board</a></div></div>`;
+}
+async function viewGuides() {
+  const [list, card] = await Promise.all([api.guides.list(), callUnionCard()]);
+  return {
+    title: "What do I do now?", back: true,
+    body: html`${card}
+      <p class="small muted" style="margin:4px 2px 12px">Step-by-step help for the moments that matter. Tap a situation.</p>
+      ${list.length ? html`<div class="card list">${list.map(g => html`<a class="item" href="#/guides/${g.id}"><div class="icon-bubble" style="font-size:20px">${g.icon || "📘"}</div><div class="grow"><b>${g.title}</b>${g.summary ? html`<div class="small muted">${g.summary}</div>` : ""}</div>${I.chev}</a>`)}</div>`
+        : html`<div class="empty">No guides yet.</div>`}
+      ${isBoard() ? html`<button class="btn btn-primary btn-block" id="addG" style="margin-top:12px">+ Add a guide</button>` : ""}
+      <p class="small muted" style="margin:12px 2px">General information for KCSO FOPLC members, not legal advice. Every situation is different: call the union.</p>`,
+    mount(root) { $("#addG", root)?.addEventListener("click", () => guideForm({})); }
+  };
+}
+async function viewGuide(id) {
+  const [g, card] = await Promise.all([api.guides.get(id), callUnionCard()]);
+  if (!g) return { title: "What do I do now?", back: true, body: html`<div class="empty">Guide not found.</div>` };
+  return {
+    title: g.title, back: true,
+    body: html`${card}
+      <article class="card guide">${g.summary ? html`<p class="muted" style="margin-top:0">${g.summary}</p>` : ""}${guideHtml(g.body)}</article>
+      <p class="small muted" style="margin:12px 2px">General information, not legal advice. Section numbers refer to our contract (CBA) and KCSO Policy & Procedure; read them under <a href="#/docs">Contract & documents</a>. Last updated ${new Date(g.updated_at).toLocaleDateString()}.</p>
+      ${isBoard() ? html`<div class="btn-row"><button class="btn btn-ghost" id="editG">Edit this guide</button>${isAdmin() ? html`<button class="btn btn-danger" id="delG">Delete</button>` : ""}</div>` : ""}`,
+    mount(root) {
+      $("#editG", root)?.addEventListener("click", () => guideForm(g));
+      $("#delG", root)?.addEventListener("click", async () => {
+        if (!await confirmBox("Delete this guide?", "Members will no longer see it.", "Delete", true)) return;
+        await api.guides.remove(g.id); toast("Guide deleted"); location.hash = "#/guides";
+      });
+    }
+  };
+}
+function guideForm(g) {
+  modal(html`<h2>${g.id ? "Edit guide" : "Add a guide"}</h2><form id="gf">
+      <div class="row" style="gap:10px"><div style="width:22%"><label for="gi">Icon</label><input id="gi" maxlength="4" value="${g.icon || ""}" placeholder="📘"></div>
+        <div class="grow"><label for="gt">Title</label><input id="gt" required maxlength="200" value="${g.title || ""}" placeholder="e.g. I was in a crash"></div></div>
+      <label for="gs">One-line summary</label><input id="gs" maxlength="300" value="${g.summary || ""}">
+      <label for="gb">Guide text</label><textarea id="gb" style="min-height:300px;font-family:ui-monospace,Menlo,monospace;font-size:13px">${g.body || ""}</textarea>
+      <p class="hint">Formatting: start a line with <b>##</b> for a heading, <b>&gt;</b> for an important box, <b>1.</b> for numbered steps, <b>-</b> for bullets. Put <b>**two stars**</b> around bold words.</p>
+      <label for="go">Order in the list (1 = top)</label><input id="go" type="number" min="1" value="${g.sort_order || 100}">
+      <div class="btn-row" style="margin-top:12px"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary">Save</button></div></form>`,
+    (m, close) => $("#gf", m).onsubmit = async e => {
+      e.preventDefault();
+      const id = await busy(e.submitter, () => api.guides.save({ id: g.id, title: $("#gt", m).value.trim(), summary: $("#gs", m).value.trim(), icon: $("#gi", m).value.trim(), body: $("#gb", m).value, sort_order: $("#go", m).value }));
+      close(); toast("Guide saved"); if (location.hash === "#/guides/" + id) render(); else location.hash = "#/guides/" + id;
+    });
+}
+
 const LIB_ORDER = ["CBA", "HR", "Bylaws", "Seniority", "KCSO"];
 const LIB_NAME = { CBA: "FOPLC contract (CBA)", HR: "Kent County HR Manual", Bylaws: "Union By-Laws", Seniority: "Seniority lists", KCSO: "KCSO Policy & Procedure" };
 const LIB_NOTE = { CBA: "Our collective bargaining agreement", HR: "County personnel rules and benefits", Bylaws: "How the union runs: officers, elections, dues", Seniority: "Road Patrol, Sergeant and Dispatch", KCSO: "Sheriff's Office policy manual" };

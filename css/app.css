@@ -255,3 +255,14 @@ img.logo { object-fit: contain; filter: drop-shadow(0 1px 2px rgba(0,0,0,.35)); 
 .sen-rank { min-width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; font-weight: 800; background: var(--gold-soft); color: var(--navy); font-size: 14px; }
 .sen-date { display: inline-block; margin: 3px 12px 2px 0; color: var(--muted); }
 .sen-date b { color: var(--text); }
+
+/* What do I do now? guides */
+.guide h3 { margin: 18px 0 6px; font-size: 1.02rem; color: var(--text); }
+.guide ol, .guide ul { margin: 6px 0 4px; padding-left: 22px; }
+.guide li { margin: 6px 0; line-height: 1.5; }
+.guide li.sub { margin-left: 16px; list-style: circle; }
+.guide p { line-height: 1.5; }
+.guide .cite { color: var(--muted); font-size: .85em; white-space: normal; }
+.guide-callout { background: var(--gold-soft); border-left: 4px solid var(--gold); border-radius: 10px; padding: 10px 12px; margin: 8px 0 4px; line-height: 1.5; color: #14213d; }
+.btn-gold { background: var(--gold); color: var(--navy); border: 0; }
+.btn-ghost-light { background: transparent; color: #fff; border: 1px solid rgba(255,255,255,.45); }

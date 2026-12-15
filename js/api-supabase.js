@@ -169,6 +169,17 @@ export const api = {
     async audit() { return check(await sb.from("audit_log").select("*").order("at", { ascending: false }).limit(300)); }
   },
 
+  guides: {
+    async list() { return check(await sb.from("guides").select("id, slug, title, summary, icon, sort_order, updated_at").order("sort_order").order("title")); },
+    async get(id) { return check(await sb.from("guides").select("*").eq("id", id).maybeSingle()); },
+    async save(g) {
+      const row = { title: g.title, summary: g.summary || null, icon: g.icon || null, body: g.body || "", sort_order: Number(g.sort_order) || 100 };
+      if (g.id) { check(await sb.from("guides").update(row).eq("id", g.id)); return g.id; }
+      return check(await sb.from("guides").insert(row).select("id").single()).id;
+    },
+    async remove(id) { check(await sb.from("guides").delete().eq("id", id)); }
+  },
+
   library: {
     async toc(source) {
       const out = [];

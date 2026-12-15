@@ -1509,6 +1509,170 @@ end $$;
 drop trigger if exists thread_lock_to on public.threads;
 create trigger thread_lock_to before update on public.threads for each row execute function public.thread_lock_to();
 
+-- ---------------------------------------------------------------------
+-- 15. WHAT DO I DO NOW? (step-by-step guides for members)
+--     Every member can read them. Board members can add and edit; admins delete.
+--     The starter guides below are added only once, so board edits are never overwritten.
+-- ---------------------------------------------------------------------
+create table if not exists public.guides (
+  id          uuid primary key default gen_random_uuid(),
+  slug        text unique,
+  title       text not null check (length(trim(title)) between 1 and 200),
+  summary     text,
+  icon        text,
+  body        text not null default '' check (length(body) <= 50000),
+  sort_order  int not null default 100,
+  updated_at  timestamptz not null default now(),
+  updated_by  uuid references public.profiles(id) on delete set null default auth.uid()
+);
+alter table public.guides enable row level security;
+drop policy if exists "guides read"   on public.guides;
+drop policy if exists "guides add"    on public.guides;
+drop policy if exists "guides edit"   on public.guides;
+drop policy if exists "guides delete" on public.guides;
+create policy "guides read"   on public.guides for select using (public.is_member());
+create policy "guides add"    on public.guides for insert with check (public.is_board());
+create policy "guides edit"   on public.guides for update using (public.is_board()) with check (public.is_board());
+create policy "guides delete" on public.guides for delete using (public.is_admin());
+
+create or replace function public.guides_track() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if tg_op = 'DELETE' then
+    perform public.log_action('guide.deleted', jsonb_build_object('title', old.title));
+    return old;
+  end if;
+  new.updated_at := now();
+  new.updated_by := coalesce(auth.uid(), new.updated_by);
+  if auth.uid() is not null then
+    perform public.log_action(case when tg_op = 'INSERT' then 'guide.added' else 'guide.edited' end, jsonb_build_object('title', new.title));
+  end if;
+  return new;
+end $$;
+drop trigger if exists guides_track on public.guides;
+drop trigger if exists guides_track_del on public.guides;
+create trigger guides_track before insert or update on public.guides for each row execute function public.guides_track();
+create trigger guides_track_del after delete on public.guides for each row execute function public.guides_track();
+
+insert into public.guides(slug, title, summary, icon, body, sort_order) values ($g$critical-incident$g$, $g$Officer-involved shooting or critical incident$g$, $g$You used deadly force, fired your weapon, or were in a use of force that caused death or serious injury.$g$, $g$🚨$g$, $g$> Breathe. You are not alone. The union, a companion deputy and the Peer Support Team are there for you. Call the union as soon as you can.
+
+## Right now, at the scene
+1. Make the scene safe, secure any suspects, and get medical aid to anyone hurt once it's safe to do so. (KCSO Policy 4.5.5 §IV.C)
+2. Give the **Public Safety Statement** only. It's a short, compelled statement for immediate safety: the type of force used, the direction and number of shots, where anyone is hurt, the suspect's description and direction of travel, and where victims and witnesses are. It is not used to judge whether your force was justified. (KCSO 4.5.5 §III.F and §IV.D.3)
+3. Don't explain *why* you used force or give a full account at the scene. Politely say you'll give a full statement after you've spoken with the union and an attorney.
+4. Keep your firearm or electronic control device (Taser) with you until investigators ask for it, then turn it over. You may be issued a replacement. (KCSO 4.5.5 §IV.C.3 and §IV.E.2)
+5. Don't discuss the incident with anyone, including other deputies at the scene. A companion deputy will be assigned to help you with water, the restroom, privacy and calling your family, not to talk through what happened. (KCSO 4.5.5 §IV.D.6)
+
+## Call the union
+- Your supervisor is required to notify the union steward (KCSO 4.5.5 §IV.D.5.g), but don't wait. Call the union yourself.
+- Ask the union about legal counsel **before** you give any statement beyond the Public Safety Statement.
+- You may talk about the details only with your attorney, investigators, union representatives, licensed mental health professionals and immediate family as the law allows. (KCSO 3.3.4 §IV.B.6)
+
+## What happens next
+- You'll be placed on **paid critical incident leave**. It is non-disciplinary and you stay on full pay. (KCSO 3.3.4 §II and §III.D)
+- There are two separate investigations: a **criminal** one, often by an outside agency such as Wyoming DPS, and an **administrative** one by Professional Standards. Garrity statements stay with the administrative side and are not shared with criminal investigators. (KCSO 4.5.5 §IV.E and §IV.F)
+- In a criminal interview you have the same constitutional rights as any citizen, including the right to remain silent and to an attorney. (KCSO 4.5.5 §IV.H.2.a) See the **Garrity statement** guide.
+- You'll be allowed to review your body camera and in-car video before any written statement. Ask for it. (KCSO 4.5.5 §IV.H.4)
+- Your incident report is written at a time set by the Sheriff, not necessarily that night. (KCSO 4.5.5 §IV.H.3)
+- While on leave, stay available during business hours for interviews, ask before traveling out of the region, send any media questions to the PIO, and don't post about the incident. (KCSO 3.3.4 §IV.B.6 and §IV.C)
+- Return to full duty comes after the administrative review, the prosecutor's review, your EAP appointments and a readiness check with the Training Unit. (KCSO 4.5.5 Post-Critical Incident Support and KCSO 3.3.4 §IV.F)
+
+## Take care of yourself and your family
+- The Peer Support Team may come to the scene, and you can pick a peer team member to stay with you. Support conversations are confidential under state law (MCL 333.20982), and IA can't interview the team member about them. Talk about how you feel; save the facts for your attorney and the union. (KCSO 2.1.6 §IV.D and §IV.E)
+- EAP (Encompass) is available to you and your immediate family. Using wellness services is not an admission of fault. (KCSO 2.1.6 §II and KCSO 3.3.4 §IV.D)
+- Trouble sleeping, appetite changes, losing interest in things, or feeling on edge are normal reactions. Reach out to peer support or EAP if they don't ease. (KCSO 2.1.6 §III.B)$g$, 1) on conflict (slug) do nothing;
+insert into public.guides(slug, title, summary, icon, body, sort_order) values ($g$ia$g$, $g$I got notified of an IA$g$, $g$You've been told you're the subject of an internal affairs investigation or asked to come in for an interview.$g$, $g$🛡️$g$, $g$> Being investigated doesn't mean you'll be disciplined. Call the union before the interview.
+
+## Do this first
+1. Call the union right away and tell them the date and time of the interview.
+2. Ask what it's about. You have the right to be told the subject and the nature of the complaint before the interview (though not the specific rule). (CBA §2.4 B)
+3. Ask whether it's **administrative** or **criminal**. If it could be criminal, read the **Garrity statement** guide.
+4. Don't talk about it with coworkers or witnesses, and don't contact anyone involved in the investigation unless you're authorized to. (KCSO Policy 1.3.1 §IV.B)
+5. Write down, for your union rep only: what happened, dates and times, who was there, and any reports or video.
+
+## Your rights
+- If you reasonably expect the interview could lead to discipline, you can have a FOPLC/Association representative with you. **You have to ask for one.** (CBA §2.4 A)
+- You can have a short private meeting with your rep before the interview. (CBA §2.4 C)
+- Your rep can help bring out favorable facts, clarify things, and point to other witnesses. (CBA §2.4 D)
+- You have the right to a union rep at any hearing that could lead to suspension or discharge, including a pre-determination hearing. (CBA §15.11 B and KCSO 1.4.1 §IV.B)
+
+## In the interview
+- Answer honestly and completely. Dishonesty in an internal investigation can get you fired on its own. (KCSO 1.3.1 §IV.B)
+- Answer only the question asked. If you don't remember, say so. Don't guess.
+- You can ask for a short break to talk with your rep.
+
+## What happens after
+- Possible results range from corrective action (coaching or a counseling memo, which are not discipline) to a written verbal reprimand, written reprimand, suspension, demotion or termination. (KCSO 1.4.1 §IV.C)
+- Discipline must be for just cause and given to you in writing. (CBA §15.11 A and D)
+- You may be placed on paid or unpaid administrative leave during the investigation. (KCSO 3.3.4 §IV.G)
+- If you're disciplined, read **Discipline or a grievance** right away. The deadlines are only days.$g$, 2) on conflict (slug) do nothing;
+insert into public.guides(slug, title, summary, icon, body, sort_order) values ($g$garrity$g$, $g$Garrity statement$g$, $g$You're being ordered to answer questions about something that could also be a crime.$g$, $g$⚖️$g$, $g$> Garrity protects what you're **ordered** to say. It doesn't protect lying, and it may not cover a statement you give voluntarily. Call the union before you answer.
+
+## What Garrity means
+- If you're ordered to answer questions or face discipline or firing, those answers can't be used against you in a criminal case. (Garrity v. New Jersey, U.S. Supreme Court, 1967)
+- Our contract makes this a written rule. When the matter could lead to criminal charges and the interview is only about your job, the employer must tell you your answers won't be used against you criminally, and that: (CBA §2.5)
+  - you have the right to counsel or a FOPLC representative during questioning;
+  - having them there won't, by itself, hurt your job;
+  - you must answer fully and truthfully or be subject to discharge.
+
+## Before you answer
+1. Ask: **"Is this a criminal or an administrative interview?"** and **"Am I being ordered to answer?"**
+2. Ask for your union rep or an attorney. (CBA §2.5 A)
+3. In an administrative interview where criminal charges are possible, make sure you get the Garrity advisement before you answer, ideally in writing. Your rep will help with this.
+4. In a **criminal** interview you have the same rights as any citizen: you can decline to answer and ask for an attorney. (KCSO Policy 4.5.5 §IV.H.2.a) Don't waive those rights without talking to an attorney.
+
+## Good to know
+- KCSO keeps Garrity statements with the internal investigators. They aren't shared with criminal investigators unless a court orders it. (KCSO 4.5.5 §IV.F.2 and §IV.F.3)
+- Under Garrity you still have to answer truthfully. Dishonesty can get you fired and can be charged separately. (CBA §2.5 C and KCSO 1.3.1 §IV.B)
+- A report or statement you give **voluntarily**, without being ordered, may not be protected. When criminal exposure is possible, talk to the union before writing or signing anything.
+- The Public Safety Statement after a shooting is compelled and limited to immediate safety. See the **Officer-involved shooting** guide.$g$, 3) on conflict (slug) do nothing;
+insert into public.guides(slug, title, summary, icon, body, sort_order) values ($g$discipline$g$, $g$Discipline or a grievance$g$, $g$You got a reprimand, suspension or discharge, or you think the contract was violated.$g$, $g$📄$g$, $g$> Deadlines are **days**, not weeks. If the union misses one, the grievance is lost. Call the union the same day. Saturdays, Sundays and holidays don't count toward the deadlines. (CBA §5.9 and §5.10)
+
+## Suspended or fired
+1. Call the union immediately.
+2. A grievance over a suspension or discharge starts at Step 2. It must be filed within **7 days** of the written notice, and a meeting is held within 5 days after that. (CBA §5.8)
+3. If you're discharged, you can talk with your union rep before you leave the building. (CBA §15.11 C)
+4. You may be offered the chance to give up accrued time off instead of serving an unpaid suspension. Talk to the union before you agree. (CBA §15.11 H)
+
+## Other contract violations: the steps
+1. **Step 1:** talk to your lieutenant or immediate supervisor within **5 days**. You can bring a board member. (CBA §5.2)
+2. **Step 2:** a board member writes up the grievance and gives it to the Sheriff within **7 days** of when it happened. You and your rep both sign it. The Sheriff answers in writing within 5 days of the meeting. (CBA §5.2)
+3. **Step 3:** if that answer isn't satisfactory, the FOPLC can appeal within **15 days**. (CBA §5.2)
+4. **Step 4:** the FOPLC can take it to arbitration within **30 days** of the Step 3 answer. (CBA §5.2)
+
+## What to give the union
+- Every piece of paper you were given, with dates.
+- What happened, who was there, and what you want fixed.
+
+## Good to know
+- Discipline must be for just cause and given to you in writing. The union gets a copy of suspensions and discharges. (CBA §15.11 A and D)
+- Coaching and counseling memos aren't discipline and can't be grieved. A counseling memo expires after 6 months. (CBA §15.11 G and KCSO Policy 1.4.1 §IV.C)
+- If your record is free of discipline for 2 years, older infractions can't be used against you. (CBA §15.11 F)
+- You can see your personnel file. (CBA §15.11 E)
+- If the employer misses a deadline, the grievance moves to the next step automatically. (CBA §5.9)$g$, 4) on conflict (slug) do nothing;
+insert into public.guides(slug, title, summary, icon, body, sort_order) values ($g$injury$g$, $g$Injured on duty$g$, $g$You were hurt at work, including during a use of force, or exposed to blood or body fluids.$g$, $g$🩹$g$, $g$> Report every injury, however small, as soon as you can. A minor injury can turn into a big claim later.
+
+## Right now
+1. Get medical care. For an emergency, go to the nearest emergency room. Otherwise go to Med-1, or to the hospital if you prefer. (KCSO Policy 2.1.5)
+2. Tell your supervisor as soon as practical. (KCSO 2.1.5)
+3. Before the end of your shift, unless you need emergency care, fill out the **OSHA 301** form and help your supervisor with the **FINCOR Supervisor Report**. Sign and date it. (KCSO 2.1.5)
+4. **Exposed to blood or body fluids?** Tell your supervisor right away. A request to test the source person has to be made within **72 hours**, and you'll go to Med-1 for a blood draw. (KCSO 2.1.5, Bloodborne Pathogen Exposure)
+
+## After every doctor visit
+- Give your supervisor or the Road Patrol administrative assistant all the paperwork right away, including any work restrictions or a full-duty release. Go back to Med-1 for follow-up visits. (KCSO 2.1.5)
+
+## Pay and benefits
+- **Workers' comp supplement:** the County tops up your workers' comp to your regular pay for up to **26 weeks**, or **52 weeks** if you were hurt by gunshot or aggravated assault. After that, sick leave and then other accrued time can make up the difference. (CBA §9.11 A)
+- **Health insurance** continues for your whole workers' comp leave if you were hurt in an assault, a crash, an arrest, a riot, a rescue, first aid, a search, a firearms injury or authorized training. Otherwise it continues for 12 months after your County-paid leave runs out. (CBA §9.11 B)
+- Ask the union about Sickness & Accident and Long-Term Disability benefits. (CBA §12.15 and §12.16)
+
+## Call the union if
+- your claim is denied or delayed;
+- you're discouraged from reporting an injury;
+- light duty or returning to work becomes a problem.
+
+A serious or traumatic injury can also be a critical incident. The Peer Support Team and EAP are there for you. (KCSO 2.1.6)$g$, 5) on conflict (slug) do nothing;
+
 -- Give every current board member/admin a directory listing they can edit.
 do $$ begin perform public.ensure_board_listing(id) from public.profiles where active and role in ('board','admin'); end $$;
 
