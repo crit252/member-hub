@@ -2849,7 +2849,7 @@ async function viewAudit() {
   const desc = r => { const d = r.details || {}; return Object.entries(d).filter(([, v]) => v != null && v !== "").map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(", ") : v}`).join(" · "); };
   return {
     title: "Audit log", back: true,
-    body: html`<p class="small muted">A permanent record of admin actions. Entries can't be edited. Only the security officer can clear the whole log, from the Security monitor.</p>
+    body: html`<p class="small muted">A record of admin actions. Entries can't be edited. Only the security officer can clear the whole log, from the Security monitor.</p>
       <div class="card list">${rows.map(r => html`<div class="item" style="display:block"><div class="row"><b class="grow">${r.action.replace(".", " → ")}</b><span class="small muted">${fmtDate(r.at)}</span></div>
         <div class="small muted">by ${nameOf(r.actor_id)}${desc(r) ? " · " + desc(r) : ""}</div></div>`)}</div>`
   };
