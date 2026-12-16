@@ -101,6 +101,9 @@ const S = { session: null, me: null, names: new Map(), recovery: false, counts: 
 // This only changes what the screens show; the server still enforces the real role.
 const realAdmin = () => S.me?.role === "admin";
 const viewAsKey = () => "viewAs:" + (S.me?.id || "");
+// In preview, hide executive-board-only IA cases the way a trustee would see them
+// (they still see a case they're the rep for or were asked to cover).
+const previewHidesCase = (c, reqs = []) => !!(viewAs() && c?.exec_only && c.rep_id !== S.me?.id && !reqs.some(r => r.user_id === S.me?.id));
 const viewAs = () => { const v = realAdmin() && !DEMO ? localStorage.getItem(viewAsKey()) : null; return v === "member" || v === "board" ? v : null; };
 const effRole = () => viewAs() || S.me?.role;
 const isBoard = () => ["board", "admin"].includes(effRole());
@@ -429,7 +432,7 @@ async function viewHome() {
     isBoard() ? api.threads.list().catch(() => []) : [], isBoard() ? api.inviteRequests.list().catch(() => []) : [], isAdmin() ? api.posts.pending().catch(() => []) : []]);
   const [iaAsks, iaMine, iaSoon] = isBoard() ? await Promise.all([api.discipline.myRequests().catch(() => []), api.discipline.myUncovered().catch(() => []), api.discipline.upcoming().catch(() => [])]) : [[], [], []];
   const myIA = iaSoon.filter(c => c.rep_id === S.me.id && new Date(c.interview_at) >= new Date(Date.now() - 2 * 36e5));
-  const openCases = isBoard() ? (await api.discipline.list().catch(() => [])).filter(c => c.status === "open").length : 0;
+  const openCases = isBoard() ? (await api.discipline.list().catch(() => [])).filter(c => c.status === "open" && !previewHidesCase(c)).length : 0;
   const chat = isBoard() ? (await api.boardChat.recent(4).catch(() => [])).filter(t => t.audience !== "exec" || isExec()).slice(0, 3) : [];
   const chatUnread = t => t.message_count > 0 && t.last_message_by !== S.me.id && (!t.read_at || t.last_activity_at > t.read_at);
   const chatNew = chat.filter(chatUnread).length;
@@ -2071,7 +2074,7 @@ let discFilter = "open", discQuery = "";
 
 async function viewDiscipline() {
   if (!isBoard()) return boardOnlyView("Discipline");
-  const all = await api.discipline.list();
+  const all = (await api.discipline.list()).filter(c => !previewHidesCase(c));
   const q = discQuery.toLowerCase();
   const list = all.filter(c => (discFilter === "all" || c.status === discFilter) && (!q || [c.member_name, c.ia_number, c.nature, c.disposition, c.punishment, c.rep_name, c.ia_administrator].join(" ").toLowerCase().includes(q)));
   const count = k => all.filter(c => k === "all" || c.status === k).length;
@@ -2103,7 +2106,8 @@ async function viewDiscipline() {
 
 async function viewCaseForm(id) {
   if (!isBoard()) return boardOnlyView("IA case");
-  const c = id ? (await api.discipline.get(id)).case : { status: "open", rep_id: null, grievance_filed: false, case_date: dayKey(new Date()) };
+  const c0 = id ? (await api.discipline.get(id)).case : null;
+  const c = id ? (previewHidesCase(c0) ? null : c0) : { status: "open", rep_id: null, grievance_filed: false, case_date: dayKey(new Date()) };
   if (!c) return { title: "IA case", back: true, body: html`<div class="empty">This case wasn't found.</div>` };
   if (id && !canEditCase(c)) return { title: "Edit IA case", back: true, body: html`<div class="err">Only the assigned union rep or an administrator can edit this case.</div>` };
   const reps = [...S.names.values()].filter(n => ["board", "admin"].includes(n.role)).sort((a, b) => a.full_name.localeCompare(b.full_name));
@@ -2184,7 +2188,7 @@ const kb = n => n > 1048576 ? (n / 1048576).toFixed(1) + " MB" : Math.max(1, Mat
 async function viewCase(id) {
   if (!isBoard()) return boardOnlyView("IA case");
   const d = await api.discipline.get(id);
-  const c = d.case;
+  const c = previewHidesCase(d.case, d.requests || []) ? null : d.case;
   if (!c) return { title: "IA case", back: true, body: html`<div class="empty">This case wasn't found. It may have been deleted.</div>` };
   const can = canEditCase(c);
   const row = (k, v) => v ? html`<tr><td class="muted small" style="width:38%">${CASE_FIELDS[k]}</td><td>${v}</td></tr>` : "";
