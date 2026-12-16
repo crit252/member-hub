@@ -1019,6 +1019,22 @@ begin
 end $$;
 grant execute on function public.sec_data(int) to authenticated;
 
+-- Wipe the test-period logs: audit log, security monitor history and IA case history.
+-- Security officer only. Members, votes, messages and IA cases themselves are kept.
+create or replace function public.sec_reset_logs(p_confirm text) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare a int; s int; h int;
+begin
+  if not public.is_security_officer() then raise exception 'Not available.'; end if;
+  if coalesce(upper(trim(p_confirm)), '') <> 'RESET' then raise exception 'Type RESET to confirm.'; end if;
+  delete from public.audit_log;       get diagnostics a = row_count;
+  delete from public.security_events; get diagnostics s = row_count;
+  delete from public.ia_history;      get diagnostics h = row_count;
+  return jsonb_build_object('audit', a, 'security', s, 'ia_history', h);
+end $$;
+revoke all on function public.sec_reset_logs(text) from public, anon;
+grant execute on function public.sec_reset_logs(text) to authenticated;
+
 -- End all of a member's sessions on every device (security officer only).
 create or replace function public.sec_signout(p_user uuid) returns int
 language plpgsql security definer set search_path = public as $$

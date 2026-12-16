@@ -2524,9 +2524,20 @@ async function viewSecurity() {
       </div>
       <div class="seg sec-tabs" role="tablist">${tabs.map(([k, l]) => html`<button type="button" role="tab" data-tab="${k}" class="${secTab === k ? "on" : ""}" aria-selected="${secTab === k}">${l}</button>`)}</div>
       <div id="spane">${secTab === "members" ? membersTab : secTab === "activity" ? activityTab : secTab === "devices" ? devicesTab : overview}</div>
-      <p class="small muted" style="margin-top:14px">Internet addresses identify a connection, not an exact place. Records are deleted after about 13 months.</p>`,
+      <p class="small muted" style="margin-top:14px">Internet addresses identify a connection, not an exact place. Records are deleted after about 13 months.</p>
+      <div class="card danger-card" style="margin-top:16px"><h2>Reset all logs</h2>
+        <p class="small">For clearing test activity before the app goes live. Permanently deletes the <b>audit log</b>, this <b>security monitor history</b> and every <b>IA case history</b>. No copy is kept. Members, votes, messages and IA cases themselves are not touched.</p>
+        <button type="button" class="btn btn-danger btn-block" id="resetLogs">Reset all logs…</button></div>`,
     mount(root) {
       $$("[data-tab]", root).forEach(b => b.onclick = e => { e.stopPropagation(); secTab = b.dataset.tab; render(); });
+      $("#resetLogs", root).onclick = () => modal(html`<h2>Reset all logs?</h2>
+          <p>This permanently deletes:</p><ul class="small"><li>the audit log</li><li>sign-in, device and IP history in the Security monitor</li><li>the change history on every IA case</li></ul>
+          <p><b>No copy is kept and it can't be undone.</b> Members, votes, messages, board chat and IA cases are not touched.</p>
+          <label for="dc">Type <b>RESET</b> to confirm</label><input id="dc" autocomplete="off">
+          <div class="btn-row" style="margin-top:12px"><button class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-danger" id="dgo" disabled>Reset all logs</button></div>`,
+        (md, close) => { const go = $("#dgo", md); $("#dc", md).oninput = ev => go.disabled = ev.target.value.trim().toUpperCase() !== "RESET";
+          go.onclick = async () => { const r = await busy(go, () => api.security.resetLogs($("#dc", md).value.trim().toUpperCase())); close();
+            toast(`Logs cleared: ${r.audit} audit, ${r.security} security, ${r.ia_history} IA history entries.`, 5000); render(); }; });
       $("#sdays", root).onchange = e => { secDays = +e.target.value; render(); };
       const sq = $("#sq", root); if (sq) { const filt = () => { const q = secQuery.toLowerCase(); $$("#slist [data-u]", root).forEach(b => b.style.display = b.dataset.q.includes(q) ? "" : "none"); }; sq.oninput = e => { secQuery = e.target.value; filt(); }; filt(); }
       $("#ssort", root)?.addEventListener("change", e => { secSort = e.target.value; render(); });
@@ -2580,7 +2591,7 @@ async function viewAdmin() {
         ${tile("#/votes/new", I.vote, "Create a vote", "Motions, bylaw changes, surveys")}
         ${tile("#/directory", I.user, "Board directory", "Who's on the board and how to reach them")}
         ${tile("#/admin/ask", I.doc, "Documents", "Upload files and load the contract, HR, policy, By-Laws & seniority")}
-        ${tile("#/admin/audit", I.shield, "Audit log", "Permanent record of admin actions")}
+        ${tile("#/admin/audit", I.shield, "Audit log", "Record of admin actions")}
         ${tile("#/admin/push", I.bell, "Notifications setup", C.vapidPublicKey ? "Configured" : "Not set up yet")}
       </div>
       <div class="card"><label class="row" style="gap:12px;align-items:flex-start;margin:0"><input type="checkbox" id="vel" ${settings.vote_email_link === true ? "checked" : ""} style="width:auto;margin-top:4px">
@@ -2838,7 +2849,7 @@ async function viewAudit() {
   const desc = r => { const d = r.details || {}; return Object.entries(d).filter(([, v]) => v != null && v !== "").map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(", ") : v}`).join(" · "); };
   return {
     title: "Audit log", back: true,
-    body: html`<p class="small muted">A permanent record of admin actions. Entries can't be edited or deleted from the app.</p>
+    body: html`<p class="small muted">A permanent record of admin actions. Entries can't be edited. Only the security officer can clear the whole log, from the Security monitor.</p>
       <div class="card list">${rows.map(r => html`<div class="item" style="display:block"><div class="row"><b class="grow">${r.action.replace(".", " → ")}</b><span class="small muted">${fmtDate(r.at)}</span></div>
         <div class="small muted">by ${nameOf(r.actor_id)}${desc(r) ? " · " + desc(r) : ""}</div></div>`)}</div>`
   };

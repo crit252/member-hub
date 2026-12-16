@@ -435,3 +435,5 @@ mark { background: color-mix(in srgb, var(--gold) 45%, transparent); color: inhe
 /* iPhone Safari gives date/time boxes a fixed minimum width, which pushes them past the card edge. */
 input[type="date"], input[type="datetime-local"], input[type="time"] { -webkit-appearance: none; appearance: none; display: block; width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; min-height: 48px; }
 input[type="date"]::-webkit-date-and-time-value, input[type="datetime-local"]::-webkit-date-and-time-value, input[type="time"]::-webkit-date-and-time-value { text-align: left; margin: 0; }
+.danger-card { border-color: #b3261e; }
+.danger-card h2 { color: #e5484d; }

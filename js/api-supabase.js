@@ -358,6 +358,7 @@ export const api = {
     async isOfficer() { try { return !!check(await sb.rpc("is_security_officer")); } catch { return false; } },
     async data(days = 90) { return check(await sb.rpc("sec_data", { p_days: days })); },
     async signOut(userId) { return check(await sb.rpc("sec_signout", { p_user: userId })); },
+    async resetLogs(confirm) { return check(await sb.rpc("sec_reset_logs", { p_confirm: confirm })); },
     async log(kind, info = {}) { try { await sb.rpc("log_client", { p_kind: kind, p_info: info }); } catch {} }
   },
 

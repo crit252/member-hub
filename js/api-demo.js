@@ -548,6 +548,7 @@ export const api = {
   security: {
     async isOfficer() { return isAdmin(); },
     async data() { need(isAdmin(), "Not available."); return wait(fakeSecurity()); },
+    async resetLogs(confirm) { need(isAdmin(), "Not available."); need(confirm === "RESET", "Type RESET to confirm."); const a = (db.audit || []).length, h = (db.iaHist || []).length; db.audit = []; db.iaHist = []; db.secReset = now(); save(); return { audit: a, security: 0, ia_history: h }; },
     async signOut(userId) { need(isAdmin(), "Not available."); db.secSignedOut = { ...(db.secSignedOut || {}), [userId]: now() }; save(); return 1; },
     async log() {}
   },
