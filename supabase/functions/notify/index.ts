@@ -93,7 +93,7 @@ Deno.serve(async (req) => {
     } else if (type === "board_chat") {
       // A board member posted in board chat. Notify the rest of the board, except anyone who muted the topic.
       if (!isBoard) return json({ error: "Not allowed" }, 403);
-      const { data: post } = await db.from("board_posts").select("topic_id, author_id, body, created_at").eq("id", id).single();
+      const { data: post } = await db.from("board_posts").select("topic_id, author_id, body, created_at, poll_options").eq("id", id).single();
       if (!post || post.author_id !== me.id || !recent(post.created_at)) return json({ error: "Not allowed" }, 403);
       const { data: topic } = await db.from("board_topics").select("title, audience").eq("id", post.topic_id).single();
       const { data: muted } = await db.from("board_reads").select("user_id").eq("topic_id", post.topic_id).eq("muted", true);
@@ -106,7 +106,7 @@ Deno.serve(async (req) => {
       const skip = new Set([me.id, ...(muted ?? []).map((m: { user_id: string }) => m.user_id)]);
       audience = "users"; targets = (board ?? []).map((b: { id: string }) => b.id).filter((x: string) => !skip.has(x));
       if (!targets.length) return json({ sent: 0 });
-      msg = { title: `${isExecTopic ? "Executive board" : "Board chat"}: ${short(topic?.title ?? "", 60)}`, body: `${me.full_name}: ${short(post.body, 120)}`, url: "#/boardchat/" + post.topic_id, tag: "bchat-" + post.topic_id };
+      msg = { title: `${isExecTopic ? "Executive board" : "Board chat"}: ${short(topic?.title ?? "", 60)}`, body: `${me.full_name}: ${post.poll_options ? "📊 Poll: " : ""}${short(post.body, 120)}`, url: "#/boardchat/" + post.topic_id, tag: "bchat-" + post.topic_id };
     } else if (type === "board_reply") {
       if (!isBoard) return json({ error: "Not allowed" }, 403);
       const { data: t } = await db.from("threads").select("member_id, subject").eq("id", id).single();

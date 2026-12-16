@@ -447,7 +447,7 @@ async function viewHome() {
             <span class="row" style="gap:12px"><a href="#/boardchat/new" class="small">+ New topic</a><a href="#/boardchat" class="small">See all ›</a></span></div>
           ${chat.length ? chat.map(t => html`<a class="bz-msg ${chatUnread(t) ? "unread" : ""}" href="#/boardchat/${t.id}">
               <span class="dot"></span>
-              <span class="grow"><b>${t.audience === "exec" ? html`<span class="badge b-gold exec-tag">Exec</span> ` : ""}${t.title}</b><span class="snip">${t.last ? (t.last.author_id === S.me.id ? "You" : firstName({ full_name: nameOf(t.last.author_id) })) + ": " + t.last.body.replace(/\s+/g, " ").slice(0, 90) : "No messages yet"}</span></span>
+              <span class="grow"><b>${t.audience === "exec" ? html`<span class="badge b-gold exec-tag">Exec</span> ` : ""}${t.title}</b><span class="snip">${t.last ? (t.last.author_id === S.me.id ? "You" : firstName({ full_name: nameOf(t.last.author_id) })) + ": " + (t.last.poll_options ? "📊 " : "") + t.last.body.replace(/\s+/g, " ").slice(0, 90) : "No messages yet"}</span></span>
               <span class="when">${ago(t.last_activity_at)}</span></a>`)
             : html`<a class="bz-msg" href="#/boardchat/new"><span class="grow snip">No board conversations yet. Tap to start one.</span></a>`}
         </div>
@@ -2302,6 +2302,20 @@ async function viewBoardChat(startNew) {
   };
 }
 
+function pollCard(p) {
+  const votes = p.votes || [], closed = !!p.poll_closed_at || (p.poll_closes_at && new Date(p.poll_closes_at) <= new Date());
+  const voters = new Set(votes.map(v => v.user_id)).size, mine = votes.filter(v => v.user_id === S.me.id).map(v => v.choice);
+  const canClose = !closed && (p.author_id === S.me.id || isAdmin());
+  return html`<div class="poll-card"><div class="poll-q">📊 ${p.body}</div>
+    <div class="small muted">${p.poll_multi ? "Pick one or more" : "Pick one"}${closed ? " · Closed" : p.poll_closes_at ? ` · Closes ${fmtDay(p.poll_closes_at)} ${new Date(p.poll_closes_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : ""}</div>
+    ${p.poll_options.map((o, i) => {
+      const who = votes.filter(v => v.choice === i).map(v => nameOf(v.user_id)), pct = voters ? Math.round(who.length / voters * 100) : 0, me = mine.includes(i);
+      return html`<button type="button" class="poll-opt-row ${me ? "on" : ""}" ${closed ? "disabled" : ""} data-vote="${p.id}" data-c="${i}">
+        <span class="poll-bar" style="width:${pct}%"></span>
+        <span class="poll-row"><span>${me ? "✓ " : ""}${o}</span><b>${who.length}</b></span>
+        ${who.length ? html`<span class="poll-who">${who.join(", ")}</span>` : ""}</button>`; })}
+    <div class="small muted" style="margin-top:4px">${voters} ${voters === 1 ? "person has" : "people have"} answered${!closed && mine.length ? " · Tap your choice again to change it" : ""}${canClose ? html` · <button type="button" class="link" data-pclose="${p.id}">Close poll</button>` : ""}</div></div>`;
+}
 async function viewBoardTopic(id) {
   if (!isBoard()) return { title: "Board chat", back: true, body: html`<div class="empty">Board members only.</div>` };
   const t = await api.boardChat.topic(id);
@@ -2315,7 +2329,7 @@ async function viewBoardTopic(id) {
     const who = S.names.get(p.author_id);
     return html`${sep}<div class="bc-msg ${mine ? "mine" : ""}">${mine ? "" : photoOf(who?.avatar_path, who?.full_name || nameOf(p.author_id), 32)}
       <div class="bc-bubble">${mine ? "" : html`<div class="bc-who">${nameOf(p.author_id)}${who?.title ? html` <span class="muted">· ${who.title}</span>` : ""}</div>`}
-        <div class="body">${text(p.body)}</div>
+        ${p.poll_options ? pollCard(p) : html`<div class="body">${text(p.body)}</div>`}
         <div class="bc-meta">${new Date(p.created_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}${mine || isAdmin() ? html` · <button type="button" class="link bc-del" data-del="${p.id}">Delete</button>` : ""}</div></div></div>`;
   };
   return {
@@ -2326,24 +2340,51 @@ async function viewBoardTopic(id) {
       <div class="small muted" style="margin:4px 0 10px">Started by ${nameOf(t.created_by)} · ${fmtDay(t.created_at)}${t.muted ? " · You won't get notifications for this topic" : ""}</div>
       <div class="bc-thread" id="bcThread">${t.posts.map(bubble)}</div>
       <form class="card bc-compose" id="bcf"><textarea id="bcb" required maxlength="5000" placeholder="${t.audience === "exec" ? "Write a reply to the executive board…" : "Write a reply to the board…"}" rows="3"></textarea>
-        <button class="btn btn-primary btn-block" style="margin-top:8px">Send</button></form>
+        <div id="pollBox" style="display:none">
+          <div id="pollOpts">${[1, 2].map(n => html`<input class="poll-opt" maxlength="200" placeholder="Choice ${n}">`)}</div>
+          <button type="button" class="link" id="pollAdd">+ Add a choice</button>
+          <label class="check"><input type="checkbox" id="pollMulti"> Allow more than one choice</label>
+          <label for="pollEnd" class="small">Closes (optional)</label><input type="datetime-local" id="pollEnd">
+          <p class="hint" style="margin:4px 0 0">Everyone in this topic can see who picked what. You can close the poll any time.</p></div>
+        <div class="btn-row" style="margin-top:8px"><button type="button" class="btn btn-ghost" id="pollTog">📊 Poll</button><button class="btn btn-primary" style="flex:1">Send</button></div></form>
       ${canDelTopic ? html`<button type="button" class="btn btn-ghost btn-block btn-sm" id="delT" style="margin-top:6px">Delete this topic</button>` : ""}`,
     mount(root) {
       const last = $$(".bc-msg", root).pop(); last?.scrollIntoView({ block: "end" });
+      const pollBox = $("#pollBox", root), bcb = $("#bcb", root);
+      $("#pollTog", root).onclick = () => { const on = pollBox.style.display === "none"; pollBox.style.display = on ? "" : "none";
+        $("#pollTog", root).textContent = on ? "✕ No poll" : "📊 Poll"; bcb.placeholder = on ? "Poll question, e.g. Which date works for the January meeting?" : "Write a reply…"; bcb.focus(); };
+      $("#pollAdd", root).onclick = () => { const n = $$(".poll-opt", root).length; if (n >= 6) return toast("Up to 6 choices.");
+        $("#pollOpts", root).insertAdjacentHTML("beforeend", `<input class="poll-opt" maxlength="200" placeholder="Choice ${n + 1}">`); };
       $("#bcf", root).onsubmit = async e => {
-        e.preventDefault(); const body = $("#bcb", root).value.trim(); if (!body) return;
-        const pid = await busy(e.submitter, () => api.boardChat.post(id, body)); api.push.notify("board_chat", pid); render();
+        e.preventDefault(); const body = bcb.value.trim(); if (!body) return;
+        let poll = null;
+        if (pollBox.style.display !== "none") {
+          const options = $$(".poll-opt", root).map(x => x.value.trim()).filter(Boolean);
+          if (options.length < 2) return toast("Add at least 2 choices.");
+          const end = $("#pollEnd", root).value; if (end && new Date(end) <= new Date()) return toast("Pick a closing time in the future.");
+          poll = { options, multi: $("#pollMulti", root).checked, closes_at: end ? new Date(end).toISOString() : null };
+        }
+        const pid = await busy(e.submitter, () => api.boardChat.post(id, body, poll)); api.push.notify("board_chat", pid); render();
       };
+      $$("[data-vote]", root).forEach(b => b.onclick = async () => {
+        const p = t.posts.find(x => x.id === b.dataset.vote), c = +b.dataset.c;
+        const mine = (p.votes || []).filter(v => v.user_id === S.me.id).map(v => v.choice);
+        const next = p.poll_multi ? (mine.includes(c) ? mine.filter(x => x !== c) : [...mine, c]) : (mine.includes(c) ? [] : [c]);
+        try { await api.boardChat.vote(p.id, next); render(); } catch (err) { toast(err.message); }
+      });
+      $$("[data-pclose]", root).forEach(b => b.onclick = async () => {
+        if (!await confirmBox("Close this poll?", "No one can change their answer after it's closed.", "Close poll")) return;
+        await api.boardChat.closePoll(b.dataset.pclose); render(); });
       $("#mute", root).onclick = async () => { await api.boardChat.setMuted(id, !t.muted); toast(t.muted ? "Notifications on for this topic" : "Muted. You won't get notifications for this topic."); render(); };
       $$("[data-del]", root).forEach(b => b.onclick = async () => { if (!await confirmBox("Delete this message?", "It's removed for the whole board.", "Delete", true)) return; await api.boardChat.removePost(b.dataset.del); render(); });
       $("#delT", root)?.addEventListener("click", async () => { if (!await confirmBox("Delete this topic?", "The topic and all its messages are removed for the whole board.", "Delete", true)) return; await api.boardChat.removeTopic(id); toast("Topic deleted"); location.hash = "#/boardchat"; });
       // Check for new messages every 20 seconds while this topic is open.
-      const here = location.hash, n = t.posts.length;
+      const here = location.hash, sig = x => x.posts.length + ":" + x.posts.reduce((a, p) => a + (p.votes || []).length + (p.poll_closed_at ? 1000 : 0), 0), n = sig(t);
       const tick = setInterval(async () => {
         if (location.hash !== here || !document.body.contains(root)) return clearInterval(tick);
         if ($("#bcb", root)?.value) return;
         const x = await api.boardChat.topic(id).catch(() => null);
-        if (x && x.posts.length !== n) { clearInterval(tick); render(); }
+        if (x && sig(x) !== n) { clearInterval(tick); render(); }
       }, 20000);
     }
   };

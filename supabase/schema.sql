@@ -2093,6 +2093,74 @@ revoke all on function public.board_chat_unread() from public, anon;
 grant execute on function public.board_chat_unread() to authenticated;
 grant select, insert, update, delete on public.board_topics, public.board_posts, public.board_reads to authenticated;
 
+-- Board chat polls: a post can carry a poll (2-6 choices). Names are shown, like a show of hands.
+alter table public.board_posts add column if not exists poll_options   text[];
+alter table public.board_posts add column if not exists poll_multi     boolean not null default false;
+alter table public.board_posts add column if not exists poll_closes_at timestamptz;
+alter table public.board_posts add column if not exists poll_closed_at timestamptz;
+alter table public.board_posts drop constraint if exists board_posts_poll_check;
+alter table public.board_posts add constraint board_posts_poll_check check (poll_options is null or array_length(poll_options, 1) between 2 and 6);
+create table if not exists public.board_poll_votes (
+  post_id  uuid not null references public.board_posts(id) on delete cascade,
+  user_id  uuid not null references public.profiles(id) on delete cascade default auth.uid(),
+  choice   int  not null check (choice between 0 and 5),
+  voted_at timestamptz not null default now(),
+  primary key (post_id, user_id, choice)
+);
+alter table public.board_poll_votes enable row level security;
+drop policy if exists "bpv read" on public.board_poll_votes;
+create policy "bpv read" on public.board_poll_votes for select using (public.is_board() and exists (select 1 from public.board_posts p where p.id = post_id));
+grant select on public.board_poll_votes to authenticated;
+
+-- New polls can't start out closed.
+create or replace function public.board_post_poll_guard() returns trigger
+language plpgsql as $$
+begin
+  if current_user = 'authenticated' then new.poll_closed_at := null; end if;
+  if new.poll_options is not null then
+    new.poll_options := array(select trim(o) from unnest(new.poll_options) o);
+    if exists (select 1 from unnest(new.poll_options) o where length(o) not between 1 and 200) then raise exception 'Each choice needs 1 to 200 characters.'; end if;
+  end if;
+  if new.poll_options is null then new.poll_multi := false; new.poll_closes_at := null; end if;
+  return new;
+end $$;
+drop trigger if exists board_post_poll_guard on public.board_posts;
+create trigger board_post_poll_guard before insert on public.board_posts for each row execute function public.board_post_poll_guard();
+
+-- Vote (or change your vote). An empty list clears your answer.
+create or replace function public.board_poll_vote(p_post uuid, p_choices int[]) returns void
+language plpgsql security definer set search_path = public as $$
+declare p record; n int;
+begin
+  if not public.is_board() then raise exception 'Board members only.'; end if;
+  select bp.* into p from public.board_posts bp join public.board_topics t on t.id = bp.topic_id
+   where bp.id = p_post and (t.audience = 'board' or public.is_exec());
+  if not found or p.poll_options is null then raise exception 'This poll was not found.'; end if;
+  if p.poll_closed_at is not null or (p.poll_closes_at is not null and p.poll_closes_at <= now()) then raise exception 'This poll is closed.'; end if;
+  p_choices := coalesce(array(select distinct x from unnest(p_choices) x order by x), '{}');
+  n := coalesce(array_length(p_choices, 1), 0);
+  if n > 1 and not p.poll_multi then raise exception 'Pick one choice.'; end if;
+  if exists (select 1 from unnest(p_choices) x where x < 0 or x >= array_length(p.poll_options, 1)) then raise exception 'That choice is not on this poll.'; end if;
+  delete from public.board_poll_votes where post_id = p_post and user_id = auth.uid();
+  insert into public.board_poll_votes(post_id, user_id, choice) select p_post, auth.uid(), x from unnest(p_choices) x;
+end $$;
+
+-- The person who made the poll (or an admin) closes it.
+create or replace function public.board_poll_close(p_post uuid) returns void
+language plpgsql security definer set search_path = public as $$
+declare p record;
+begin
+  select bp.* into p from public.board_posts bp join public.board_topics t on t.id = bp.topic_id
+   where bp.id = p_post and public.is_board() and (t.audience = 'board' or public.is_exec());
+  if not found or p.poll_options is null then raise exception 'This poll was not found.'; end if;
+  if p.author_id is distinct from auth.uid() and not public.is_admin() then raise exception 'Only the person who made the poll can close it.'; end if;
+  update public.board_posts set poll_closed_at = coalesce(poll_closed_at, now()) where id = p_post;
+end $$;
+revoke all on function public.board_poll_vote(uuid, int[]) from public, anon;
+revoke all on function public.board_poll_close(uuid) from public, anon;
+grant execute on function public.board_poll_vote(uuid, int[]) to authenticated;
+grant execute on function public.board_poll_close(uuid) to authenticated;
+
 -- =====================================================================
 -- 20. READER-FRIENDLY DOCUMENT EXTRAS
 -- =====================================================================

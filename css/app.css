@@ -416,3 +416,12 @@ mark { background: color-mix(in srgb, var(--gold) 45%, transparent); color: inhe
 .secret-seal.exec { border-color: var(--gold); }
 .exec-tag { font-size: 10px; padding: 1px 6px; vertical-align: 1px; }
 .badge.b-exec { background: #3b2a6b; color: #fff; }
+.poll-card { min-width: 220px; }
+.poll-q { font-weight: 700; margin-bottom: 2px; }
+.poll-opt-row { position: relative; display: block; width: 100%; text-align: left; margin-top: 6px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: inherit; font: inherit; overflow: hidden; cursor: pointer; }
+.poll-opt-row.on { border-color: var(--gold); }
+.poll-opt-row:disabled { cursor: default; }
+.poll-bar { position: absolute; left: 0; top: 0; bottom: 0; background: rgba(201,162,39,.22); }
+.poll-row { position: relative; display: flex; justify-content: space-between; gap: 8px; }
+.poll-who { position: relative; display: block; font-size: 12px; opacity: .8; margin-top: 2px; }
+.poll-opt { display: block; width: 100%; margin-top: 6px; }

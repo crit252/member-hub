@@ -211,14 +211,18 @@ export const api = {
     },
     async topic(id) {
       const [t, p, r] = await Promise.all([sb.from("board_topics").select("*").eq("id", id).maybeSingle(), sb.from("board_posts").select("*").eq("topic_id", id).order("created_at"), sb.from("board_reads").select("read_at, muted").eq("user_id", uid).eq("topic_id", id).maybeSingle()]);
-      const topic = check(t); return topic ? { ...topic, posts: check(p), read_at: check(r)?.read_at || null, muted: !!check(r)?.muted } : null;
+      const topic = check(t); const posts = check(p); const pv = await this.votes(posts.filter(x => x.poll_options).map(x => x.id));
+      return topic ? { ...topic, posts: posts.map(x => x.poll_options ? { ...x, votes: pv.filter(v => v.post_id === x.id) } : x), read_at: check(r)?.read_at || null, muted: !!check(r)?.muted } : null;
     },
     async create(title, body, audience = "board") {
       const t = check(await sb.from("board_topics").insert({ title, created_by: uid, audience }).select("id").single());
       const p = check(await sb.from("board_posts").insert({ topic_id: t.id, body, author_id: uid }).select("id").single());
       return { topic: t.id, post: p.id };
     },
-    async post(topicId, body) { return check(await sb.from("board_posts").insert({ topic_id: topicId, body, author_id: uid }).select("id").single()).id; },
+    async post(topicId, body, poll) { return check(await sb.from("board_posts").insert({ topic_id: topicId, body, author_id: uid, ...(poll ? { poll_options: poll.options, poll_multi: !!poll.multi, poll_closes_at: poll.closes_at || null } : {}) }).select("id").single()).id; },
+    async votes(postIds) { return postIds.length ? check(await sb.from("board_poll_votes").select("post_id, user_id, choice").in("post_id", postIds)) : []; },
+    async vote(postId, choices) { check(await sb.rpc("board_poll_vote", { p_post: postId, p_choices: choices })); },
+    async closePoll(postId) { check(await sb.rpc("board_poll_close", { p_post: postId })); },
     async removePost(id) { check(await sb.from("board_posts").delete().eq("id", id)); },
     async removeTopic(id) { check(await sb.from("board_topics").delete().eq("id", id)); },
     async markRead(id, muted) { check(await sb.from("board_reads").upsert({ user_id: uid, topic_id: id, read_at: new Date().toISOString(), ...(muted === undefined ? {} : { muted }) })); },
@@ -227,7 +231,7 @@ export const api = {
     async recent(n = 3) {
       const topics = (await this.topics()).slice(0, n);
       if (!topics.length) return [];
-      const posts = check(await sb.from("board_posts").select("topic_id, author_id, body, created_at").in("topic_id", topics.map(t => t.id)).order("created_at", { ascending: false }).limit(60));
+      const posts = check(await sb.from("board_posts").select("topic_id, author_id, body, created_at, poll_options").in("topic_id", topics.map(t => t.id)).order("created_at", { ascending: false }).limit(60));
       return topics.map(t => ({ ...t, last: posts.find(p => p.topic_id === t.id) || null }));
     }
   },
