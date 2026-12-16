@@ -2286,15 +2286,15 @@ async function viewBoardChat(startNew) {
       if (startNew) setTimeout(() => { history.replaceState(null, "", "#/boardchat"); $("#newT", root)?.click(); }, 0);
       $$("[data-bctab]", root).forEach(b => b.onclick = () => { bcTab = b.dataset.bctab; render(); });
       $("#newT", root).onclick = () => modal(html`<h2>Start a new topic</h2><form id="f">
-          ${exec ? html`<label>Who can see it</label><div class="seg" id="aud"><button type="button" data-aud="board" class="${tab === "board" ? "on" : ""}">Whole board</button><button type="button" data-aud="exec" class="${tab === "exec" ? "on" : ""}">Executive board only</button></div>` : ""}
+          ${exec ? html`<label>Who can see it</label><div class="seg" id="aud"><button type="button" data-aud="board" class="${tab === "board" ? "on" : ""}">Whole board</button><button type="button" data-aud="exec" class="aud-exec ${tab === "exec" ? "on" : ""}">🔒 Executive board only</button></div>` : ""}
+          <label>Send a</label>${kindSeg()}
           <label for="tt">Topic</label><input id="tt" required maxlength="200" placeholder="e.g. January meeting agenda">
           <label for="tb" id="tbl">First message</label><textarea id="tb" required maxlength="5000" placeholder="What does the board need to know or decide?"></textarea>
-          <button type="button" class="btn btn-ghost btn-sm" id="tpoll" style="margin-top:8px">📊 Add a poll</button>
           ${pollFields()}
           <div class="hint ${tab === "exec" ? "exec-note" : ""}" id="audHint">${tab === "exec" ? "Only the executive board can see this, and they get a notification." : "The whole board can see this and gets a notification."}</div>
           <div class="btn-row" style="margin-top:12px"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary">Post</button></div></form>`,
         (m, close) => { let aud = tab;
-          const readPoll = wirePoll(m, $("#tpoll", m), $(".poll-box", m), on => { $("#tpoll", m).textContent = on ? "✕ Remove the poll" : "📊 Add a poll";
+          const readPoll = wirePoll(m, $(".kind-seg", m), $(".poll-box", m), on => {
             $("#tbl", m).textContent = on ? "Poll question" : "First message"; $("#tb", m).placeholder = on ? "e.g. Which date works for the January meeting?" : "What does the board need to know or decide?"; });
           $$("[data-aud]", m).forEach(b => b.onclick = () => { aud = b.dataset.aud; $$("[data-aud]", m).forEach(x => x.classList.toggle("on", x === b));
             $("#audHint", m).classList.toggle("exec-note", aud === "exec"); $("#audHint", m).textContent = aud === "exec" ? "Only the executive board can see this, and they get a notification." : "The whole board can see this and gets a notification."; });
@@ -2313,8 +2313,10 @@ const pollFields = () => html`<div class="poll-box" style="display:none">
     <label class="check"><input type="checkbox" class="poll-multi"> Allow more than one choice</label>
     <label class="small">Closes (optional)</label><input type="datetime-local" class="poll-end">
     <p class="hint" style="margin:4px 0 0">Everyone who can see this topic can see who picked what. You can close the poll any time.</p></div>`;
-function wirePoll(scope, toggle, box, onToggle) {
-  toggle.onclick = () => { const on = box.style.display === "none"; box.style.display = on ? "" : "none"; onToggle?.(on); };
+const kindSeg = () => html`<div class="seg kind-seg"><button type="button" data-kind="msg" class="on">💬 Message</button><button type="button" data-kind="poll">📊 Poll</button></div>`;
+function wirePoll(scope, seg, box, onToggle) {
+  $$("[data-kind]", seg).forEach(b => b.onclick = () => { const on = b.dataset.kind === "poll"; $$("[data-kind]", seg).forEach(x => x.classList.toggle("on", x === b));
+    box.style.display = on ? "" : "none"; onToggle?.(on); });
   $(".poll-add", box).onclick = () => { const n = $$(".poll-opt", box).length; if (n >= 6) return toast("Up to 6 choices.");
     $(".poll-opts", box).insertAdjacentHTML("beforeend", `<input class="poll-opt" maxlength="200" placeholder="Choice ${n + 1}">`); };
   // Returns null for no poll, false if the poll isn't filled in right, or the poll.
@@ -2363,15 +2365,15 @@ async function viewBoardTopic(id) {
       ${t.audience === "exec" ? html`<div class="secret-seal exec" style="margin-top:8px">${I.lock}<div><b>Executive board only.</b> President, Vice President, Secretary and Treasurer.</div></div>` : ""}
       <div class="small muted" style="margin:4px 0 10px">Started by ${nameOf(t.created_by)} · ${fmtDay(t.created_at)}${t.muted ? " · You won't get notifications for this topic" : ""}</div>
       <div class="bc-thread" id="bcThread">${t.posts.map(bubble)}</div>
-      <form class="card bc-compose" id="bcf"><textarea id="bcb" required maxlength="5000" placeholder="${t.audience === "exec" ? "Write a reply to the executive board…" : "Write a reply to the board…"}" rows="3"></textarea>
+      <form class="card bc-compose" id="bcf">${kindSeg()}<textarea id="bcb" required maxlength="5000" placeholder="${t.audience === "exec" ? "Write a reply to the executive board…" : "Write a reply to the board…"}" rows="3"></textarea>
         ${pollFields()}
-        <div class="btn-row" style="margin-top:8px"><button type="button" class="btn btn-ghost" id="pollTog">📊 Poll</button><button class="btn btn-primary" style="flex:1">Send</button></div></form>
+        <button class="btn btn-primary btn-block" style="margin-top:8px">Send</button></form>
       ${canDelTopic ? html`<button type="button" class="btn btn-ghost btn-block btn-sm" id="delT" style="margin-top:6px">Delete this topic</button>` : ""}`,
     mount(root) {
       const last = $$(".bc-msg", root).pop(); last?.scrollIntoView({ block: "end" });
       const bcb = $("#bcb", root);
-      const readPoll = wirePoll(root, $("#pollTog", root), $(".bc-compose .poll-box", root), on => {
-        $("#pollTog", root).textContent = on ? "✕ No poll" : "📊 Poll"; bcb.placeholder = on ? "Poll question, e.g. Which date works for the January meeting?" : "Write a reply…"; bcb.focus(); });
+      const readPoll = wirePoll(root, $(".bc-compose .kind-seg", root), $(".bc-compose .poll-box", root), on => {
+        bcb.placeholder = on ? "Poll question, e.g. Which date works for the January meeting?" : "Write a reply…"; bcb.focus(); });
       $("#bcf", root).onsubmit = async e => {
         e.preventDefault(); const body = bcb.value.trim(); if (!body) return;
         const poll = readPoll(); if (poll === false) return;

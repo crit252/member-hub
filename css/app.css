@@ -428,3 +428,7 @@ mark { background: color-mix(in srgb, var(--gold) 45%, transparent); color: inhe
 .poll-row { position: relative; display: flex; justify-content: space-between; gap: 8px; }
 .poll-who { position: relative; display: block; font-size: 12px; opacity: .8; margin-top: 2px; }
 .poll-opt { display: block; width: 100%; margin-top: 6px; }
+.seg button.aud-exec.on, .bc-tabs button[data-bctab="exec"].on { background: #3b2a6b; color: #fff; border-color: #3b2a6b; }
+.kind-seg { margin-bottom: 8px; }
+.kind-seg button { flex: 1; }
+.kind-seg button.on { background: var(--gold); color: #1a1a1a; border-color: var(--gold); }
