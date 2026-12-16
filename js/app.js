@@ -2288,21 +2288,44 @@ async function viewBoardChat(startNew) {
       $("#newT", root).onclick = () => modal(html`<h2>Start a new topic</h2><form id="f">
           ${exec ? html`<label>Who can see it</label><div class="seg" id="aud"><button type="button" data-aud="board" class="${tab === "board" ? "on" : ""}">Whole board</button><button type="button" data-aud="exec" class="${tab === "exec" ? "on" : ""}">Executive board only</button></div>` : ""}
           <label for="tt">Topic</label><input id="tt" required maxlength="200" placeholder="e.g. January meeting agenda">
-          <label for="tb">First message</label><textarea id="tb" required maxlength="5000" placeholder="What does the board need to know or decide?"></textarea>
+          <label for="tb" id="tbl">First message</label><textarea id="tb" required maxlength="5000" placeholder="What does the board need to know or decide?"></textarea>
+          <button type="button" class="btn btn-ghost btn-sm" id="tpoll" style="margin-top:8px">📊 Add a poll</button>
+          ${pollFields()}
           <div class="hint ${tab === "exec" ? "exec-note" : ""}" id="audHint">${tab === "exec" ? "Only the executive board can see this, and they get a notification." : "The whole board can see this and gets a notification."}</div>
           <div class="btn-row" style="margin-top:12px"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary">Post</button></div></form>`,
         (m, close) => { let aud = tab;
+          const readPoll = wirePoll(m, $("#tpoll", m), $(".poll-box", m), on => { $("#tpoll", m).textContent = on ? "✕ Remove the poll" : "📊 Add a poll";
+            $("#tbl", m).textContent = on ? "Poll question" : "First message"; $("#tb", m).placeholder = on ? "e.g. Which date works for the January meeting?" : "What does the board need to know or decide?"; });
           $$("[data-aud]", m).forEach(b => b.onclick = () => { aud = b.dataset.aud; $$("[data-aud]", m).forEach(x => x.classList.toggle("on", x === b));
             $("#audHint", m).classList.toggle("exec-note", aud === "exec"); $("#audHint", m).textContent = aud === "exec" ? "Only the executive board can see this, and they get a notification." : "The whole board can see this and gets a notification."; });
           $("#f", m).onsubmit = async e => {
-          e.preventDefault();
-          const r = await busy(e.submitter, () => api.boardChat.create($("#tt", m).value.trim(), $("#tb", m).value.trim(), exec ? aud : "board"));
+          e.preventDefault(); const poll = readPoll(); if (poll === false) return;
+          const r = await busy(e.submitter, () => api.boardChat.create($("#tt", m).value.trim(), $("#tb", m).value.trim(), exec ? aud : "board", poll));
           api.push.notify("board_chat", r.post); close(); location.hash = "#/boardchat/" + r.topic;
         }; });
     }
   };
 }
 
+const pollFields = () => html`<div class="poll-box" style="display:none">
+    <div class="poll-opts">${[1, 2].map(n => html`<input class="poll-opt" maxlength="200" placeholder="Choice ${n}">`)}</div>
+    <button type="button" class="link poll-add">+ Add a choice</button>
+    <label class="check"><input type="checkbox" class="poll-multi"> Allow more than one choice</label>
+    <label class="small">Closes (optional)</label><input type="datetime-local" class="poll-end">
+    <p class="hint" style="margin:4px 0 0">Everyone who can see this topic can see who picked what. You can close the poll any time.</p></div>`;
+function wirePoll(scope, toggle, box, onToggle) {
+  toggle.onclick = () => { const on = box.style.display === "none"; box.style.display = on ? "" : "none"; onToggle?.(on); };
+  $(".poll-add", box).onclick = () => { const n = $$(".poll-opt", box).length; if (n >= 6) return toast("Up to 6 choices.");
+    $(".poll-opts", box).insertAdjacentHTML("beforeend", `<input class="poll-opt" maxlength="200" placeholder="Choice ${n + 1}">`); };
+  // Returns null for no poll, false if the poll isn't filled in right, or the poll.
+  return () => {
+    if (box.style.display === "none") return null;
+    const options = $$(".poll-opt", box).map(x => x.value.trim()).filter(Boolean);
+    if (options.length < 2) { toast("Add at least 2 choices."); return false; }
+    const end = $(".poll-end", box).value; if (end && new Date(end) <= new Date()) { toast("Pick a closing time in the future."); return false; }
+    return { options, multi: $(".poll-multi", box).checked, closes_at: end ? new Date(end).toISOString() : null };
+  };
+}
 function pollCard(p) {
   const votes = p.votes || [], closed = !!p.poll_closed_at || (p.poll_closes_at && new Date(p.poll_closes_at) <= new Date());
   const voters = new Set(votes.map(v => v.user_id)).size, mine = votes.filter(v => v.user_id === S.me.id).map(v => v.choice);
@@ -2341,30 +2364,17 @@ async function viewBoardTopic(id) {
       <div class="small muted" style="margin:4px 0 10px">Started by ${nameOf(t.created_by)} · ${fmtDay(t.created_at)}${t.muted ? " · You won't get notifications for this topic" : ""}</div>
       <div class="bc-thread" id="bcThread">${t.posts.map(bubble)}</div>
       <form class="card bc-compose" id="bcf"><textarea id="bcb" required maxlength="5000" placeholder="${t.audience === "exec" ? "Write a reply to the executive board…" : "Write a reply to the board…"}" rows="3"></textarea>
-        <div id="pollBox" style="display:none">
-          <div id="pollOpts">${[1, 2].map(n => html`<input class="poll-opt" maxlength="200" placeholder="Choice ${n}">`)}</div>
-          <button type="button" class="link" id="pollAdd">+ Add a choice</button>
-          <label class="check"><input type="checkbox" id="pollMulti"> Allow more than one choice</label>
-          <label for="pollEnd" class="small">Closes (optional)</label><input type="datetime-local" id="pollEnd">
-          <p class="hint" style="margin:4px 0 0">Everyone in this topic can see who picked what. You can close the poll any time.</p></div>
+        ${pollFields()}
         <div class="btn-row" style="margin-top:8px"><button type="button" class="btn btn-ghost" id="pollTog">📊 Poll</button><button class="btn btn-primary" style="flex:1">Send</button></div></form>
       ${canDelTopic ? html`<button type="button" class="btn btn-ghost btn-block btn-sm" id="delT" style="margin-top:6px">Delete this topic</button>` : ""}`,
     mount(root) {
       const last = $$(".bc-msg", root).pop(); last?.scrollIntoView({ block: "end" });
-      const pollBox = $("#pollBox", root), bcb = $("#bcb", root);
-      $("#pollTog", root).onclick = () => { const on = pollBox.style.display === "none"; pollBox.style.display = on ? "" : "none";
-        $("#pollTog", root).textContent = on ? "✕ No poll" : "📊 Poll"; bcb.placeholder = on ? "Poll question, e.g. Which date works for the January meeting?" : "Write a reply…"; bcb.focus(); };
-      $("#pollAdd", root).onclick = () => { const n = $$(".poll-opt", root).length; if (n >= 6) return toast("Up to 6 choices.");
-        $("#pollOpts", root).insertAdjacentHTML("beforeend", `<input class="poll-opt" maxlength="200" placeholder="Choice ${n + 1}">`); };
+      const bcb = $("#bcb", root);
+      const readPoll = wirePoll(root, $("#pollTog", root), $(".bc-compose .poll-box", root), on => {
+        $("#pollTog", root).textContent = on ? "✕ No poll" : "📊 Poll"; bcb.placeholder = on ? "Poll question, e.g. Which date works for the January meeting?" : "Write a reply…"; bcb.focus(); });
       $("#bcf", root).onsubmit = async e => {
         e.preventDefault(); const body = bcb.value.trim(); if (!body) return;
-        let poll = null;
-        if (pollBox.style.display !== "none") {
-          const options = $$(".poll-opt", root).map(x => x.value.trim()).filter(Boolean);
-          if (options.length < 2) return toast("Add at least 2 choices.");
-          const end = $("#pollEnd", root).value; if (end && new Date(end) <= new Date()) return toast("Pick a closing time in the future.");
-          poll = { options, multi: $("#pollMulti", root).checked, closes_at: end ? new Date(end).toISOString() : null };
-        }
+        const poll = readPoll(); if (poll === false) return;
         const pid = await busy(e.submitter, () => api.boardChat.post(id, body, poll)); api.push.notify("board_chat", pid); render();
       };
       $$("[data-vote]", root).forEach(b => b.onclick = async () => {

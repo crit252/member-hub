@@ -214,10 +214,9 @@ export const api = {
       const topic = check(t); const posts = check(p); const pv = await this.votes(posts.filter(x => x.poll_options).map(x => x.id));
       return topic ? { ...topic, posts: posts.map(x => x.poll_options ? { ...x, votes: pv.filter(v => v.post_id === x.id) } : x), read_at: check(r)?.read_at || null, muted: !!check(r)?.muted } : null;
     },
-    async create(title, body, audience = "board") {
+    async create(title, body, audience = "board", poll = null) {
       const t = check(await sb.from("board_topics").insert({ title, created_by: uid, audience }).select("id").single());
-      const p = check(await sb.from("board_posts").insert({ topic_id: t.id, body, author_id: uid }).select("id").single());
-      return { topic: t.id, post: p.id };
+      return { topic: t.id, post: await this.post(t.id, body, poll) };
     },
     async post(topicId, body, poll) { return check(await sb.from("board_posts").insert({ topic_id: topicId, body, author_id: uid, ...(poll ? { poll_options: poll.options, poll_multi: !!poll.multi, poll_closes_at: poll.closes_at || null } : {}) }).select("id").single()).id; },
     async votes(postIds) { return postIds.length ? check(await sb.from("board_poll_votes").select("post_id, user_id, choice").in("post_id", postIds)) : []; },

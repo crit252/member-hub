@@ -1,5 +1,5 @@
 // Service worker: offline support + push notifications.
-const CACHE = "union-app-v64";
+const CACHE = "union-app-v65";
 const SHELL = ["./", "index.html", "css/app.css", "js/app.js", "js/config.js", "js/api-demo.js", "js/api-supabase.js", "vendor/supabase.js", "vendor/qrcode.js", "icons/icon-192.png", "icons/logo.png", "manifest.webmanifest"];
 
 self.addEventListener("install", e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).catch(() => {})); self.skipWaiting(); });
