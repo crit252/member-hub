@@ -1140,11 +1140,51 @@ create index if not exists ia_history_case on public.ia_history(case_id, at desc
 
 create or replace function public.try_uuid(p text) returns uuid language plpgsql immutable as $$
 begin return p::uuid; exception when others then return null; end $$;
+-- Executive board only cases: seen by the President, Vice President, Secretary and Treasurer,
+-- plus the board member who is the rep or was asked to cover it. Everyone else on the board
+-- doesn't see them at all (not in lists, counts, calendars or member records).
+alter table public.ia_cases add column if not exists exec_only boolean not null default false;
+create or replace function public.can_see_case(p_case uuid) returns boolean
+language plpgsql stable security definer set search_path = public as $$
+declare c record;
+begin
+  if p_case is null or not public.is_board() then return false; end if;
+  select exec_only, rep_id, created_by into c from public.ia_cases where id = p_case;
+  if not found then return false; end if;
+  if not c.exec_only or public.is_exec() or c.rep_id = auth.uid() or c.created_by = auth.uid() then return true; end if;
+  return exists (select 1 from public.ia_rep_requests r where r.case_id = p_case and r.user_id = auth.uid());
+end $$;
+-- Same rule, read from the row itself (used by the ia_cases policies so a new
+-- row can be checked while it is being inserted).
+create or replace function public.can_see_case_row(p_exec boolean, p_rep uuid, p_by uuid, p_id uuid) returns boolean
+language plpgsql stable security definer set search_path = public as $$
+begin
+  if not public.is_board() then return false; end if;
+  if not coalesce(p_exec, false) or public.is_exec() or p_rep = auth.uid() or p_by = auth.uid() then return true; end if;
+  return exists (select 1 from public.ia_rep_requests r where r.case_id = p_id and r.user_id = auth.uid());
+end $$;
+revoke all on function public.can_see_case_row(boolean, uuid, uuid, uuid) from public, anon;
+grant execute on function public.can_see_case_row(boolean, uuid, uuid, uuid) to authenticated;
+revoke all on function public.can_see_case(uuid) from public, anon;
+grant execute on function public.can_see_case(uuid) to authenticated;
 create or replace function public.can_edit_case(p_case uuid) returns boolean
 language sql stable security definer set search_path = public as $$
-  select public.is_admin() or exists (select 1 from public.ia_cases c where c.id = p_case and public.is_board()
-    and (c.rep_id = auth.uid() or (c.rep_id is null and c.created_by = auth.uid())))
+  select public.can_see_case(p_case) and (public.is_admin() or exists (select 1 from public.ia_cases c where c.id = p_case and public.is_board()
+    and (c.rep_id = auth.uid() or (c.rep_id is null and c.created_by = auth.uid()))))
 $$;
+-- Only the executive board can mark a case Executive board only, or take the mark off.
+create or replace function public.ia_exec_guard() returns trigger
+language plpgsql set search_path = public as $$
+begin
+  if (tg_op = 'INSERT' and new.exec_only) or (tg_op = 'UPDATE' and new.exec_only is distinct from old.exec_only) then
+    if current_user in ('authenticated', 'anon') and not public.is_exec() then
+      raise exception 'Only the executive board can change who sees this case.';
+    end if;
+  end if;
+  return new;
+end $$;
+drop trigger if exists ia_exec_guard on public.ia_cases;
+create trigger ia_exec_guard before insert or update on public.ia_cases for each row execute function public.ia_exec_guard();
 
 -- Keep who/when fields honest and record every change.
 alter table public.ia_cases add column if not exists disposition text;
@@ -1230,23 +1270,23 @@ drop policy if exists "ia read"   on public.ia_cases;
 drop policy if exists "ia add"    on public.ia_cases;
 drop policy if exists "ia edit"   on public.ia_cases;
 drop policy if exists "ia delete" on public.ia_cases;
-create policy "ia read"   on public.ia_cases for select using (public.is_board());
-create policy "ia add"    on public.ia_cases for insert with check (public.is_board());
-create policy "ia edit"   on public.ia_cases for update using (public.is_admin() or (public.is_board() and rep_id = auth.uid()))
+create policy "ia read"   on public.ia_cases for select using (public.can_see_case_row(exec_only, rep_id, created_by, id));
+create policy "ia add"    on public.ia_cases for insert with check (public.is_board() and (not exec_only or public.is_exec()));
+create policy "ia edit"   on public.ia_cases for update using (public.can_see_case_row(exec_only, rep_id, created_by, id) and (public.is_admin() or (public.is_board() and rep_id = auth.uid())))
                                             with check (public.is_board());
-create policy "ia delete" on public.ia_cases for delete using (public.is_admin());
+create policy "ia delete" on public.ia_cases for delete using (public.can_see_case_row(exec_only, rep_id, created_by, id) and public.is_admin());
 drop policy if exists "ia notes read" on public.ia_notes;
 drop policy if exists "ia notes add"  on public.ia_notes;
-create policy "ia notes read" on public.ia_notes for select using (public.is_board());
+create policy "ia notes read" on public.ia_notes for select using (public.can_see_case(case_id));
 create policy "ia notes add"  on public.ia_notes for insert with check (public.can_edit_case(case_id) and author_id = auth.uid());
 drop policy if exists "ia files read"   on public.ia_files;
 drop policy if exists "ia files add"    on public.ia_files;
 drop policy if exists "ia files remove" on public.ia_files;
-create policy "ia files read"   on public.ia_files for select using (public.is_board());
+create policy "ia files read"   on public.ia_files for select using (public.can_see_case(case_id));
 create policy "ia files add"    on public.ia_files for insert with check (public.can_edit_case(case_id) and uploaded_by = auth.uid());
 create policy "ia files remove" on public.ia_files for delete using (public.can_edit_case(case_id));
 drop policy if exists "ia history read" on public.ia_history;
-create policy "ia history read" on public.ia_history for select using (public.is_board());
+create policy "ia history read" on public.ia_history for select using (public.can_see_case(case_id));
 
 -- Private file storage for case attachments (files are stored as <case id>/<file>).
 insert into storage.buckets (id, name, public, file_size_limit) values ('discipline', 'discipline', false, 52428800)
@@ -1254,7 +1294,7 @@ on conflict (id) do update set public = false, file_size_limit = 52428800;
 drop policy if exists "ia storage read"   on storage.objects;
 drop policy if exists "ia storage add"    on storage.objects;
 drop policy if exists "ia storage remove" on storage.objects;
-create policy "ia storage read"   on storage.objects for select using (bucket_id = 'discipline' and public.is_board());
+create policy "ia storage read"   on storage.objects for select using (bucket_id = 'discipline' and public.can_see_case(public.try_uuid(split_part(name, '/', 1))));
 create policy "ia storage add"    on storage.objects for insert with check (bucket_id = 'discipline'
   and public.can_edit_case(public.try_uuid(split_part(name, '/', 1))));
 create policy "ia storage remove" on storage.objects for delete using (bucket_id = 'discipline'
@@ -1417,7 +1457,7 @@ create table if not exists public.ia_rep_requests (
 );
 alter table public.ia_rep_requests enable row level security;
 drop policy if exists "rep requests read" on public.ia_rep_requests;
-create policy "rep requests read" on public.ia_rep_requests for select using (public.is_board());
+create policy "rep requests read" on public.ia_rep_requests for select using (public.can_see_case(case_id));
 
 -- Ask board members to cover. p_users null = the whole board. Returns how many were newly asked.
 create or replace function public.request_rep(p_case uuid, p_users uuid[] default null) returns int
@@ -1425,6 +1465,7 @@ language plpgsql security definer set search_path = public as $$
 declare c record; n int;
 begin
   if not public.is_board() then raise exception 'Board members only.'; end if;
+  if not public.can_see_case(p_case) then raise exception 'This case was not found.'; end if;
   select * into c from public.ia_cases where id = p_case for update;
   if not found then raise exception 'This case was not found.'; end if;
   if c.rep_id is not null then raise exception 'This IA already has a rep.'; end if;
@@ -1432,6 +1473,7 @@ begin
   select p_case, p.id from public.profiles p
    where p.active and p.role in ('board','admin') and p.id <> auth.uid()
      and (p_users is null or p.id = any(p_users))
+     and (p_users is not null or not c.exec_only or public.exec_title(p.title))
   on conflict (case_id, user_id) do nothing;
   get diagnostics n = row_count;
   update public.ia_cases set coverage = 'requested', coverage_requested_by = auth.uid(), coverage_requested_at = now() where id = p_case;
@@ -1906,16 +1948,16 @@ begin
   select coalesce(jsonb_agg(jsonb_build_object('id', c.id, 'member_name', c.member_name, 'case_date', c.case_date,
            'ia_number', c.ia_number, 'nature', c.nature, 'punishment', c.punishment, 'status', c.status)
          order by c.case_date desc nulls last), '[]'::jsonb)
-    into v_cases from public.ia_cases c where c.member_id = p_id;
+    into v_cases from public.ia_cases c where c.member_id = p_id and public.can_see_case(c.id);
 
   select coalesce(jsonb_agg(jsonb_build_object('id', c.id, 'member_name', c.member_name, 'case_date', c.case_date,
            'ia_number', c.ia_number, 'nature', c.nature) order by c.case_date desc nulls last), '[]'::jsonb)
     into v_sugg from public.ia_cases c
-   where c.member_id is null and public.ia_name_match(c.member_name, v_p.full_name, v_p.preferred_name);
+   where c.member_id is null and public.ia_name_match(c.member_name, v_p.full_name, v_p.preferred_name) and public.can_see_case(c.id);
 
   select coalesce(jsonb_agg(jsonb_build_object('id', c.id, 'member_name', c.member_name, 'case_date', c.case_date,
            'ia_number', c.ia_number) order by c.member_name, c.case_date), '[]'::jsonb)
-    into v_unl from public.ia_cases c where c.member_id is null;
+    into v_unl from public.ia_cases c where c.member_id is null and public.can_see_case(c.id);
 
   return jsonb_build_object('joined', v_p.created_at, 'votes', v_votes, 'cases', v_cases,
                             'suggestions', v_sugg, 'unlinked', v_unl);
@@ -1928,6 +1970,7 @@ declare v_name text;
 begin
   if not public.is_admin() then raise exception 'Only an administrator can link IA cases to members.'; end if;
   if p_member is not null and not exists (select 1 from public.profiles where id = p_member) then raise exception 'Member not found.'; end if;
+  if not public.can_see_case(p_case) then raise exception 'IA case not found.'; end if;
   update public.ia_cases set member_id = p_member where id = p_case returning member_name into v_name;
   if v_name is null then raise exception 'IA case not found.'; end if;
   perform public.log_action(case when p_member is null then 'ia.unlinked' else 'ia.linked' end,

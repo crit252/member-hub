@@ -415,3 +415,4 @@ mark { background: color-mix(in srgb, var(--gold) 45%, transparent); color: inhe
 .bc-tabs .pip { position: static; display: inline-block; margin-left: 4px; }
 .secret-seal.exec { border-color: var(--gold); }
 .exec-tag { font-size: 10px; padding: 1px 6px; vertical-align: 1px; }
+.badge.b-exec { background: #3b2a6b; color: #fff; }

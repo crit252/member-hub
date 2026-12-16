@@ -159,6 +159,7 @@ const isAdmin = () => me()?.role === "admin";
 const isBoard = () => ["board", "admin"].includes(me()?.role);
 const execT = t => ["president", "vice president", "secretary", "treasurer", "secretary treasurer"].includes((t || "").replace(/[^A-Za-z]+/g, " ").trim().toLowerCase());
 const isExec = () => isBoard() && execT(me()?.title);
+const seeCase = c => !c.exec_only || isExec() || c.rep_id === db.me || c.created_by === db.me || (db.iaReq || []).some(r => r.case_id === c.id && r.user_id === db.me);
 const need = (ok, msg) => { if (!ok) throw new Error(msg); };
 const status = p => (p.closed_early_at || new Date(p.closes_at) <= new Date()) ? "closed" : (new Date(p.opens_at) > new Date() ? "upcoming" : "open");
 const log = (action, details) => db.audit.unshift({ id: Date.now(), at: now(), actor_id: db.me, action, details });
@@ -497,10 +498,10 @@ export const api = {
   },
   // DEMO discipline records: invented examples, kept in this browser only.
   discipline: {
-    async list() { need(isBoard(), "Board members only."); return wait([...(db.ia || (db.ia = demoCases()))].sort((a, b) => (b.case_date || "").localeCompare(a.case_date || ""))); },
+    async list() { need(isBoard(), "Board members only."); return wait([...(db.ia || (db.ia = demoCases()))].filter(seeCase).sort((a, b) => (b.case_date || "").localeCompare(a.case_date || ""))); },
     async get(id) {
       need(isBoard(), "Board members only."); db.ia ||= demoCases();
-      return wait({ case: db.ia.find(c => c.id === id) || null, notes: (db.iaNotes || []).filter(n => n.case_id === id), files: (db.iaFiles || []).filter(f => f.case_id === id),
+      return wait({ case: db.ia.find(c => c.id === id && seeCase(c)) || null, notes: (db.iaNotes || []).filter(n => n.case_id === id), files: (db.iaFiles || []).filter(f => f.case_id === id),
         history: (db.iaHist || []).filter(h => h.case_id === id).sort((a, b) => b.at.localeCompare(a.at)), requests: (db.iaReq || []).filter(r => r.case_id === id) });
     },
     async save(id, f) {
@@ -519,7 +520,7 @@ export const api = {
     async requestRep(id, users) {
       need(isBoard(), "Board members only."); db.iaReq ||= []; const c = db.ia.find(x => x.id === id); need(!c.rep_id, "This IA already has a rep.");
       let n = 0;
-      db.profiles.filter(p => ["board", "admin"].includes(p.role) && p.active !== false && p.id !== db.me && (!users?.length || users.includes(p.id))).forEach(p => {
+      db.profiles.filter(p => ["board", "admin"].includes(p.role) && p.active !== false && p.id !== db.me && (!users?.length || users.includes(p.id)) && (users?.length || !c.exec_only || execT(p.title))).forEach(p => {
         if (!db.iaReq.some(r => r.case_id === id && r.user_id === p.id)) { db.iaReq.push({ case_id: id, user_id: p.id, response: "pending", asked_at: now() }); n++; } });
       Object.assign(c, { coverage: "requested", coverage_requested_by: db.me, coverage_requested_at: now() });
       (db.iaHist ||= []).push({ case_id: id, at: now(), actor_id: db.me, action: "rep_requested", changes: { asked: n, whole_board: !users?.length } }); save(); return n;

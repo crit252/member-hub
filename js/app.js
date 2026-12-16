@@ -2016,11 +2016,11 @@ async function answerRep(caseId, accept, btn) {
   else toast("Got it. Thanks for answering.");
   render();
 }
-function askModal(caseId, alreadyAsked = []) {
+function askModal(caseId, alreadyAsked = [], execOnly = false) {
   const people = boardPeople().filter(p => !alreadyAsked.includes(p.id));
   modal(html`<h2>Who should cover this IA?</h2>
     <p class="small muted">They get a notification with the date, time and nature (not the member's name). The first to tap <b>I can cover</b> becomes the rep.</p>
-    <label class="check"><input type="radio" name="who" value="all" checked> Ask the whole board</label>
+    <label class="check"><input type="radio" name="who" value="all" checked> ${execOnly ? "Ask the whole executive board" : "Ask the whole board"}</label>
     <label class="check"><input type="radio" name="who" value="some"> Ask specific board members</label>
     <div id="pick" style="display:none;margin-left:8px">${people.length ? people.map(p => html`<label class="check"><input type="checkbox" value="${p.id}"> ${p.full_name}</label>`) : html`<p class="small muted">Everyone on the board has already been asked.</p>`}</div>
     <div class="btn-row" style="margin-top:12px"><button class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary" id="askGo">Send request</button></div>`,
@@ -2063,7 +2063,7 @@ async function viewDiscipline() {
       <input type="search" id="dq" placeholder="Search name, IA #, nature, rep…" value="${discQuery}" style="margin:12px 0 8px">
       <div class="seg">${[["open", "Open"], ["closed", "Closed"], ["all", "All"]].map(([k, l]) => html`<button data-f="${k}" class="${discFilter === k ? "on" : ""}">${l} (${count(k)})</button>`)}</div>
       ${list.length ? list.map(c => html`<a class="card" href="#/discipline/${c.id}" style="display:block;color:inherit;text-decoration:none">
-          <div class="meta"><span class="badge ${c.status === "open" ? "b-open" : "b-closed"}">${c.status === "open" ? "Open" : "Closed"}</span>${c.grievance_filed ? html`<span class="badge b-gold">Grievance</span>` : ""}${!c.rep_id && c.coverage === "requested" ? html`<span class="badge b-rejected">Needs a rep</span>` : ""}<span>${caseDate(c.case_date)}</span></div>
+          <div class="meta"><span class="badge ${c.status === "open" ? "b-open" : "b-closed"}">${c.status === "open" ? "Open" : "Closed"}</span>${c.exec_only ? html`<span class="badge b-exec">🔒 Exec only</span>` : ""}${c.grievance_filed ? html`<span class="badge b-gold">Grievance</span>` : ""}${!c.rep_id && c.coverage === "requested" ? html`<span class="badge b-rejected">Needs a rep</span>` : ""}<span>${caseDate(c.case_date)}</span></div>
           <h3 style="margin:6px 0 2px">${c.member_name}</h3>${c.interview_at && new Date(c.interview_at) > new Date() ? html`<div class="small">Interview ${iaWhen(c.interview_at)}</div>` : ""}
           <div class="small">${c.ia_number ? html`<b>${c.ia_number}</b> · ` : ""}${c.nature || "No nature entered"}</div>
           <div class="small muted">Rep: ${c.rep_name || "—"}${c.punishment ? " · " + c.punishment : ""}</div></a>`)
@@ -2108,7 +2108,7 @@ async function viewCaseForm(id) {
       <input id="crn" placeholder="Rep's name" value="${other ? c.rep_name : ""}" style="${other ? "" : "display:none"}">
       <div id="askBox" class="card" style="${askSel && c.coverage !== "requested" ? "" : "display:none"};margin-top:8px;background:var(--bg)">
         <b class="small">Who should be asked? Pick one or more.</b>
-        <label class="check" style="font-weight:700"><input type="checkbox" id="call"> Entire board</label>
+        <label class="check" style="font-weight:700"><input type="checkbox" id="call"> <span id="callLbl">${c.exec_only ? "Entire executive board" : "Entire board"}</span></label>
         <div id="cpick" style="margin-left:8px">${boardPeople().map(p => html`<label class="check"><input type="checkbox" value="${p.id}"> ${p.full_name}${p.title ? " – " + p.title : ""}</label>`)}</div>
         ${boardPeople().length ? "" : html`<p class="small muted">No other board members have joined the app yet.</p>`}
         <p class="hint" style="margin:4px 0 0">Leave everyone unchecked to save the case without asking anyone yet. Board members get a notification with the date, time and nature, not the member's name. The first to accept becomes the rep.</p></div>
@@ -2117,6 +2117,8 @@ async function viewCaseForm(id) {
       <label for="cd2">Disposition</label><input id="cd2" value="${c.disposition || ""}" placeholder="e.g. Responsible, Not responsible, Unfounded, Exonerated">
       <label for="cp">Punishment</label><input id="cp" value="${c.punishment || ""}" placeholder="e.g. Written reprimand, 1-day suspension (blank if pending)">
       <label for="cx">Narrative: what happened</label><textarea id="cx" style="min-height:200px">${c.narrative || ""}</textarea>
+      ${isExec() ? html`<label class="check" style="font-weight:700"><input type="checkbox" id="cexec" ${c.exec_only ? "checked" : ""}> 🔒 Executive board only</label>
+      <p class="hint" style="margin:0 0 6px">Only the President, Vice President, Secretary and Treasurer can see this case, plus the rep and anyone asked to cover it. Other board members won't see it anywhere in the app.</p>` : ""}
       <label for="cs">Status</label><select id="cs"><option value="open" ${c.status === "open" ? "selected" : ""}>Open</option><option value="closed" ${c.status === "closed" ? "selected" : ""}>Closed</option></select>
       <label class="check"><input type="checkbox" id="cg" ${c.grievance_filed ? "checked" : ""}> Grievance / appeal filed</label>
       <div id="gbox" style="${c.grievance_filed ? "" : "display:none"}"><label for="cgn">Grievance number</label><input id="cgn" value="${c.grievance_number || ""}">
@@ -2127,6 +2129,7 @@ async function viewCaseForm(id) {
       const askBox = $("#askBox", root);
       cr.onchange = () => { crn.style.display = cr.value ? "none" : ""; if (!cr.value) crn.focus(); askBox.style.display = cr.value === "__ask" && c.coverage !== "requested" ? "" : "none"; };
       const picks = $$("#cpick input", root), all = $("#call", root);
+      $("#cexec", root)?.addEventListener("change", e => { $("#callLbl", root).textContent = e.target.checked ? "Entire executive board" : "Entire board"; });
       all.onchange = () => picks.forEach(x => x.checked = all.checked);
       picks.forEach(x => x.onchange = () => { all.checked = picks.length > 0 && picks.every(y => y.checked); });
       $("#cg", root).onchange = e => $("#gbox", root).style.display = e.target.checked ? "" : "none";
@@ -2140,6 +2143,7 @@ async function viewCaseForm(id) {
           interview_at: $("#civ", root).value ? new Date($("#civ", root).value).toISOString() : null, interview_location: $("#cil", root).value.trim() || null,
           nature: $("#cn", root).value.trim() || null, disposition: $("#cd2", root).value.trim() || null, punishment: $("#cp", root).value.trim() || null, narrative: $("#cx", root).value.trim() || null,
           status: $("#cs", root).value, grievance_filed: g, grievance_number: g ? $("#cgn", root).value.trim() || null : null, grievance_outcome: g ? $("#cgo", root).value.trim() || null : null };
+        if (isExec()) f.exec_only = $("#cexec", root).checked;
         const asking = cr.value === "__ask" && askBox.style.display !== "none";
         const chosen = asking ? picks.filter(x => x.checked).map(x => x.value) : [];
         const who = !chosen.length ? "none" : chosen.length === picks.length ? "all" : "some";
@@ -2168,7 +2172,7 @@ async function viewCase(id) {
   return {
     title: c.ia_number || "IA case", back: true,
     body: html`${confidential}
-      <div class="meta"><span class="badge ${c.status === "open" ? "b-open" : "b-closed"}">${c.status === "open" ? "Open" : "Closed"}</span>${c.grievance_filed ? html`<span class="badge b-gold">Grievance filed</span>` : ""}</div>
+      <div class="meta"><span class="badge ${c.status === "open" ? "b-open" : "b-closed"}">${c.status === "open" ? "Open" : "Closed"}</span>${c.exec_only ? html`<span class="badge b-exec">🔒 Executive board only</span>` : ""}${c.grievance_filed ? html`<span class="badge b-gold">Grievance filed</span>` : ""}</div>
       <div class="row" style="justify-content:space-between;align-items:flex-start;gap:10px"><h1 style="margin:0">${c.member_name}</h1>${can ? html`<a class="btn btn-sm btn-primary" href="#/discipline/${c.id}/edit" style="flex:none">${I.edit || "✏️"} Edit</a>` : ""}</div>
       ${coveragePanel(c, d.requests || [])}
       <div class="card"><table class="simple">${row("case_date", caseDate(c.case_date))}${row("interview_at", c.interview_at ? iaWhen(c.interview_at) : "")}${row("interview_location", c.interview_location)}${row("ia_number", c.ia_number)}${row("ia_administrator", c.ia_administrator)}${row("rep_name", c.rep_name)}${row("nature", c.nature)}${row("disposition", c.disposition)}${row("punishment", c.punishment || (c.status === "open" ? "Pending" : ""))}</table></div>
@@ -2191,7 +2195,7 @@ async function viewCase(id) {
     mount(root) {
       $("#canCover", root)?.addEventListener("click", e => answerRep(c.id, true, e.currentTarget));
       $("#cantCover", root)?.addEventListener("click", e => answerRep(c.id, false, e.currentTarget));
-      $("#askMore", root)?.addEventListener("click", () => askModal(c.id, (d.requests || []).map(r => r.user_id)));
+      $("#askMore", root)?.addEventListener("click", () => askModal(c.id, (d.requests || []).map(r => r.user_id), !!c.exec_only));
       $("#nf", root)?.addEventListener("submit", async e => { e.preventDefault(); await busy(e.submitter, () => api.discipline.addNote(c.id, $("#nt", root).value.trim())); toast("Note added"); render(); });
       $$("[data-open]", root).forEach(b => b.onclick = async () => { const f = d.files.find(x => String(x.id) === b.dataset.open); const url = await busy(b, () => api.discipline.fileUrl(f)); window.open(url, "_blank", "noopener"); });
       $$("[data-rm]", root).forEach(b => b.onclick = async () => { const f = d.files.find(x => String(x.id) === b.dataset.rm); if (!await confirmBox("Remove this file?", f.name + " will be deleted. The case history records that it was removed.", "Remove", true)) return; await api.discipline.removeFile(f); toast("File removed"); render(); });
