@@ -142,7 +142,20 @@ const app = document.getElementById("app");
 document.title = C.appName;
 
 async function boot() {
-  if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+  if ("serviceWorker" in navigator) {
+    const hadController = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.register("sw.js").then(reg => {
+      // Look for a new release whenever the app is brought back to the screen.
+      document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") reg.update().catch(() => {}); });
+    }).catch(() => {});
+    // A new release took over: reload, unless the person is in the middle of typing.
+    navigator.serviceWorker.addEventListener("controllerchange", () => {
+      if (!hadController) return;
+      const typing = document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName) && document.activeElement.value;
+      if (typing || $(".modal")) { toast("The app was updated. It will refresh the next time you open it."); document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") location.reload(); }, { once: true }); }
+      else location.reload();
+    });
+  }
   const linkErr = /error_code=otp_expired|error=access_denied/.test(location.hash);
   const voteId = new URLSearchParams(location.search).get("vote");
   const joinCode = (new URLSearchParams(location.search).get("join") || "").trim().toUpperCase();
