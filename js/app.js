@@ -984,12 +984,17 @@ async function viewAskLog() {
 }
 
 async function viewAskSetup() {
-  if (!isAdmin()) return adminOnly("Documents setup");
+  if (!isAdmin()) return adminOnly("Documents");
   const [counts, settings] = await Promise.all([api.ask.counts(), api.ask.settings()]);
   const total = docTotal(counts);
   return {
-    title: "Documents setup", back: true,
-    body: html`<div class="card"><h2>Documents loaded</h2>
+    title: "Documents", back: true,
+    body: html`<p class="muted" style="margin-top:0">Everything members see under <b>Contract &amp; documents</b> is managed here.</p>
+      <div class="card"><h2>1. Uploaded files</h2>
+        <p class="small muted">Meeting minutes, signed letters, forms and other PDFs. Members see them under Contract &amp; documents → Other files.</p>
+        <a class="btn btn-primary btn-block" href="#/docs">Add or remove files</a></div>
+      <div class="card"><h2>2. Contract, HR Manual, policy, By-Laws &amp; seniority</h2>
+        <p class="small muted">The searchable text behind the readers and the free document search. Only reload it when one of these documents changes.</p>
         <table class="simple"><tr><td>FOPLC contract (CBA)</td><td><b>${counts.CBA || 0}</b> sections</td></tr><tr><td>Kent County HR Manual</td><td><b>${counts.HR || 0}</b> sections</td></tr><tr><td>KCSO Policy &amp; Procedure</td><td><b>${counts.KCSO || 0}</b> sections</td></tr><tr><td>Union By-Laws</td><td><b>${counts.Bylaws || 0}</b> sections</td></tr><tr><td>Seniority lists</td><td><b>${counts.Seniority || 0}</b> sections</td></tr></table>
         <label for="df">${total ? "Replace documents" : "Load documents"}: choose the <i>FOPLC-documents-for-Ask-the-Contract.json</i> file</label>
         <input id="df" type="file" accept=".json,application/json">
@@ -1717,7 +1722,7 @@ async function viewLibrary(src) {
         ${toc.length ? html`<div class="section-title"><h2>Contents</h2><span class="small muted">${groups.length} ${src === "CBA" ? "articles" : src === "KCSO" ? "policies" : src === "HR" ? "sections" : "items"}</span></div>
           ${src === "KCSO" ? chapters.map(ch => html`<details class="card lib-ch"><summary><b>Chapter ${ch}</b> <span class="muted small">· ${groups.filter(g => g.chapter === ch).length} policies</span></summary><div class="list">${groups.filter(g => g.chapter === ch).map(row)}</div></details>`)
             : html`<div class="card list">${groups.map(row)}</div>`}`
-          : html`<div class="empty">This document hasn't been loaded yet.${isAdmin() ? html`<br><span class="small">Load it from Admin panel → Documents setup.</span>` : ""}</div>`}
+          : html`<div class="empty">This document hasn't been loaded yet.${isAdmin() ? html`<br><span class="small">Load it from Admin panel → Documents.</span>` : ""}</div>`}
       </div>
       <p class="small muted" style="margin:12px 2px">For reference only. If this differs from the signed original, the signed original controls.</p>`,
     mount(root) { bindLibSearch(root, src); }
@@ -2569,9 +2574,8 @@ async function viewAdmin() {
         ${tile("#/admin/invites", I.key, "Invite a member", `${invites.filter(i => !i.used_by && !i.revoked).length} unused · ${invites.filter(i => i.used_by).length} used`)}
         ${tile("#/admin/members", I.people, "Members & roles", `${members.filter(m => m.active).length} active members`)}
         ${tile("#/votes/new", I.vote, "Create a vote", "Motions, bylaw changes, surveys")}
-        ${tile("#/docs", I.doc, "Manage documents", "Upload contract, bylaws, minutes")}
         ${tile("#/directory", I.user, "Board directory", "Who's on the board and how to reach them")}
-        ${tile("#/admin/ask", I.doc, "Documents setup", "Load the contract, HR, KCSO policy, By-Laws & seniority")}
+        ${tile("#/admin/ask", I.doc, "Documents", "Upload files and load the contract, HR, policy, By-Laws & seniority")}
         ${tile("#/admin/audit", I.shield, "Audit log", "Permanent record of admin actions")}
         ${tile("#/admin/push", I.bell, "Notifications setup", C.vapidPublicKey ? "Configured" : "Not set up yet")}
       </div>
