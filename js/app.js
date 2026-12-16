@@ -447,7 +447,7 @@ async function viewHome() {
             <span class="row" style="gap:12px"><a href="#/boardchat/new" class="small">+ New topic</a><a href="#/boardchat" class="small">See all ›</a></span></div>
           ${chat.length ? chat.map(t => html`<a class="bz-msg ${chatUnread(t) ? "unread" : ""}" href="#/boardchat/${t.id}">
               <span class="dot"></span>
-              <span class="grow"><b>${t.audience === "exec" ? html`<span class="badge b-gold exec-tag">Exec</span> ` : ""}${t.title}</b><span class="snip">${t.last ? (t.last.author_id === S.me.id ? "You" : firstName({ full_name: nameOf(t.last.author_id) })) + ": " + (t.last.poll_options ? "📊 " : "") + t.last.body.replace(/\s+/g, " ").slice(0, 90) : "No messages yet"}</span></span>
+              <span class="grow"><b>${t.audience === "exec" ? html`<span class="badge b-exec exec-tag">🔒 Exec</span> ` : ""}${t.title}</b><span class="snip">${t.last ? (t.last.author_id === S.me.id ? "You" : firstName({ full_name: nameOf(t.last.author_id) })) + ": " + (t.last.poll_options ? "📊 " : "") + t.last.body.replace(/\s+/g, " ").slice(0, 90) : "No messages yet"}</span></span>
               <span class="when">${ago(t.last_activity_at)}</span></a>`)
             : html`<a class="bz-msg" href="#/boardchat/new"><span class="grow snip">No board conversations yet. Tap to start one.</span></a>`}
         </div>
@@ -696,6 +696,7 @@ async function boardRecipients() {
   const list = await api.board.list().catch(() => []);
   return list.filter(b => b.profile_id && b.profile_id !== S.me.id && ["board", "admin"].includes(S.names.get(b.profile_id)?.role ?? "board"));
 }
+const execBadge = (txt = "🔒 Executive board only") => html`<span class="badge b-exec">${txt}</span>`;
 function toLabel(t) {
   if (t.to_exec) return "To: executive board";
   if (!t.to_user) return "To: entire board";
@@ -709,12 +710,12 @@ async function viewThreads() {
   if (isBoard()) list = threadFilter === "waiting" ? all.filter(t => t.awaiting_board && t.status === "open") : threadFilter === "mine" ? all.filter(t => t.member_id === S.me.id) : threadFilter === "closed" ? all.filter(t => t.status === "closed") : all;
   return {
     body: html`
-${isBoard() ? html`<h1 style="margin:4px 0 10px">Member messages</h1>` : html`<div class="card"><div class="row"><div class="icon-bubble">${I.lock}</div><div class="grow"><b>Private line to the board</b><div class="small muted">Ask a question or raise a concern. Send it to the whole board, or to one board member by name. Other members can't see your messages.</div></div></div>
+${isBoard() ? html`<h1 style="margin:4px 0 10px">Member messages</h1>` : html`<div class="card"><div class="row"><div class="icon-bubble">${I.lock}</div><div class="grow"><b>Private line to the board</b><div class="small muted">Ask a question or raise a concern. Send it to the whole board, the executive board, or one board member by name. Other members can't see your messages.</div></div></div>
       <button class="btn btn-primary btn-block" style="margin-top:12px" id="newT">+ New message to the board</button></div>`}
       ${isBoard() ? html`<div class="seg">${[["waiting", "Needs reply"], ["all", "All"], ["mine", "My own"], ["closed", "Closed"]].map(([k, l]) => html`<button data-f="${k}" class="${threadFilter === k ? "on" : ""}">${l}</button>`)}</div>` : html`<div class="section-title"><h2>Your conversations</h2></div>`}
       ${list.length ? html`<div class="card list">${list.map(t => html`<a class="item" href="#/board/${t.id}">
           <div class="grow"><div style="font-weight:700">${t.subject}</div>
-          <div class="small muted">${isBoard() ? html`${nameOf(t.member_id)} · ` : ""}${toLabel(t)} · ${ago(t.last_activity_at)}</div></div>
+          <div class="small muted">${isBoard() ? html`${nameOf(t.member_id)} · ` : ""}${t.to_exec ? execBadge("🔒 Executive board") : toLabel(t)} · ${ago(t.last_activity_at)}</div></div>
           ${isBoard() && t.to_user === S.me.id ? html`<span class="badge b-gold">To you</span>` : ""}
           ${t.status === "closed" ? html`<span class="badge b-closed">Closed</span>` : t.awaiting_board ? html`<span class="badge b-pending">${isBoard() ? "Needs reply" : "Sent"}</span>` : html`<span class="badge b-open">${isBoard() ? "Answered" : "New reply"}</span>`}${I.chev}</a>`)}</div>`
         : html`<div class="empty">${isBoard() && threadFilter === "waiting" ? "All caught up. No messages waiting." : "No conversations yet."}</div>`}`,
@@ -731,7 +732,7 @@ async function viewThread(id) {
   const boardTag = sid => ["board", "admin"].includes(S.names.get(sid)?.role) ? html` <span class="badge b-gold" style="font-size:.6rem">${S.names.get(sid)?.title || "Board"}</span>` : "";
   return {
     title: t.subject, back: true,
-    body: html`<div class="meta">${t.status === "closed" ? html`<span class="badge b-closed">Closed</span>` : html`<span class="badge b-open">Open</span>`}${isBoard() ? html`<span>Started by <b>${nameOf(t.member_id)}</b></span>` : ""}<span>${I.lock} ${toLabel(t)}</span></div>
+    body: html`<div class="meta">${t.status === "closed" ? html`<span class="badge b-closed">Closed</span>` : html`<span class="badge b-open">Open</span>`}${isBoard() ? html`<span>Started by <b>${nameOf(t.member_id)}</b></span>` : ""}${t.to_exec ? execBadge() : html`<span>${I.lock} ${toLabel(t)}</span>`}</div>
       <div class="chat">${messages.map(m => html`<div class="bubble ${m.sender_id === S.me.id ? "mine" : ""}"><div class="who">${m.sender_id === S.me.id ? "You" : nameOf(m.sender_id)}${m.sender_id === S.me.id ? "" : boardTag(m.sender_id)}</div>${text(m.body)}<div class="when">${fmtDate(m.created_at)}</div></div>`)}</div>
       ${t.status === "open" ? html`<form class="composer" id="rf"><textarea id="rb" placeholder="Write a reply…" required></textarea><button class="btn btn-primary btn-sm" style="min-height:44px">Send</button></form>` : html`<p class="center muted small">This conversation is closed.</p>`}
       <div class="center" style="margin-top:14px"><button class="btn btn-sm btn-ghost" id="st">${t.status === "open" ? "Mark as resolved / close" : "Reopen conversation"}</button></div>`,
@@ -1473,7 +1474,7 @@ async function newBoardMessage(subject = "") {
           <div class="btn-row" style="margin-top:12px"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary">Send</button></div></form>`,
         (m, close) => {
           const to = $("#to", m);
-          to.onchange = () => { $("#toHint", m).textContent = to.value === "exec" ? "Only the President, Vice President, Secretary and Treasurer will see this." : to.value ? `Only ${to.selectedOptions[0].textContent.split(" – ")[0]} will see this.` : "Every board member will see this."; };
+          to.onchange = () => { $("#toHint", m).classList.toggle("exec-note", to.value === "exec"); $("#toHint", m).textContent = to.value === "exec" ? "Only the President, Vice President, Secretary and Treasurer will see this." : to.value ? `Only ${to.selectedOptions[0].textContent.split(" – ")[0]} will see this.` : "Every board member will see this."; };
           $("#f", m).onsubmit = async e => {
             e.preventDefault();
             const id = await busy(e.submitter, () => api.threads.create($("#s", m).value.trim(), $("#b", m).value.trim(), to.value || null));
@@ -2118,7 +2119,7 @@ async function viewCaseForm(id) {
       <label for="cp">Punishment</label><input id="cp" value="${c.punishment || ""}" placeholder="e.g. Written reprimand, 1-day suspension (blank if pending)">
       <label for="cx">Narrative: what happened</label><textarea id="cx" style="min-height:200px">${c.narrative || ""}</textarea>
       ${isExec() ? html`<label class="check" style="font-weight:700"><input type="checkbox" id="cexec" ${c.exec_only ? "checked" : ""}> 🔒 Executive board only</label>
-      <p class="hint" style="margin:0 0 6px">Only the President, Vice President, Secretary and Treasurer can see this case, plus the rep and anyone asked to cover it. Other board members won't see it anywhere in the app.</p>` : ""}
+      <p class="hint exec-note" style="margin:0 0 6px">Only the President, Vice President, Secretary and Treasurer can see this case, plus the rep and anyone asked to cover it. Other board members won't see it anywhere in the app.</p>` : ""}
       <label for="cs">Status</label><select id="cs"><option value="open" ${c.status === "open" ? "selected" : ""}>Open</option><option value="closed" ${c.status === "closed" ? "selected" : ""}>Closed</option></select>
       <label class="check"><input type="checkbox" id="cg" ${c.grievance_filed ? "checked" : ""}> Grievance / appeal filed</label>
       <div id="gbox" style="${c.grievance_filed ? "" : "display:none"}"><label for="cgn">Grievance number</label><input id="cgn" value="${c.grievance_number || ""}">
@@ -2277,7 +2278,7 @@ async function viewBoardChat(startNew) {
         : html`<div class="secret-seal">${I.lock}<div><b>Board members and administrators only.</b> Everything here is visible to the whole board.</div></div>`}
       <button class="btn btn-primary btn-block" id="newT" style="margin:12px 0">+ Start a new ${tab === "exec" ? "executive board " : ""}topic</button>
       ${topics.length ? html`<div class="card list">${topics.map(t => html`<a class="item bc-topic ${unread(t) ? "unread" : ""}" href="#/boardchat/${t.id}">
-          <div class="grow"><b>${t.title}</b>${t.muted ? html` <span class="badge b-closed">Muted</span>` : ""}
+          <div class="grow"><b>${t.title}</b>${t.audience === "exec" ? html` ${execBadge("🔒 Exec")}` : ""}${t.muted ? html` <span class="badge b-closed">Muted</span>` : ""}
             <div class="small muted">${t.message_count} message${t.message_count === 1 ? "" : "s"} · ${t.last_message_by ? nameOf(t.last_message_by) + " · " : ""}${ago(t.last_activity_at)}</div></div>
           ${unread(t) ? html`<span class="badge b-rejected">New</span>` : ""}${I.chev}</a>`)}</div>`
         : html`<div class="empty">${tab === "exec" ? "No executive board topics yet." : "No topics yet. Start one for anything the board needs to discuss, like a meeting agenda or a member issue."}</div>`}`,
@@ -2288,11 +2289,11 @@ async function viewBoardChat(startNew) {
           ${exec ? html`<label>Who can see it</label><div class="seg" id="aud"><button type="button" data-aud="board" class="${tab === "board" ? "on" : ""}">Whole board</button><button type="button" data-aud="exec" class="${tab === "exec" ? "on" : ""}">Executive board only</button></div>` : ""}
           <label for="tt">Topic</label><input id="tt" required maxlength="200" placeholder="e.g. January meeting agenda">
           <label for="tb">First message</label><textarea id="tb" required maxlength="5000" placeholder="What does the board need to know or decide?"></textarea>
-          <div class="hint" id="audHint">${tab === "exec" ? "Only the executive board can see this, and they get a notification." : "The whole board can see this and gets a notification."}</div>
+          <div class="hint ${tab === "exec" ? "exec-note" : ""}" id="audHint">${tab === "exec" ? "Only the executive board can see this, and they get a notification." : "The whole board can see this and gets a notification."}</div>
           <div class="btn-row" style="margin-top:12px"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary">Post</button></div></form>`,
         (m, close) => { let aud = tab;
           $$("[data-aud]", m).forEach(b => b.onclick = () => { aud = b.dataset.aud; $$("[data-aud]", m).forEach(x => x.classList.toggle("on", x === b));
-            $("#audHint", m).textContent = aud === "exec" ? "Only the executive board can see this, and they get a notification." : "The whole board can see this and gets a notification."; });
+            $("#audHint", m).classList.toggle("exec-note", aud === "exec"); $("#audHint", m).textContent = aud === "exec" ? "Only the executive board can see this, and they get a notification." : "The whole board can see this and gets a notification."; });
           $("#f", m).onsubmit = async e => {
           e.preventDefault();
           const r = await busy(e.submitter, () => api.boardChat.create($("#tt", m).value.trim(), $("#tb", m).value.trim(), exec ? aud : "board"));
