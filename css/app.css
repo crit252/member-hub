@@ -497,3 +497,11 @@ input[type="date"]::-webkit-date-and-time-value, input[type="datetime-local"]::-
 .aud-opt b { display: block; font-size: 1.05rem; margin-bottom: 2px; }
 .aud-opt:hover, .aud-opt:focus-visible { border-color: var(--gold); }
 .aud-ico { font-size: 1.8rem; line-height: 1; }
+
+/* Guides: "say this" card */
+.say-card { background: var(--navy); color: #fff; border-radius: 16px; padding: 16px 18px; margin: 0 0 16px; border-left: 6px solid var(--gold); }
+.say-head { font-size: .8rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--gold); margin-bottom: 8px; }
+.say-line { font-size: 1.35rem; font-weight: 800; line-height: 1.25; padding: 6px 0; }
+.say-line + .say-line { border-top: 1px solid rgba(255,255,255,.15); }
+.say-card .say-note { font-size: .9rem; opacity: .85; margin-top: 8px; }
+@media (prefers-color-scheme: dark) { .say-card { background: #1b2f52; } }

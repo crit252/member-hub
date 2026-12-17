@@ -1854,17 +1854,20 @@ function resourceForm(r = {}, cats = []) {
   });
 }
 // ---------- WHAT DO I DO NOW? ----------
-// Guide text uses a tiny format: "## Heading", "> Important", "1. Step", "- Bullet", "**bold**".
+// Guide text uses a tiny format: "## Heading", "> Important", "1. Step", "- Bullet", "**bold**",
+// and a "say this" card: "!!# Card heading" followed by "!! Statement" lines.
 function guideHtml(src) {
   const inline = t => esc(t).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/(^|[^\w*])\*(?!\s)([^*]+?)\*(?!\w)/g, "$1<i>$2</i>")
     .replace(/\(((?:CBA|KCSO)[^)]*)\)/g, '<span class="cite">($1)</span>');
   const out = []; let list = null;
-  const close = () => { if (list) { out.push(`</${list}>`); list = null; } };
+  const close = () => { if (list === "say") out.push(`</div>`); else if (list) out.push(`</${list}>`); list = null; };
   for (const rawLine of String(src || "").split("\n")) {
     const line = rawLine.replace(/\s+$/, "");
     let m;
     if (!line.trim()) { close(); continue; }
-    if ((m = line.match(/^##\s+(.*)/))) { close(); out.push(`<h3>${inline(m[1])}</h3>`); }
+    if ((m = line.match(/^!!#\s*(.*)/))) { close(); out.push(`<div class="say-card"><div class="say-head">${inline(m[1])}</div>`); list = "say"; }
+    else if ((m = line.match(/^!!\s+(.*)/))) { if (list !== "say") { close(); out.push(`<div class="say-card">`); list = "say"; } out.push(`<div class="say-line">${inline(m[1])}</div>`); }
+    else if ((m = line.match(/^##\s+(.*)/))) { close(); out.push(`<h3>${inline(m[1])}</h3>`); }
     else if ((m = line.match(/^>\s?(.*)/))) { close(); out.push(`<div class="guide-callout">${inline(m[1])}</div>`); }
     else if ((m = line.match(/^\d+[.)]\s+(.*)/))) { if (list !== "ol") { close(); out.push("<ol>"); list = "ol"; } out.push(`<li>${inline(m[1])}</li>`); }
     else if ((m = line.match(/^(\s*)[-•]\s+(.*)/))) { if (list !== "ul") { close(); out.push("<ul>"); list = "ul"; } out.push(`<li${m[1].length ? ' class="sub"' : ""}>${inline(m[2])}</li>`); }
@@ -1926,7 +1929,7 @@ function guideForm(g) {
         <div class="grow"><label for="gt">Title</label><input id="gt" required maxlength="200" value="${g.title || ""}" placeholder="e.g. I was in a crash"></div></div>
       <label for="gs">One-line summary</label><input id="gs" maxlength="300" value="${g.summary || ""}">
       <label for="gb">Guide text</label><textarea id="gb" style="min-height:300px;font-family:ui-monospace,Menlo,monospace;font-size:13px">${g.body || ""}</textarea>
-      <p class="hint">Formatting: start a line with <b>##</b> for a heading, <b>&gt;</b> for an important box, <b>1.</b> for numbered steps, <b>-</b> for bullets. Put <b>**two stars**</b> around bold words.</p>
+      <p class="hint">Formatting: start a line with <b>##</b> for a heading, <b>&gt;</b> for an important box, <b>1.</b> for numbered steps, <b>-</b> for bullets. Put <b>**two stars**</b> around bold words. For a dark "say this" box, start with <b>!!#</b> and a heading, then <b>!!</b> before each line to say.</p>
       <label for="go">Order in the list (1 = top)</label><input id="go" type="number" min="1" value="${g.sort_order || 100}">
       <div class="btn-row" style="margin-top:12px"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary">Save</button></div></form>`,
     (m, close) => $("#gf", m).onsubmit = async e => {

@@ -1693,7 +1693,12 @@ drop trigger if exists guides_track_del on public.guides;
 create trigger guides_track before insert or update on public.guides for each row execute function public.guides_track();
 create trigger guides_track_del after delete on public.guides for each row execute function public.guides_track();
 
-insert into public.guides(slug, title, summary, icon, body, sort_order) values ($g$critical-incident$g$, $g$Officer-involved shooting or critical incident$g$, $g$You used deadly force, fired your weapon, or were in a use of force that caused death or serious injury.$g$, $g$🚨$g$, $g$> Breathe. You are not alone. The union, a companion deputy and the Peer Support Team are there for you. Call the union as soon as you can.
+insert into public.guides(slug, title, summary, icon, body, sort_order) values ($g$critical-incident$g$, $g$Officer-involved shooting or critical incident$g$, $g$You used deadly force, fired your weapon, or were in a use of force that caused death or serious injury.$g$, $g$🚨$g$, $g$!!# Tell command when they arrive
+!! I'm OK.
+!! I want a lawyer.
+!! I want my union rep.
+
+> Breathe. You are not alone. The union, a companion deputy and the Peer Support Team are there for you. Call the union as soon as you can.
 
 ## Right now, at the scene
 1. Make the scene safe, secure any suspects, and get medical aid to anyone hurt once it's safe to do so. (KCSO Policy 4.5.5 §IV.C)
