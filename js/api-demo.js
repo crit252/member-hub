@@ -270,6 +270,18 @@ export const api = {
     async setPinned(id, pinned) { db.announcements.find(a => a.id === id).pinned = pinned; save(); }
   },
 
+  bargain: {
+    _d() { db.bargain ||= []; db.bargainAgrees ||= []; return db; },
+    _n(id) { return db.bargainAgrees.filter(a => a.s === id).length; },
+    async list() { this._d(); return wait(db.bargain.filter(x => x.status === "approved").map(x => ({ id: x.id, topic: x.topic, body: x.body, created_at: x.created_at, agrees: this._n(x.id), i_agree: db.bargainAgrees.some(a => a.s === x.id && a.u === db.me), mine: x.author_id === db.me }))); },
+    async mine() { this._d(); return wait(db.bargain.filter(x => x.author_id === db.me)); },
+    async submit(topic, body) { this._d(); need(body.trim().length >= 5, "Please write a little more."); db.bargain.unshift({ id: uuid(), topic, body: body.trim(), status: "pending", author_id: db.me, created_at: now() }); save(); },
+    async agree(id, on) { this._d(); db.bargainAgrees = db.bargainAgrees.filter(a => !(a.s === id && a.u === db.me)); if (on) db.bargainAgrees.push({ s: id, u: db.me }); save(); return this._n(id); },
+    async all() { this._d(); need(isBoard(), "Board members only."); return wait(db.bargain.map(x => ({ ...x, agrees: this._n(x.id) }))); },
+    async pendingCount() { this._d(); return db.bargain.filter(x => x.status === "pending").length; },
+    async review(id, f) { this._d(); need(isBoard(), "Board members only."); const x = db.bargain.find(y => y.id === id); if (f.status && f.status !== x.status) { x.reviewed_by = db.me; x.reviewed_at = now(); } Object.assign(x, f); save(); },
+    async remove(id) { this._d(); db.bargain = db.bargain.filter(x => x.id !== id); db.bargainAgrees = db.bargainAgrees.filter(a => a.s !== id); save(); }
+  },
   surveys: {
     _d() { db.surveys ||= []; db.surveyTakers ||= []; db.surveyAnswers ||= []; return db; },
     _open(s) { return s.status === "open" && (!s.closes_at || s.closes_at > now()); },

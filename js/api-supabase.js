@@ -102,6 +102,19 @@ export const api = {
     async setPinned(id, pinned) { check(await sb.from("announcements").update({ pinned }).eq("id", id)); }
   },
 
+  bargain: {
+    async list() { return check(await sb.rpc("bargain_list", { p_cycle: "2027" })); },
+    async mine() { return check(await sb.from("bargain_suggestions").select("id, topic, body, status, review_note, created_at").eq("author_id", uid).eq("cycle", "2027").order("created_at", { ascending: false })); },
+    async submit(topic, body) { check(await sb.from("bargain_suggestions").insert({ topic, body, author_id: uid })); },
+    async agree(id, on) { return check(await sb.rpc("bargain_agree", { p_id: id, p_on: on })); },
+    async all() {
+      const [s, c] = await Promise.all([sb.from("bargain_suggestions").select("*").eq("cycle", "2027").order("created_at", { ascending: false }), sb.rpc("bargain_agree_counts", { p_cycle: "2027" })]);
+      const n = new Map(check(c).map(x => [x.id, x.agrees])); return check(s).map(x => ({ ...x, agrees: n.get(x.id) || 0 }));
+    },
+    async pendingCount() { const { count, error } = await sb.from("bargain_suggestions").select("id", { count: "exact", head: true }).eq("cycle", "2027").eq("status", "pending"); if (error) throw error; return count || 0; },
+    async review(id, f) { check(await sb.from("bargain_suggestions").update(f).eq("id", id)); },
+    async remove(id) { check(await sb.from("bargain_suggestions").delete().eq("id", id)); }
+  },
   surveys: {
     async list() {
       const [s, t] = await Promise.all([sb.from("surveys").select("*").order("created_at", { ascending: false }), sb.from("survey_takers").select("survey_id").eq("user_id", uid)]);

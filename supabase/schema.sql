@@ -2304,6 +2304,106 @@ revoke all on function public.survey_counts(uuid) from public, anon;
 grant execute on function public.survey_counts(uuid) to authenticated;
 
 -- =====================================================================
+-- 22. BARGAINING PRIORITIES: member suggestions, board approves, "I agree"
+--     Members never see who wrote a suggestion; the board does.
+-- =====================================================================
+create table if not exists public.bargain_suggestions (
+  id uuid primary key default gen_random_uuid(),
+  cycle text not null default '2027',
+  author_id uuid references public.profiles(id) on delete set null default auth.uid(),
+  topic text not null check (topic in ('Wages','Health insurance','Pension / retirement','Schedule','Overtime','Time off','Staffing','Equipment','Working conditions','Other')),
+  body text not null check (char_length(btrim(body)) between 5 and 1000),
+  status text not null default 'pending' check (status in ('pending','approved','rejected')),
+  review_note text,
+  reviewed_by uuid references public.profiles(id) on delete set null,
+  reviewed_at timestamptz,
+  created_at timestamptz not null default now()
+);
+create index if not exists bargain_suggestions_status on public.bargain_suggestions(cycle, status);
+create table if not exists public.bargain_agrees (
+  suggestion_id uuid not null references public.bargain_suggestions(id) on delete cascade,
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  created_at timestamptz not null default now(),
+  primary key (suggestion_id, user_id)
+);
+alter table public.bargain_suggestions enable row level security;
+alter table public.bargain_agrees enable row level security;
+
+drop policy if exists "bargain read" on public.bargain_suggestions;
+create policy "bargain read" on public.bargain_suggestions for select to authenticated
+  using (public.is_board() or author_id = auth.uid());
+drop policy if exists "bargain add" on public.bargain_suggestions;
+create policy "bargain add" on public.bargain_suggestions for insert to authenticated
+  with check (public.is_member() and author_id = auth.uid() and status = 'pending');
+drop policy if exists "bargain review" on public.bargain_suggestions;
+create policy "bargain review" on public.bargain_suggestions for update to authenticated
+  using (public.is_board()) with check (public.is_board());
+drop policy if exists "bargain remove" on public.bargain_suggestions;
+create policy "bargain remove" on public.bargain_suggestions for delete to authenticated
+  using (public.is_admin() or (author_id = auth.uid() and status = 'pending'));
+drop policy if exists "bargain agrees own" on public.bargain_agrees;
+create policy "bargain agrees own" on public.bargain_agrees for select to authenticated using (user_id = auth.uid());
+revoke all on public.bargain_suggestions, public.bargain_agrees from anon;
+grant select, insert, update, delete on public.bargain_suggestions to authenticated;
+grant select on public.bargain_agrees to authenticated;
+
+create or replace function public.bargain_guard() returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if tg_op = 'INSERT' then
+    new.status := 'pending'; new.reviewed_by := null; new.reviewed_at := null; new.review_note := null;
+    new.author_id := auth.uid(); new.body := btrim(new.body); new.created_at := now();
+    return new;
+  end if;
+  if new.author_id is distinct from old.author_id or new.created_at <> old.created_at or new.cycle <> old.cycle then
+    raise exception 'That can''t be changed.';
+  end if;
+  if new.status is distinct from old.status then
+    new.reviewed_by := auth.uid(); new.reviewed_at := now();
+    perform public.log_action('bargain_' || new.status, jsonb_build_object('suggestion', new.id, 'topic', new.topic));
+  end if;
+  new.body := btrim(new.body);
+  return new;
+end $$;
+drop trigger if exists bargain_guard on public.bargain_suggestions;
+create trigger bargain_guard before insert or update on public.bargain_suggestions for each row execute function public.bargain_guard();
+
+-- Approved suggestions for members: no author, with agree counts.
+create or replace function public.bargain_list(p_cycle text default '2027')
+returns table(id uuid, topic text, body text, created_at timestamptz, agrees bigint, i_agree boolean, mine boolean)
+language sql stable security definer set search_path = public as $$
+  select s.id, s.topic, s.body, s.created_at,
+    (select count(*) from public.bargain_agrees a where a.suggestion_id = s.id),
+    exists(select 1 from public.bargain_agrees a where a.suggestion_id = s.id and a.user_id = auth.uid()),
+    s.author_id = auth.uid()
+  from public.bargain_suggestions s
+  where public.is_member() and s.cycle = p_cycle and s.status = 'approved'
+  order by s.created_at desc
+$$;
+revoke all on function public.bargain_list(text) from public, anon;
+grant execute on function public.bargain_list(text) to authenticated;
+
+create or replace function public.bargain_agree(p_id uuid, p_on boolean)
+returns bigint language plpgsql security definer set search_path = public as $$
+begin
+  if not public.is_member() then raise exception 'Members only.'; end if;
+  if not exists (select 1 from public.bargain_suggestions where id = p_id and status = 'approved') then raise exception 'Suggestion not found.'; end if;
+  if p_on then insert into public.bargain_agrees(suggestion_id, user_id) values (p_id, auth.uid()) on conflict do nothing;
+  else delete from public.bargain_agrees where suggestion_id = p_id and user_id = auth.uid(); end if;
+  return (select count(*) from public.bargain_agrees where suggestion_id = p_id);
+end $$;
+revoke all on function public.bargain_agree(uuid, boolean) from public, anon;
+grant execute on function public.bargain_agree(uuid, boolean) to authenticated;
+
+-- Board: agree counts for every suggestion (pending ones have none).
+create or replace function public.bargain_agree_counts(p_cycle text default '2027')
+returns table(id uuid, agrees bigint) language sql stable security definer set search_path = public as $$
+  select s.id, (select count(*) from public.bargain_agrees a where a.suggestion_id = s.id)
+  from public.bargain_suggestions s where public.is_board() and s.cycle = p_cycle
+$$;
+revoke all on function public.bargain_agree_counts(text) from public, anon;
+grant execute on function public.bargain_agree_counts(text) to authenticated;
+
+-- =====================================================================
 -- 20. READER-FRIENDLY DOCUMENT EXTRAS
 -- =====================================================================
 -- Cleaned-up versions of hard-to-read parts of the documents (e.g. the
