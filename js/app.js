@@ -315,14 +315,24 @@ function renderAuth() {
   if (S.joinCode) { const c = S.joinCode; S.joinCode = null; history.replaceState(null, "", location.pathname + location.hash); return acceptInvite(panel, c); }
   showSignIn(panel);
 }
-// Opened from an invite link: check the code and go straight to "Create your account".
+// Opened from an invite link or QR code: a "Join the FOPLC" welcome with one Confirm button.
+// The invite code rides along in the link, so the member never has to type it.
 async function acceptInvite(panel, code) {
-  showJoin(panel, code);
+  panel.innerHTML = rend(html`<div class="join-welcome">
+    <div class="jw-badge">${I.shield}</div>
+    <h2>Join the FOPLC</h2>
+    <p class="muted">You've been invited to the ${C.appName}: union news, secret-ballot votes and a private line to the board.</p>
+    <div id="msg"></div>
+    <button class="btn btn-primary btn-block" id="jwOk" disabled>Checking your invite…</button>
+    <p class="center small" style="margin-top:14px">Already a member? <a href="#" id="jwIn">Sign in</a></p>
+  </div>`);
+  $("#jwIn", panel).onclick = e => { e.preventDefault(); showSignIn(panel); };
+  const ok = $("#jwOk", panel);
   try {
     const r = await api.checkInvite(code);
-    if (r.valid) showJoinDetails(panel, code, r);
-    else $("#msg").innerHTML = rend(html`<div class="err">This invite link has already been used or is no longer valid. If you already joined, tap Sign in. Otherwise ask the board for a new invite.</div>`);
-  } catch (err) { $("#msg").innerHTML = rend(html`<div class="err">${err.message}</div>`); }
+    if (r.valid) { ok.disabled = false; ok.textContent = "Confirm"; ok.onclick = () => showJoinDetails(panel, code, r); }
+    else { ok.hidden = true; $("#msg").innerHTML = rend(html`<div class="err">This invite has already been used or is no longer valid. If you already joined, tap Sign in. Otherwise ask the board for a new invite.</div>`); }
+  } catch (err) { ok.disabled = false; ok.textContent = "Try again"; ok.onclick = () => acceptInvite(panel, code); $("#msg").innerHTML = rend(html`<div class="err">${err.message}</div>`); }
 }
 function authTabs(on) {
   return html`<div class="tabs"><button data-t="in" class="${on === "in" ? "on" : ""}">Sign in</button><button data-t="join" class="${on === "join" ? "on" : ""}">Join with invite code</button></div>`;

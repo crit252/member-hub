@@ -505,3 +505,9 @@ input[type="date"]::-webkit-date-and-time-value, input[type="datetime-local"]::-
 .say-line + .say-line { border-top: 1px solid rgba(255,255,255,.15); }
 .say-card .say-note { font-size: .9rem; opacity: .85; margin-top: 8px; }
 @media (prefers-color-scheme: dark) { .say-card { background: #1b2f52; } }
+
+.join-welcome { text-align: center; }
+.join-welcome h2 { margin: 10px 0 6px; font-size: 1.6rem; }
+.join-welcome p.muted { margin: 0 0 18px; }
+.jw-badge { width: 64px; height: 64px; margin: 4px auto 0; border-radius: 50%; display: grid; place-items: center; background: var(--gold); color: #1a1a1a; }
+.jw-badge svg { width: 34px; height: 34px; }
