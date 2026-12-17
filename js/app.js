@@ -563,9 +563,9 @@ const Q_TYPES = { rank: "Rank in order", single: "Pick one", multi: "Pick any th
 const SCALE_WORDS = ["", "Very poor", "Poor", "OK", "Good", "Very good"];
 const qid = () => "q" + Math.random().toString(36).slice(2, 8);
 const BARGAIN_TEMPLATE = () => [
-  { id: qid(), type: "rank", text: "Rank these bargaining priorities, most important first.", required: true, options: ["Wages", "Health insurance cost", "Pension / retirement", "Shift schedule", "Overtime rules", "Staffing levels", "Time off (vacation / holidays)", "Equipment & vehicles"] },
-  { id: qid(), type: "single", text: "If the contract could only improve one thing for you, what would it be?", required: true, options: ["Higher pay", "Lower insurance cost", "Better retirement", "Better schedule", "More time off", "Other"] },
-  { id: qid(), type: "scale", text: "How satisfied are you with your current health insurance?", required: true },
+  { id: qid(), type: "rank", text: "Rank these bargaining priorities, most important first.", required: true, options: ["Wages", "Hours of work & overtime", "Seniority (shift bids, transfers)", "Leaves of absence", "Vacations", "Holidays", "Grievance procedure", "Layoff & recall"] },
+  { id: qid(), type: "single", text: "If the contract could only improve one thing for you, what would it be?", required: true, options: ["Higher pay", "Overtime rules", "Seniority rights", "More vacation or holidays", "Leave rules", "Other contract language"] },
+  { id: qid(), type: "scale", text: "How satisfied are you with the current overtime rules?", required: true },
   { id: qid(), type: "scale", text: "How satisfied are you with your current pay?", required: true },
   { id: qid(), type: "multi", text: "Which shift schedules would you support? (Pick any)", required: false, options: ["8-hour shifts", "10-hour shifts", "12-hour shifts", "Keep the current schedule"] },
   { id: qid(), type: "text", text: "Anything else the bargaining team should know?", required: false }
@@ -791,11 +791,11 @@ async function viewSurveyResults(id) {
 // =====================================================================
 //  2027 BARGAINING PRIORITIES: member suggestions, board approves
 // =====================================================================
-const BARGAIN_TOPICS = ["Wages", "Health insurance", "Pension / retirement", "Schedule", "Overtime", "Time off", "Staffing", "Equipment", "Working conditions", "Other"];
+const BARGAIN_TOPICS = ["Wages (Art. XIII)", "Hours of work & overtime (Art. VII)", "Seniority (Art. VIII)", "Leaves of absence (Art. IX)", "Vacations (Art. X)", "Holidays (Art. XI)", "Grievance procedure (Art. V)", "Union representation (Art. II)", "Layoff & recall (Art. XIV)", "Other contract language"];
 let bargainTopic = "All", bargainSort = "agree", bargainTab = "pending";
 function bargainCompose() {
   modal(html`<h2>Add a suggestion</h2>
-    <div class="small muted">For the 2027 contract. The board reviews every suggestion before it's posted. Other members never see your name; the board does.</div>
+    <div class="small muted">For the 2027 FOPLC contract. Pick the contract article it falls under (health insurance is set by the County and can't be bargained). The board reviews every suggestion before it's posted. Other members never see your name; the board does.</div>
     <form id="bgf"><label for="bgt">Topic</label><select id="bgt" required><option value="">Choose a topic…</option>${BARGAIN_TOPICS.map(t => html`<option>${t}</option>`)}</select>
       <label for="bgb">Your suggestion</label><textarea id="bgb" required minlength="5" maxlength="1000" style="min-height:120px" placeholder="What should the bargaining team ask for, and why?"></textarea>
       <div class="hint">Leave out names or details that could identify you or others.</div>
@@ -822,6 +822,7 @@ async function viewBargain() {
       <div class="card bg-hero"><h2>2027 Bargaining Priorities</h2>
         <p class="small">Tell the bargaining team what matters to you. Read what others suggested and tap <b>I agree</b> on the ones you support. The most-supported ideas rise to the top.</p>
         <button class="btn btn-primary btn-block" id="bgAdd">+ Add a suggestion</button>
+        <div class="note small" style="margin-top:10px"><b>Only what's in the FOPLC contract can be bargained:</b> wages, hours and overtime, seniority, leaves, vacations, holidays and the other contract articles. <b>Health insurance is set by the County</b> and can't be bargained here.</div>
         <div class="small muted" style="margin-top:8px">${I.shield} Your name is never shown to other members. The board reviews each suggestion before it's posted.</div></div>
       ${isBoard() ? html`<a class="card tap row" href="#/bargain/review" style="gap:10px"><div class="grow"><b>Review suggestions</b><div class="small muted">Board only · approve before members see them</div></div>${pend ? html`<span class="pip badge b-rejected">${pend} waiting</span>` : ""}${I.chev}</a>` : ""}
       ${mine.length ? html`<details class="card"><summary><b>My suggestions (${mine.length})</b></summary>${mine.map(x => html`<div class="bg-mine"><div class="meta">${stLabel[x.status]}<span class="badge b-closed">${x.topic}</span></div><div class="pre">${x.body}</div>${x.status === "rejected" && x.review_note ? html`<div class="small muted">Board note: ${x.review_note}</div>` : ""}</div>`)}</details>` : ""}
