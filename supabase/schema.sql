@@ -1332,6 +1332,10 @@ create table if not exists public.events (
   created_at timestamptz not null default now()
 );
 create index if not exists events_start on public.events(starts_at);
+-- Who an event is for: the entire membership, or the board only.
+alter table public.events add column if not exists audience text not null default 'all';
+alter table public.events drop constraint if exists events_audience_check;
+alter table public.events add constraint events_audience_check check (audience in ('all','board'));
 create table if not exists public.resources (
   id         bigint generated always as identity primary key,
   category   text not null default 'General',
@@ -1395,6 +1399,9 @@ do $$ declare t text; begin
     execute format('create policy "%s write" on public.%I for all using (public.is_board()) with check (public.is_board())', t, t);
   end loop;
 end $$;
+-- Board-only events are hidden from members.
+drop policy if exists "events read" on public.events;
+create policy "events read" on public.events for select using (public.is_member() and (audience = 'all' or public.is_board()));
 drop policy if exists "invite requests read" on public.invite_requests;
 create policy "invite requests read" on public.invite_requests for select using (public.is_board());
 

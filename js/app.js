@@ -432,7 +432,7 @@ function renderInactive() {
 //  HOME
 // =====================================================================
 async function viewHome() {
-  const [anns, polls, events, threads, reqs, pending] = await Promise.all([api.announcements.list(), api.polls.list(), api.events.list().catch(() => []),
+  const [anns, polls, events, threads, reqs, pending] = await Promise.all([api.announcements.list(), api.polls.list(), api.events.list().then(l => l.filter(e => e.audience !== "board" || isBoard())).catch(() => []),
     isBoard() ? api.threads.list().catch(() => []) : [], isBoard() ? api.inviteRequests.list().catch(() => []) : [], isAdmin() ? api.posts.pending().catch(() => []) : []]);
   const [iaAsks, iaMine, iaSoon] = isBoard() ? await Promise.all([api.discipline.myRequests().catch(() => []), api.discipline.myUncovered().catch(() => []), api.discipline.upcoming().catch(() => [])]) : [[], [], []];
   const myIA = iaSoon.filter(c => c.rep_id === S.me.id && new Date(c.interview_at) >= new Date(Date.now() - 2 * 36e5));
@@ -1761,10 +1761,22 @@ function downloadIcs(e) {
     `SUMMARY:${esc2(e.title)}`, e.location ? `LOCATION:${esc2(e.location)}` : "", e.details ? `DESCRIPTION:${esc2(e.details)}` : "", "END:VEVENT", "END:VCALENDAR"].filter(Boolean).join("\r\n");
   const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([ics], { type: "text/calendar" })); a.download = (e.title || "event").replace(/[^\w\- ]+/g, "").slice(0, 40) + ".ics"; a.click();
 }
+// Step 1 of adding an event: who is it for?
+function eventAudience() {
+  modal(html`<h2>Who is this event for?</h2><div class="small muted" style="margin-bottom:12px">Pick one. You can change it later with Edit.</div>
+    <div class="aud-pick">
+      <button class="aud-opt" data-aud="all"><span class="aud-ico">👥</span><span><b>Entire membership</b><span class="small muted">Every member sees it and can be notified</span></span></button>
+      <button class="aud-opt" data-aud="board"><span class="aud-ico">🔒</span><span><b>Board only</b><span class="small muted">Only board members and admins see it</span></span></button>
+    </div>
+    <div class="btn-row" style="margin-top:12px"><button type="button" class="btn btn-ghost" data-close>Cancel</button></div>`,
+  (m, close) => $$("[data-aud]", m).forEach(b => b.onclick = () => { close(); eventForm({ audience: b.dataset.aud }); }));
+}
 function eventForm(e = {}) {
   const st = e.starts_at ? new Date(e.starts_at) : null, en = e.ends_at ? new Date(e.ends_at) : null;
   const hm = d => d ? `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}` : "";
+  let aud = e.audience || "all";
   modal(html`<h2>${e.id ? "Edit event" : "Add an event"}</h2><form id="f">
+    <label>Who is it for?</label><div class="seg" id="eaud"><button type="button" data-a="all" class="${aud === "all" ? "on" : ""}">👥 Entire membership</button><button type="button" data-a="board" class="${aud === "board" ? "on" : ""}">🔒 Board only</button></div>
     <label for="et">Title</label><input id="et" required maxlength="200" value="${e.title || ""}" placeholder="e.g. General membership meeting">
     <label for="ed">Date</label><input id="ed" type="date" required value="${st ? dayKey(st) : ""}">
     <label class="check"><input type="checkbox" id="ea" ${e.all_day ? "checked" : ""}> All day</label>
@@ -1772,16 +1784,17 @@ function eventForm(e = {}) {
       <div class="grow"><label for="ee">Ends <span class="muted">(optional)</span></label><input id="ee" type="time" value="${hm(en)}"></div></div>
     <label for="el">Location</label><input id="el" maxlength="200" value="${e.location || ""}" placeholder="e.g. Training room, Main">
     <label for="ex">Details</label><textarea id="ex" style="min-height:90px">${e.details || ""}</textarea>
-    ${e.id ? "" : html`<label class="check"><input type="checkbox" id="en" checked> Send a notification to members</label>`}
+    ${e.id ? "" : html`<label class="check"><input type="checkbox" id="en" checked> <span id="enl">Send a notification to ${aud === "board" ? "the board" : "members"}</span></label>`}
     <div class="btn-row" style="margin-top:12px"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary">Save</button></div></form>`,
   (m, close) => {
     $("#ea", m).onchange = ev => $("#times", m).style.display = ev.target.checked ? "none" : "";
+    $$("#eaud [data-a]", m).forEach(b => b.onclick = () => { aud = b.dataset.a; $$("#eaud [data-a]", m).forEach(x => x.classList.toggle("on", x === b)); const l = $("#enl", m); if (l) l.textContent = "Send a notification to " + (aud === "board" ? "the board" : "members"); });
     $("#f", m).onsubmit = async ev => {
       ev.preventDefault();
       const [y, mo, d] = $("#ed", m).value.split("-").map(Number), all = $("#ea", m).checked;
       const at = t => { const [h, mi] = t.split(":").map(Number); return new Date(y, mo - 1, d, h, mi).toISOString(); };
       const row = { id: e.id, title: $("#et", m).value.trim(), all_day: all, starts_at: all ? new Date(y, mo - 1, d, 12).toISOString() : at($("#es", m).value || "00:00"),
-        ends_at: !all && $("#ee", m).value ? at($("#ee", m).value) : null, location: $("#el", m).value.trim() || null, details: $("#ex", m).value.trim() || null };
+        ends_at: !all && $("#ee", m).value ? at($("#ee", m).value) : null, location: $("#el", m).value.trim() || null, details: $("#ex", m).value.trim() || null, audience: aud };
       if (row.ends_at && row.ends_at < row.starts_at) return toast("The end time is before the start time.");
       await busy(ev.submitter, () => api.events.save(row));
       if (!e.id && $("#en", m)?.checked) { const list = await api.events.list(); const made = list.filter(x => x.title === row.title && x.starts_at === row.starts_at).pop(); if (made) api.push.notify("event", made.id); }
@@ -1791,13 +1804,13 @@ function eventForm(e = {}) {
 }
 let showPast = false;
 async function viewEvents() {
-  const all = await api.events.list();
+  const all = (await api.events.list()).filter(e => e.audience !== "board" || isBoard());
   const ias = isBoard() ? await api.discipline.upcoming().catch(() => []) : [];
   const cut = Date.now() - 36e5;
   const upcoming = all.filter(e => new Date(e.ends_at || e.starts_at).getTime() >= cut);
   const past = all.filter(e => new Date(e.ends_at || e.starts_at).getTime() < cut).reverse().slice(0, 20);
   const card = e => html`<div class="card"><div class="row" style="gap:12px;align-items:flex-start"><div class="datebox"><b>${new Date(e.starts_at).getDate()}</b><span>${new Date(e.starts_at).toLocaleDateString(undefined, { month: "short" })}</span></div>
-    <div class="grow"><b>${e.title}</b><div class="small muted">${eventWhen(e)}</div>${e.location ? html`<div class="small">📍 ${e.location}</div>` : ""}
+    <div class="grow">${e.audience === "board" ? html`<div class="meta"><span class="badge b-closed">${I.lock} Board only</span></div>` : ""}<b>${e.title}</b><div class="small muted">${eventWhen(e)}</div>${e.location ? html`<div class="small">📍 ${e.location}</div>` : ""}
     ${e.details ? html`<div class="body small" style="margin-top:6px">${text(e.details)}</div>` : ""}
     <div class="btn-row" style="margin-top:10px"><button class="btn btn-sm btn-ghost" data-ics="${e.id}">${I.cal} Add to my calendar</button>
       ${isBoard() ? html`<button class="btn btn-sm btn-ghost" data-edit="${e.id}">Edit</button><button class="btn btn-sm btn-danger" data-del="${e.id}">Delete</button>` : ""}</div></div></div></div>`;
@@ -1813,7 +1826,7 @@ async function viewEvents() {
         : html`<div class="empty">No upcoming events.${isBoard() ? " Tap Add an event to post one." : ""}</div>`}
       ${past.length ? html`<button class="btn btn-ghost btn-block btn-sm" id="past" style="margin-top:10px">${showPast ? "Hide" : "Show"} past events</button>${showPast ? past.map(card) : ""}` : ""}`,
     mount(root) {
-      $("#addE", root)?.addEventListener("click", () => eventForm());
+      $("#addE", root)?.addEventListener("click", () => eventAudience());
       $("#past", root)?.addEventListener("click", () => { showPast = !showPast; render(); });
       $$("[data-ics]", root).forEach(b => b.onclick = () => downloadIcs(all.find(e => e.id === b.dataset.ics)));
       $$("[data-edit]", root).forEach(b => b.onclick = () => eventForm(all.find(e => e.id === b.dataset.edit)));

@@ -490,3 +490,10 @@ input[type="date"]::-webkit-date-and-time-value, input[type="datetime-local"]::-
 .bg-n { min-width: 1.6em; text-align: right; }
 .bg-item.flash { outline: 3px solid var(--gold); outline-offset: 2px; transition: outline-color .3s; }
 @media (prefers-color-scheme: dark) { .bg-bar > span { background: #8fb6ff; } }
+
+/* Event audience picker */
+.aud-pick { display: grid; gap: 10px; }
+.aud-opt { display: flex; align-items: center; gap: 14px; text-align: left; padding: 16px; border: 2px solid var(--line); border-radius: 14px; background: var(--card); color: var(--text); font: inherit; cursor: pointer; }
+.aud-opt b { display: block; font-size: 1.05rem; margin-bottom: 2px; }
+.aud-opt:hover, .aud-opt:focus-visible { border-color: var(--gold); }
+.aud-ico { font-size: 1.8rem; line-height: 1; }
