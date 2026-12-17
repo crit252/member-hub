@@ -793,19 +793,17 @@ async function viewSurveyResults(id) {
 // =====================================================================
 //  2027 BARGAINING PRIORITIES: member suggestions, board approves
 // =====================================================================
-const BARGAIN_TOPICS = ["Wages (Art. XIII)", "Hours of work & overtime (Art. VII)", "Seniority (Art. VIII)", "Leaves of absence (Art. IX)", "Vacations (Art. X)", "Holidays (Art. XI)", "Grievance procedure (Art. V)", "Union representation (Art. II)", "Layoff & recall (Art. XIV)", "Other contract language"];
-let bargainTopic = "All", bargainSort = "agree", bargainTab = "pending";
+let bargainSort = "agree", bargainTab = "pending";
 function bargainCompose() {
   modal(html`<h2>Add a suggestion</h2>
-    <div class="small muted">For the 2027 FOPLC contract. Pick the contract article it falls under (health insurance is set by the County and can't be bargained). The board reviews every suggestion before it's posted. Other members never see your name; the board does.</div>
-    <form id="bgf"><label for="bgt">Topic</label><select id="bgt" required><option value="">Choose a topic…</option>${BARGAIN_TOPICS.map(t => html`<option>${t}</option>`)}</select>
-      <label for="bgb">Your suggestion</label><textarea id="bgb" required minlength="5" maxlength="1000" style="min-height:120px" placeholder="What should the bargaining team ask for, and why?"></textarea>
+    <div class="small muted">For the 2027 FOPLC contract. Only items in the FOPLC contract can be bargained (health insurance is set by the County). The board reviews every suggestion before it's posted. Other members never see your name; the board does.</div>
+    <form id="bgf"><label for="bgb">Your suggestion</label><textarea id="bgb" required minlength="5" maxlength="1000" style="min-height:120px" placeholder="What should the bargaining team ask for, and why?"></textarea>
       <div class="hint">Leave out names or details that could identify you or others.</div>
       <div class="btn-row"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary">Submit for review</button></div></form>`, (m, close) => {
     $("#bgf", m).onsubmit = async e => {
       e.preventDefault();
       const body = $("#bgb", m).value.trim(); if (body.length < 5) return toast("Please write a little more.");
-      await busy(e.submitter, () => api.bargain.submit($("#bgt", m).value, body));
+      await busy(e.submitter, () => api.bargain.submit(body));
       if (C.vapidPublicKey) api.push.notify("bargain", null);
       close(); toast("Thanks! The board will review it before it's posted."); render();
     };
@@ -814,9 +812,7 @@ function bargainCompose() {
 
 async function viewBargain() {
   const [list, mine, pend] = await Promise.all([api.bargain.list(), api.bargain.mine().catch(() => []), isBoard() ? api.bargain.pendingCount().catch(() => 0) : 0]);
-  const counts = new Map(BARGAIN_TOPICS.map(t => [t, list.filter(x => x.topic === t).length]));
-  const shown = list.filter(x => bargainTopic === "All" || x.topic === bargainTopic)
-    .sort((a, b) => bargainSort === "agree" ? (b.agrees - a.agrees) || b.created_at.localeCompare(a.created_at) : b.created_at.localeCompare(a.created_at));
+  const shown = list.slice().sort((a, b) => bargainSort === "agree" ? (b.agrees - a.agrees) || b.created_at.localeCompare(a.created_at) : b.created_at.localeCompare(a.created_at));
   const stLabel = { pending: html`<span class="badge b-upcoming">Waiting for review</span>`, approved: html`<span class="badge b-open">Posted</span>`, rejected: html`<span class="badge b-closed">Not posted</span>` };
   return {
     title: "2027 Bargaining Priorities", back: true,
@@ -827,17 +823,15 @@ async function viewBargain() {
         <div class="note small" style="margin-top:10px"><b>Only what's in the FOPLC contract can be bargained:</b> wages, hours and overtime, seniority, leaves, vacations, holidays and the other contract articles. <b>Health insurance is set by the County</b> and can't be bargained here.</div>
         <div class="small muted" style="margin-top:8px">${I.shield} Your name is never shown to other members. The board reviews each suggestion before it's posted.</div></div>
       ${isBoard() ? html`<a class="card tap row" href="#/bargain/review" style="gap:10px"><div class="grow"><b>Review suggestions</b><div class="small muted">Board only · approve before members see them</div></div>${pend ? html`<span class="pip badge b-rejected">${pend} waiting</span>` : ""}${I.chev}</a>` : ""}
-      ${mine.length ? html`<details class="card"><summary><b>My suggestions (${mine.length})</b></summary>${mine.map(x => html`<div class="bg-mine"><div class="meta">${stLabel[x.status]}<span class="badge b-closed">${x.topic}</span></div><div class="pre">${x.body}</div>${x.status === "rejected" && x.review_note ? html`<div class="small muted">Board note: ${x.review_note}</div>` : ""}</div>`)}</details>` : ""}
+      ${mine.length ? html`<details class="card"><summary><b>My suggestions (${mine.length})</b></summary>${mine.map(x => html`<div class="bg-mine"><div class="meta">${stLabel[x.status]}</div><div class="pre">${x.body}</div>${x.status === "rejected" && x.review_note ? html`<div class="small muted">Board note: ${x.review_note}</div>` : ""}</div>`)}</details>` : ""}
       <div class="section-title"><h2>Suggestions (${list.length})</h2></div>
-      <div class="chips">${["All", ...BARGAIN_TOPICS].filter(t => t === "All" || counts.get(t)).map(t => html`<button class="chip ${bargainTopic === t ? "on" : ""}" data-topic="${t}">${t}${t === "All" ? "" : " · " + counts.get(t)}</button>`)}</div>
       <div class="seg" style="margin:8px 0"><button data-sort="agree" class="${bargainSort === "agree" ? "on" : ""}">Most agreed</button><button data-sort="new" class="${bargainSort === "new" ? "on" : ""}">Newest</button></div>
-      ${shown.length ? shown.map(x => html`<div class="card bg-item"><div class="meta"><span class="badge b-closed">${x.topic}</span>${x.mine ? html`<span class="badge b-open">Yours</span>` : ""}</div>
+      ${shown.length ? shown.map(x => html`<div class="card bg-item">${x.mine ? html`<div class="meta"><span class="badge b-open">Yours</span></div>` : ""}
           <div class="pre">${x.body}</div>
           <div class="row" style="margin-top:8px"><span class="small muted grow">${fmtDay(x.created_at)}</span><button class="btn btn-sm ${x.i_agree ? "btn-primary" : "btn-ghost"} bg-agree" data-agree="${x.id}" data-on="${x.i_agree ? 1 : 0}">👍 ${x.i_agree ? "You agree" : "I agree"} · <b>${x.agrees}</b></button></div></div>`)
         : html`<div class="empty">${list.length ? "No suggestions in this topic yet." : "No suggestions posted yet. Be the first to add one."}</div>`}`,
     mount(root) {
       $("#bgAdd", root).onclick = bargainCompose;
-      $$("[data-topic]", root).forEach(b => b.onclick = () => { bargainTopic = b.dataset.topic; render(); });
       $$("[data-sort]", root).forEach(b => b.onclick = () => { bargainSort = b.dataset.sort; render(); });
       $$("[data-agree]", root).forEach(b => b.onclick = async () => {
         const on = b.dataset.on !== "1";
@@ -861,7 +855,7 @@ async function viewBargainReview() {
       <div class="note small">Members see posted suggestions <b>without names</b>. Only the board sees who sent each one. You can fix typos or remove identifying details with <b>Edit</b> before posting.</div>
       <div class="seg">${tabs.map(([k, l]) => html`<button data-tab="${k}" class="${bargainTab === k ? "on" : ""}">${l} (${by(k).length})</button>`)}</div>
       ${list.length ? list.map(x => html`<div class="card" data-id="${x.id}">
-          <div class="meta"><span class="badge b-closed">${x.topic}</span>${x.status === "approved" ? html`<span class="badge b-open">👍 ${x.agrees}</span>` : ""}</div>
+          <div class="meta">${x.status === "approved" ? html`<span class="badge b-open">👍 ${x.agrees}</span>` : ""}</div>
           <div class="pre">${x.body}</div>
           <div class="small muted" style="margin-top:6px">From ${x.author_id ? nameOf(x.author_id) : "a former member"} · ${fmtDate(x.created_at)}${x.reviewed_by ? ` · reviewed by ${nameOf(x.reviewed_by)}` : ""}</div>
           ${x.review_note ? html`<div class="small muted">Note to member: ${x.review_note}</div>` : ""}
@@ -882,11 +876,10 @@ async function viewBargainReview() {
             $("#rok", m).onclick = async e => { await busy(e.target, () => api.bargain.review(id, { status: "rejected", review_note: $("#rn", m).value.trim() || null })); close(); toast("Not posted"); render(); };
           });
         if (act === "edit") return modal(html`<h2>Edit suggestion</h2>
-            <label for="et">Topic</label><select id="et">${BARGAIN_TOPICS.map(t => html`<option ${t === x.topic ? "selected" : ""}>${t}</option>`)}</select>
             <label for="eb">Wording</label><textarea id="eb" maxlength="1000" style="min-height:120px">${x.body}</textarea>
             <div class="btn-row"><button class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary" id="eok">Save</button></div>`, (m, close) => {
             $("#eok", m).onclick = async e => { const body = $("#eb", m).value.trim(); if (body.length < 5) return toast("Too short.");
-              await busy(e.target, () => api.bargain.review(id, { topic: $("#et", m).value, body })); close(); toast("Saved"); render(); };
+              await busy(e.target, () => api.bargain.review(id, { body })); close(); toast("Saved"); render(); };
           });
         if (act === "del" && await confirmBox("Delete this suggestion?", "It and its 'I agree' count are permanently removed.", "Delete", true)) { await busy(b, () => api.bargain.remove(id)); toast("Deleted"); render(); }
       });

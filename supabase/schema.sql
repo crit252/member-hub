@@ -2311,7 +2311,7 @@ create table if not exists public.bargain_suggestions (
   id uuid primary key default gen_random_uuid(),
   cycle text not null default '2027',
   author_id uuid references public.profiles(id) on delete set null default auth.uid(),
-  topic text not null,
+  topic text,
   body text not null check (char_length(btrim(body)) between 5 and 1000),
   status text not null default 'pending' check (status in ('pending','approved','rejected')),
   review_note text,
@@ -2320,9 +2320,9 @@ create table if not exists public.bargain_suggestions (
   created_at timestamptz not null default now()
 );
 create index if not exists bargain_suggestions_status on public.bargain_suggestions(cycle, status);
--- Only subjects in the FOPLC contract can be bargained (health insurance is set by the County).
+-- Topics were removed; suggestions are free text only.
 alter table public.bargain_suggestions drop constraint if exists bargain_suggestions_topic_check;
-alter table public.bargain_suggestions add constraint bargain_suggestions_topic_check check (topic in ('Wages (Art. XIII)','Hours of work & overtime (Art. VII)','Seniority (Art. VIII)','Leaves of absence (Art. IX)','Vacations (Art. X)','Holidays (Art. XI)','Grievance procedure (Art. V)','Union representation (Art. II)','Layoff & recall (Art. XIV)','Other contract language'));
+alter table public.bargain_suggestions alter column topic drop not null;
 create table if not exists public.bargain_agrees (
   suggestion_id uuid not null references public.bargain_suggestions(id) on delete cascade,
   user_id uuid not null references public.profiles(id) on delete cascade,
@@ -2362,7 +2362,7 @@ begin
   end if;
   if new.status is distinct from old.status then
     new.reviewed_by := auth.uid(); new.reviewed_at := now();
-    perform public.log_action('bargain_' || new.status, jsonb_build_object('suggestion', new.id, 'topic', new.topic));
+    perform public.log_action('bargain_' || new.status, jsonb_build_object('suggestion', new.id));
   end if;
   new.body := btrim(new.body);
   return new;

@@ -76,10 +76,10 @@ Deno.serve(async (req) => {
       if (!v || v.status !== "open") return json({ error: "Not found" }, 404);
       msg = { title: "📋 New survey", body: v.title + " · anonymous, a few minutes", url: "#/surveys/" + id, tag: "survey-" + id };
     } else if (type === "bargain") {
-      const { data: mine } = await db.from("bargain_suggestions").select("created_at, topic").eq("author_id", me.id).eq("status", "pending").order("created_at", { ascending: false }).limit(1);
+      const { data: mine } = await db.from("bargain_suggestions").select("created_at").eq("author_id", me.id).eq("status", "pending").order("created_at", { ascending: false }).limit(1);
       if (!mine?.length || !recent(mine[0].created_at)) return json({ error: "Not allowed" }, 403);
       audience = "board";
-      msg = { title: "🤝 New bargaining suggestion", body: "Topic: " + mine[0].topic + ". Waiting for board review.", url: "#/bargain/review", tag: "bargain" };
+      msg = { title: "🤝 New bargaining suggestion", body: "A member sent a 2027 bargaining suggestion. Waiting for board review.", url: "#/bargain/review", tag: "bargain" };
     } else if (type === "board_message") {
       // A member wrote to the board. Only allowed right after they actually posted in their own thread.
       const { data: t } = await db.from("threads").select("member_id, subject, to_user, to_exec").eq("id", id).single();
