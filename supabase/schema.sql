@@ -1103,7 +1103,7 @@ grant execute on function public.member_signout(uuid) to authenticated;
 
 -- =====================================================================
 -- 11. DISCIPLINE: Internal Affairs cases where a board member represents a member
---     Board members and admins see every case. The assigned union rep and admins edit.
+--     Board members and admins see every case. The assigned Union Rep and admins edit.
 --     Only admins delete. Every change is kept in the case's history.
 -- =====================================================================
 create table if not exists public.ia_cases (
@@ -1696,7 +1696,7 @@ create trigger guides_track_del after delete on public.guides for each row execu
 insert into public.guides(slug, title, summary, icon, body, sort_order) values ($g$critical-incident$g$, $g$Officer-involved shooting or critical incident$g$, $g$You used deadly force, fired your weapon, or were in a use of force that caused death or serious injury.$g$, $g$🚨$g$, $g$!!# Tell command when they arrive
 !! I'm OK.
 !! I want a lawyer.
-!! I want my union rep.
+!! I want my Union Rep.
 
 > Breathe. You are not alone. The union, a companion deputy and the Peer Support Team are there for you. Call the union as soon as you can.
 
@@ -1710,7 +1710,7 @@ insert into public.guides(slug, title, summary, icon, body, sort_order) values (
 ## Call the union
 - Your supervisor is required to notify the union steward (KCSO 4.5.5 §IV.D.5.g), but don't wait. Call the union yourself.
 - Ask the union about legal counsel **before** you give any statement beyond the Public Safety Statement.
-- You may talk about the details only with your attorney, investigators, union representatives, licensed mental health professionals and immediate family as the law allows. (KCSO 3.3.4 §IV.B.6)
+- You may talk about the details only with your attorney, investigators, Union Representatives, licensed mental health professionals and immediate family as the law allows. (KCSO 3.3.4 §IV.B.6)
 
 ## What happens next
 - You'll be placed on **paid critical incident leave**. It is non-disciplinary and you stay on full pay. (KCSO 3.3.4 §II and §III.D)
@@ -1732,13 +1732,13 @@ insert into public.guides(slug, title, summary, icon, body, sort_order) values (
 2. Ask what it's about. You have the right to be told the subject and the nature of the complaint before the interview (though not the specific rule). (CBA §2.4 B)
 3. Ask whether it's **administrative** or **criminal**. If it could be criminal, read the **Garrity statement** guide.
 4. Don't talk about it with coworkers or witnesses, and don't contact anyone involved in the investigation unless you're authorized to. (KCSO Policy 1.3.1 §IV.B)
-5. Write down, for your union rep only: what happened, dates and times, who was there, and any reports or video.
+5. Write down, for your Union Rep only: what happened, dates and times, who was there, and any reports or video.
 
 ## Your rights
 - If you reasonably expect the interview could lead to discipline, you can have a FOPLC/Association representative with you. **You have to ask for one.** (CBA §2.4 A)
 - You can have a short private meeting with your rep before the interview. (CBA §2.4 C)
 - Your rep can help bring out favorable facts, clarify things, and point to other witnesses. (CBA §2.4 D)
-- You have the right to a union rep at any hearing that could lead to suspension or discharge, including a pre-determination hearing. (CBA §15.11 B and KCSO 1.4.1 §IV.B)
+- You have the right to a Union Rep at any hearing that could lead to suspension or discharge, including a pre-determination hearing. (CBA §15.11 B and KCSO 1.4.1 §IV.B)
 
 ## In the interview
 - Answer honestly and completely. Dishonesty in an internal investigation can get you fired on its own. (KCSO 1.3.1 §IV.B)
@@ -1761,7 +1761,7 @@ insert into public.guides(slug, title, summary, icon, body, sort_order) values (
 
 ## Before you answer
 1. Ask: **"Is this a criminal or an administrative interview?"** and **"Am I being ordered to answer?"**
-2. Ask for your union rep or an attorney. (CBA §2.5 A)
+2. Ask for your Union Rep or an attorney. (CBA §2.5 A)
 3. In an administrative interview where criminal charges are possible, make sure you get the Garrity advisement before you answer, ideally in writing. Your rep will help with this.
 4. In a **criminal** interview you have the same rights as any citizen: you can decline to answer and ask for an attorney. (KCSO Policy 4.5.5 §IV.H.2.a) Don't waive those rights without talking to an attorney.
 
@@ -1775,7 +1775,7 @@ insert into public.guides(slug, title, summary, icon, body, sort_order) values (
 ## Suspended or fired
 1. Call the union immediately.
 2. A grievance over a suspension or discharge starts at Step 2. It must be filed within **7 days** of the written notice, and a meeting is held within 5 days after that. (CBA §5.8)
-3. If you're discharged, you can talk with your union rep before you leave the building. (CBA §15.11 C)
+3. If you're discharged, you can talk with your Union Rep before you leave the building. (CBA §15.11 C)
 4. You may be offered the chance to give up accrued time off instead of serving an unpaid suspension. Talk to the union before you agree. (CBA §15.11 H)
 
 ## Other contract violations: the steps

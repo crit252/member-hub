@@ -1,18 +1,28 @@
 // Service worker: offline support + push notifications.
-const CACHE = "union-app-v81";
-const SHELL = ["./", "index.html", "css/app.css", "js/app.js", "js/config.js", "js/api-demo.js", "js/api-supabase.js", "vendor/supabase.js", "vendor/qrcode.js", "icons/icon-192.png", "icons/logo.png", "manifest.webmanifest"];
+const CACHE = "union-app-v82";
+const SHELL = ["./", "index.html", "css/app.css", "js/app.js", "js/config.js", "js/api-supabase.js", "vendor/supabase.js", "vendor/qrcode.js", "icons/icon-192.png", "icons/logo.png", "manifest.webmanifest"];
+const SHELL_URLS = new Set(SHELL.map(p => new URL(p, self.registration.scope).href));
 
-self.addEventListener("install", e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).catch(() => {})); self.skipWaiting(); });
+// Each release gets a new cache name. Installing it downloads every app file fresh in the
+// background; the page then reloads once onto the new version (see app.js).
+self.addEventListener("install", e => {
+  e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL.map(p => new Request(p, { cache: "reload" })))).catch(() => {}));
+  self.skipWaiting();
+});
 self.addEventListener("activate", e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
 
-// Network first (so updates show up right away), fall back to cache when offline.
+// App files open instantly from the phone's saved copy (no waiting on the network).
+// Anything else on this site: network first, saved copy when offline.
 self.addEventListener("fetch", e => {
   const url = new URL(e.request.url);
   if (e.request.method !== "GET" || url.origin !== location.origin) return;
-  // Skip the browser's own short-term cache so a new release shows up on the next open.
-  const fresh = e.request.mode === "navigate" ? new Request(url.href, { cache: "no-cache", credentials: "same-origin" }) : new Request(e.request, { cache: "no-cache" });
-  e.respondWith(fetch(fresh).then(r => { const copy = r.clone(); caches.open(CACHE).then(c => c.put(e.request, copy)); return r; })
-    .catch(() => caches.match(e.request).then(r => r || caches.match("index.html"))));
+  const key = e.request.mode === "navigate" ? new URL("index.html", self.registration.scope).href : url.origin + url.pathname;
+  if (e.request.mode === "navigate" || SHELL_URLS.has(key)) {
+    e.respondWith(caches.open(CACHE).then(c => c.match(key).then(hit => hit || fetch(e.request).then(r => { if (r.ok) c.put(key, r.clone()); return r; }))));
+    return;
+  }
+  e.respondWith(fetch(e.request).then(r => { const copy = r.clone(); caches.open(CACHE).then(c => c.put(e.request, copy)); return r; })
+    .catch(() => caches.match(e.request)));
 });
 
 self.addEventListener("push", e => {

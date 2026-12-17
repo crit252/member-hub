@@ -266,7 +266,7 @@ New members enter their **seniority date** when they sign up: the Union Date fro
 
 ### IA rep coverage
 
-When IA calls about a new interview, open **Discipline → + New IA case**. Enter the member's name, the **interview date & time**, location and nature. Leave **Union rep** on **Not set yet: ask board members to cover**, then choose **Ask the whole board** or **Ask specific board members**.
+When IA calls about a new interview, open **Discipline → + New IA case**. Enter the member's name, the **interview date & time**, location and nature. Leave **Union Rep** on **Not set yet: ask board members to cover**, then choose **Ask the whole board** or **Ask specific board members**.
 
 - Those board members get a phone notification with the date, time and nature (never the member's name) and a **Can you cover?** item on Home. The first to tap **I can cover** becomes the rep, and everyone asked is told it's covered.
 - If everyone you asked says they can't, you're notified. Open the case and tap **Ask more board members** (or the whole board).
@@ -283,10 +283,10 @@ A coworker without a code taps **Request an invite** on the sign-in screen and e
 
 ### Discipline (IA cases)
 
-**More → Discipline (IA cases)** is for board members and admins only. Regular members can't see it or open it. Each case has the member's name, date, IA number, IA administrator, union rep, nature, disposition, punishment, narrative, status (open/closed), grievance details, dated notes and private file attachments (up to 50 MB each).
+**More → Discipline (IA cases)** is for board members and admins only. Regular members can't see it or open it. Each case has the member's name, date, IA number, IA administrator, Union Rep, nature, disposition, punishment, narrative, status (open/closed), grievance details, dated notes and private file attachments (up to 50 MB each).
 
 - Any board member can add a case and read every case.
-- The assigned union rep and administrators can edit a case, add notes and attach or remove files.
+- The assigned Union Rep and administrators can edit a case, add notes and attach or remove files.
 - Only administrators can delete a case (type DELETE to confirm). A copy of the deleted details stays in the case history.
 - Every change is recorded in the case's **History** with who, when, and the old and new values.
 - **Spreadsheet** downloads the cases on screen. Keep that file private.

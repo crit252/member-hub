@@ -1221,7 +1221,7 @@ const shortAnswer = a => { const m = (a || "").match(/##\s*Short answer[^\n]*\n(
 
 S.ask = null; // { thread_id, turns: [{ q, answer, sources, quotes }] }
 let askBusy = false;
-const EXAMPLES = ["Can I have a union rep at an Internal Affairs interview?", "How is overtime offered and who gets it first?", "How many funeral leave days do I get?", "What are the rules for off-duty secondary employment?", "Where am I on the seniority list?", "How are union officers elected under the By-Laws?"];
+const EXAMPLES = ["Can I have a Union Rep at an Internal Affairs interview?", "How is overtime offered and who gets it first?", "How many funeral leave days do I get?", "What are the rules for off-duty secondary employment?", "Where am I on the seniority list?", "How are union officers elected under the By-Laws?"];
 
 function answerBlock(t, i) {
   const q = t.quotes || { total: t.quotes_total || 0, ok: t.quotes_ok || 0, bad: [] };
@@ -1261,7 +1261,7 @@ async function viewAsk(threadId) {
         <div class="btn-row" style="margin:12px 0"><button class="btn btn-sm btn-gold" id="toBoard">💬 Send this to the board</button><button class="btn btn-sm btn-ghost" id="newQ">New question</button></div>` : ""}
       <form class="card" id="af">
         <label for="aq" style="margin-top:0">${T ? "Ask a follow-up" : "Your question"}</label>
-        <textarea id="aq" maxlength="2000" required placeholder="${T ? "e.g. What if it happens on my day off?" : "e.g. Can I have a union rep at an Internal Affairs interview?"}"></textarea>
+        <textarea id="aq" maxlength="2000" required placeholder="${T ? "e.g. What if it happens on my day off?" : "e.g. Can I have a Union Rep at an Internal Affairs interview?"}"></textarea>
         ${T ? "" : html`<div class="chips" style="margin-top:8px">${EXAMPLES.map(x => html`<button type="button" class="chip" data-ex="${x}">${x}</button>`)}</div>`}
         <div id="amsg"></div>
         <button class="btn btn-primary btn-block" style="margin-top:12px" id="askBtn">Ask</button>
@@ -2408,7 +2408,7 @@ async function viewInviteRequests() {
 // =====================================================================
 const boardOnlyView = title => ({ title, back: true, body: html`<div class="err">Board members only.</div>` });
 const caseDate = d => { if (!d) return ""; const [y, m, day] = d.split("-").map(Number); return new Date(y, m - 1, day).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }); };
-const CASE_FIELDS = { member_name: "Member", case_date: "Date", ia_number: "IA number", ia_administrator: "IA administrator", rep_name: "Union rep", nature: "Nature",
+const CASE_FIELDS = { member_name: "Member", case_date: "Date", ia_number: "IA number", ia_administrator: "IA administrator", rep_name: "Union Rep", nature: "Nature",
   disposition: "Disposition", punishment: "Punishment", narrative: "Narrative", status: "Status", grievance_filed: "Grievance filed", grievance_number: "Grievance number", grievance_outcome: "Grievance outcome", interview_at: "Interview", interview_location: "Interview location", coverage: "Rep coverage" };
 // ---------- IA rep coverage ----------
 const iaWhen = d => d ? new Date(d).toLocaleString(undefined, { weekday: "short", month: "numeric", day: "numeric", hour: "numeric", minute: "2-digit" }) : "Date not set";
@@ -2500,7 +2500,7 @@ async function viewCaseForm(id) {
   const c0 = id ? (await api.discipline.get(id)).case : null;
   const c = id ? (previewHidesCase(c0) ? null : c0) : { status: "open", rep_id: null, grievance_filed: false, case_date: dayKey(new Date()) };
   if (!c) return { title: "IA case", back: true, body: html`<div class="empty">This case wasn't found.</div>` };
-  if (id && !canEditCase(c)) return { title: "Edit IA case", back: true, body: html`<div class="err">Only the assigned union rep or an administrator can edit this case.</div>` };
+  if (id && !canEditCase(c)) return { title: "Edit IA case", back: true, body: html`<div class="err">Only the assigned Union Rep or an administrator can edit this case.</div>` };
   const reps = [...S.names.values()].filter(n => ["board", "admin"].includes(n.role)).sort((a, b) => a.full_name.localeCompare(b.full_name));
   if (!reps.some(r => r.id === S.me.id)) reps.unshift({ id: S.me.id, full_name: S.me.full_name });
   const other = c.rep_id && !reps.some(r => r.id === c.rep_id) ? false : !c.rep_id && c.rep_name;
@@ -2517,7 +2517,7 @@ async function viewCaseForm(id) {
       <div class="row" style="gap:10px"><div class="grow"><label for="civ">Interview date & time</label><input id="civ" type="datetime-local" value="${toLocalInput(c.interview_at)}"></div></div>
       <label for="cil">Interview location</label><input id="cil" value="${c.interview_location || ""}" placeholder="e.g. IA office, Main">
       <label for="ca">IA administrator</label><input id="ca" value="${c.ia_administrator || ""}" placeholder="e.g. Lt. Smith">
-      <label for="cr">Union rep (board member)</label><select id="cr"><option value="__ask" ${askSel ? "selected" : ""}>Ask board members to cover…</option>${reps.map(r => html`<option value="${r.id}" ${c.rep_id === r.id ? "selected" : ""}>${r.id === S.me.id ? r.full_name + " (me)" : r.full_name}</option>`)}
+      <label for="cr">Union Rep (board member)</label><select id="cr"><option value="__ask" ${askSel ? "selected" : ""}>Ask board members to cover…</option>${reps.map(r => html`<option value="${r.id}" ${c.rep_id === r.id ? "selected" : ""}>${r.id === S.me.id ? r.full_name + " (me)" : r.full_name}</option>`)}
         <option value="" ${other ? "selected" : ""}>Someone else (type name)</option></select>
       <input id="crn" placeholder="Rep's name" value="${other ? c.rep_name : ""}" style="${other ? "" : "display:none"}">
       <div id="askBox" class="card" style="${askSel && c.coverage !== "requested" ? "" : "display:none"};margin-top:8px;background:var(--bg)">
@@ -2526,7 +2526,7 @@ async function viewCaseForm(id) {
         <div id="cpick" style="margin-left:8px">${boardPeople().map(p => html`<label class="check"><input type="checkbox" value="${p.id}"> ${p.full_name}${p.title ? " – " + p.title : ""}</label>`)}</div>
         ${boardPeople().length ? "" : html`<p class="small muted">No other board members have joined the app yet.</p>`}
         <p class="hint" style="margin:4px 0 0">Leave everyone unchecked to save the case without asking anyone yet. Board members get a notification with the date, time and nature, not the member's name. The first to accept becomes the rep.</p></div>
-      <p class="hint">The union rep and administrators can edit this case later. Until a rep is assigned, you can too.</p>
+      <p class="hint">The Union Rep and administrators can edit this case later. Until a rep is assigned, you can too.</p>
       <label for="cn">Nature of complaint</label><input id="cn" value="${c.nature || ""}" placeholder="e.g. Use of force, tardiness, vehicle damage">
       <label for="cd2">Disposition</label><input id="cd2" value="${c.disposition || ""}" placeholder="e.g. Responsible, Not responsible, Unfounded, Exonerated">
       <label for="cp">Punishment</label><input id="cp" value="${c.punishment || ""}" placeholder="e.g. Written reprimand, 1-day suspension (blank if pending)">

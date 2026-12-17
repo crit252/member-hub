@@ -351,7 +351,7 @@ export const api = {
     async save(id, f) {
       if (!id) return check(await sb.from("ia_cases").insert(f).select("id").single()).id;
       const rows = check(await sb.from("ia_cases").update(f).eq("id", id).select("id"));
-      if (!rows.length) throw new Error("Only the assigned union rep or an administrator can edit this case.");
+      if (!rows.length) throw new Error("Only the assigned Union Rep or an administrator can edit this case.");
       return id;
     },
     async remove(id, files) {
@@ -384,7 +384,7 @@ export const api = {
     },
     async removeFile(f) {
       const rows = check(await sb.from("ia_files").delete().eq("id", f.id).select("id"));
-      if (!rows.length) throw new Error("Only the assigned union rep or an administrator can remove files.");
+      if (!rows.length) throw new Error("Only the assigned Union Rep or an administrator can remove files.");
       await sb.storage.from("discipline").remove([f.path]);
     }
   },

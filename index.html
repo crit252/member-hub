@@ -13,6 +13,7 @@
   <meta name="apple-mobile-web-app-title" content="KCSO FOPLC">
   <meta name="description" content="Members-only app: union news, secret-ballot voting, and a private line to the board.">
   <title>KCSO FOPLC Member Hub</title>
+  <link rel="preconnect" href="https://dzhhcdspjefxkfnipgrl.supabase.co" crossorigin>
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/favicon-64.png" type="image/png">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
@@ -22,8 +23,8 @@
   <div id="app"><div class="spinner"></div></div>
   <noscript>Please enable JavaScript to use this app.</noscript>
   <script src="js/config.js"></script>
-  <script src="vendor/supabase.js"></script>
-  <script src="vendor/qrcode.js"></script>
+  <script src="vendor/supabase.js" defer></script>
+  <script src="vendor/qrcode.js" defer></script>
   <script type="module" src="js/app.js"></script>
 </body>
 </html>
