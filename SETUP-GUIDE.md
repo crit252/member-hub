@@ -293,6 +293,16 @@ A coworker without a code taps **Request an invite** on the sign-in screen and e
 
 The free plan includes 1 GB of file storage for the whole app. Long audio or video recordings use it up fast; keep big recordings in a private union Google Drive folder and attach only documents.
 
+### Event reminders
+About **one day before** each event, the app sends a phone reminder ("⏰ Tomorrow: …"). Board-only events remind only the board. Events posted less than a day ahead don't get a reminder, because the "new event" notification already went out. If you change an event's date or time, it gets reminded again.
+
+This runs on its own every hour. It's set up once:
+1. The `event-reminders` function is deployed with **Verify JWT turned off**. It checks a private key instead.
+2. A random private key is saved twice: as the function secret `CRON_SECRET` and in **Vault** as `event_reminder_secret`.
+3. The `pg_cron` and `pg_net` extensions are on, and an hourly job named `event-reminders` (at 7 minutes past each hour) calls the function with the key from Vault.
+
+To turn reminders off: Supabase → Integrations → Cron → `event-reminders` → disable.
+
 ## How the secret ballot works (for the board's records)
 
 - Only active members who signed up with a one-time invite code can vote, and each member can vote once per motion. The database enforces this, not just the app.

@@ -1336,6 +1336,17 @@ create index if not exists events_start on public.events(starts_at);
 alter table public.events add column if not exists audience text not null default 'all';
 alter table public.events drop constraint if exists events_audience_check;
 alter table public.events add constraint events_audience_check check (audience in ('all','board'));
+-- Day-before reminders (sent by the event-reminders function, run hourly by pg_cron).
+alter table public.events add column if not exists reminded_at timestamptz;
+create or replace function public.events_reset_reminder() returns trigger language plpgsql as $$
+begin
+  if new.starts_at is distinct from old.starts_at then new.reminded_at := null; end if;
+  return new;
+end $$;
+drop trigger if exists events_reset_reminder on public.events;
+create trigger events_reset_reminder before update on public.events for each row execute function public.events_reset_reminder();
+-- The hourly schedule is created once by the administrator setup (it holds a private key
+-- from Vault), so it is not in this file. See SETUP-GUIDE.md, "Event reminders".
 create table if not exists public.resources (
   id         bigint generated always as identity primary key,
   category   text not null default 'General',
@@ -1410,6 +1421,8 @@ create or replace function public.log_list_change() returns trigger
 language plpgsql security definer set search_path = public as $$
 declare r jsonb := to_jsonb(coalesce(new, old));
 begin
+  -- The automatic reminder stamp isn't a board change; don't log it.
+  if tg_op = 'UPDATE' and (to_jsonb(new) - 'reminded_at') = (to_jsonb(old) - 'reminded_at') then return null; end if;
   perform public.log_action(tg_table_name || '.' || lower(tg_op), jsonb_build_object('item', coalesce(r->>'title', r->>'name')));
   return null;
 end $$;
