@@ -2343,7 +2343,7 @@ create policy "bargain review" on public.bargain_suggestions for update to authe
   using (public.is_board()) with check (public.is_board());
 drop policy if exists "bargain remove" on public.bargain_suggestions;
 create policy "bargain remove" on public.bargain_suggestions for delete to authenticated
-  using (public.is_admin() or (author_id = auth.uid() and status = 'pending'));
+  using (public.is_board() or (author_id = auth.uid() and status = 'pending'));
 drop policy if exists "bargain agrees own" on public.bargain_agrees;
 create policy "bargain agrees own" on public.bargain_agrees for select to authenticated using (user_id = auth.uid());
 revoke all on public.bargain_suggestions, public.bargain_agrees from anon;
@@ -2369,6 +2369,15 @@ begin
 end $$;
 drop trigger if exists bargain_guard on public.bargain_suggestions;
 create trigger bargain_guard before insert or update on public.bargain_suggestions for each row execute function public.bargain_guard();
+create or replace function public.bargain_deleted() returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if auth.uid() is distinct from old.author_id or old.status <> 'pending' then
+    perform public.log_action('bargain_deleted', jsonb_build_object('suggestion', old.id, 'status', old.status, 'text', left(old.body, 200)));
+  end if;
+  return old;
+end $$;
+drop trigger if exists bargain_deleted on public.bargain_suggestions;
+create trigger bargain_deleted after delete on public.bargain_suggestions for each row execute function public.bargain_deleted();
 
 -- Approved suggestions for members: no author, with agree counts.
 create or replace function public.bargain_list(p_cycle text default '2027')

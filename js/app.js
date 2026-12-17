@@ -863,7 +863,7 @@ async function viewBargainReview() {
             ${x.status !== "approved" ? html`<button class="btn btn-sm btn-primary" data-act="approved">Approve & post</button>` : ""}
             ${x.status !== "rejected" ? html`<button class="btn btn-sm btn-ghost" data-act="rejected">${x.status === "approved" ? "Take down" : "Don't post"}</button>` : ""}
             <button class="btn btn-sm btn-ghost" data-act="edit">Edit</button>
-            ${isAdmin() ? html`<button class="btn btn-sm btn-danger" data-act="del">Delete</button>` : ""}</div></div>`)
+            <button class="btn btn-sm btn-danger" data-act="del">Delete</button></div></div>`)
         : html`<div class="empty">${{ pending: "Nothing waiting for review.", approved: "No suggestions posted yet.", rejected: "None." }[bargainTab]}</div>`}`,
     mount(root) {
       $$("[data-tab]", root).forEach(b => b.onclick = () => { bargainTab = b.dataset.tab; render(); });
