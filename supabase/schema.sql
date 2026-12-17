@@ -2323,6 +2323,8 @@ create index if not exists bargain_suggestions_status on public.bargain_suggesti
 -- Topics were removed; suggestions are free text only.
 alter table public.bargain_suggestions drop constraint if exists bargain_suggestions_topic_check;
 alter table public.bargain_suggestions alter column topic drop not null;
+-- A member can clear their reviewed suggestions from "My suggestions" (posted ones stay posted).
+alter table public.bargain_suggestions add column if not exists author_hidden boolean not null default false;
 create table if not exists public.bargain_agrees (
   suggestion_id uuid not null references public.bargain_suggestions(id) on delete cascade,
   user_id uuid not null references public.profiles(id) on delete cascade,
@@ -2412,6 +2414,16 @@ returns table(id uuid, agrees bigint) language sql stable security definer set s
   select s.id, (select count(*) from public.bargain_agrees a where a.suggestion_id = s.id)
   from public.bargain_suggestions s where public.is_board() and s.cycle = p_cycle
 $$;
+create or replace function public.bargain_clear_mine(p_id uuid default null) returns int
+language plpgsql security definer set search_path = public as $$
+declare n int;
+begin
+  update public.bargain_suggestions set author_hidden = true
+   where author_id = auth.uid() and status <> 'pending' and not author_hidden and (p_id is null or id = p_id);
+  get diagnostics n = row_count; return n;
+end $$;
+revoke all on function public.bargain_clear_mine(uuid) from public, anon;
+grant execute on function public.bargain_clear_mine(uuid) to authenticated;
 revoke all on function public.bargain_agree_counts(text) from public, anon;
 grant execute on function public.bargain_agree_counts(text) to authenticated;
 

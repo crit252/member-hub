@@ -793,7 +793,7 @@ async function viewSurveyResults(id) {
 // =====================================================================
 //  2027 BARGAINING PRIORITIES: member suggestions, board approves
 // =====================================================================
-let bargainSort = "agree", bargainTab = "pending";
+let bargainMineOpen = false, bargainSort = "agree", bargainTab = "pending";
 function bargainCompose() {
   modal(html`<h2>Add a suggestion</h2>
     <div class="small muted">For the 2027 FOPLC contract. Only items in the FOPLC contract can be bargained (health insurance is set by the County). The board reviews every suggestion before it's posted. Other members never see your name; the board does.</div>
@@ -823,7 +823,11 @@ async function viewBargain() {
         <div class="note small" style="margin-top:10px"><b>Only what's in the FOPLC contract can be bargained:</b> wages, hours and overtime, seniority, leaves, vacations, holidays and the other contract articles. <b>Health insurance is set by the County</b> and can't be bargained here.</div>
         <div class="small muted" style="margin-top:8px">${I.shield} Your name is never shown to other members. The board reviews each suggestion before it's posted.</div></div>
       ${isBoard() ? html`<a class="card tap row" href="#/bargain/review" style="gap:10px"><div class="grow"><b>Review suggestions</b><div class="small muted">Board only · approve before members see them</div></div>${pend ? html`<span class="pip badge b-rejected">${pend} waiting</span>` : ""}${I.chev}</a>` : ""}
-      ${mine.length ? html`<details class="card"><summary><b>My suggestions (${mine.length})</b></summary>${mine.map(x => html`<div class="bg-mine"><div class="meta">${stLabel[x.status]}</div><div class="pre">${x.body}</div>${x.status === "rejected" && x.review_note ? html`<div class="small muted">Board note: ${x.review_note}</div>` : ""}</div>`)}</details>` : ""}
+      ${mine.length ? html`<details class="card" ${bargainMineOpen ? "open" : ""} id="bgMine"><summary><b>My suggestions (${mine.length})</b></summary>
+        ${mine.some(x => x.status !== "pending") ? html`<div class="row" style="justify-content:flex-end;margin:6px 0"><button class="btn btn-sm btn-ghost" id="bgClearAll">Clear reviewed</button></div>` : ""}
+        ${mine.map(x => html`<div class="bg-mine"><div class="meta">${stLabel[x.status]}</div><div class="pre">${x.body}</div>${x.status === "rejected" && x.review_note ? html`<div class="small muted">Board note: ${x.review_note}</div>` : ""}
+          <div style="margin-top:6px">${x.status === "pending" ? html`<button class="btn btn-sm btn-ghost" data-withdraw="${x.id}">Withdraw</button>` : html`<button class="btn btn-sm btn-ghost" data-clear="${x.id}">Clear</button>`}</div></div>`)}
+        <div class="hint">Clearing removes it from this list only. A posted suggestion stays posted for members.</div></details>` : ""}
       <div class="section-title"><h2>Suggestions (${list.length})</h2></div>
       <div class="seg" style="margin:8px 0"><button data-sort="agree" class="${bargainSort === "agree" ? "on" : ""}">Most agreed</button><button data-sort="new" class="${bargainSort === "new" ? "on" : ""}">Newest</button></div>
       ${shown.length ? shown.map(x => html`<div class="card bg-item">${x.mine ? html`<div class="meta"><span class="badge b-open">Yours</span></div>` : ""}
@@ -832,6 +836,10 @@ async function viewBargain() {
         : html`<div class="empty">${list.length ? "No suggestions in this topic yet." : "No suggestions posted yet. Be the first to add one."}</div>`}`,
     mount(root) {
       $("#bgAdd", root).onclick = bargainCompose;
+      $("#bgMine", root)?.addEventListener("toggle", e => bargainMineOpen = e.target.open);
+      $("#bgClearAll", root)?.addEventListener("click", async e => { const n = await busy(e.target, () => api.bargain.clearMine(null)); toast(n ? `Cleared ${n}` : "Nothing to clear"); render(); });
+      $$("[data-clear]", root).forEach(b => b.onclick = async () => { await busy(b, () => api.bargain.clearMine(b.dataset.clear)); toast("Cleared from your list"); render(); });
+      $$("[data-withdraw]", root).forEach(b => b.onclick = async () => { if (!await confirmBox("Withdraw this suggestion?", "It will be deleted before the board reviews it.", "Withdraw", true)) return; await busy(b, () => api.bargain.withdraw(b.dataset.withdraw)); toast("Withdrawn"); render(); });
       $$("[data-sort]", root).forEach(b => b.onclick = () => { bargainSort = b.dataset.sort; render(); });
       $$("[data-agree]", root).forEach(b => b.onclick = async () => {
         const on = b.dataset.on !== "1";
