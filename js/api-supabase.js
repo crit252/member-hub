@@ -60,10 +60,10 @@ export const api = {
   async checkInvite(code) { return check(await sb.rpc("check_invite", { p_code: code })); },
   async checkSeniority(code, name, date) { return check(await sb.rpc("check_seniority", { p_code: code, p_name: name, p_date: date })); },
   async mySeniority(date, save) { return check(await sb.rpc("my_seniority", { p_date: date, p_save: !!save })); },
-  async signUp({ code, email, password, full_name, preferred_name, phone, badge_number, seniority_date }) {
+  async signUp({ code, email, password, full_name, preferred_name, phone, badge_number, seniority_date, birth_date }) {
     const data = check(await sb.auth.signUp({
       email: email.trim(), password,
-      options: { data: { invite_code: code.trim().toUpperCase(), full_name, preferred_name, phone, badge_number, seniority_date },
+      options: { data: { invite_code: code.trim().toUpperCase(), full_name, preferred_name, phone, badge_number, seniority_date, birth_date },
                  emailRedirectTo: location.origin + location.pathname }
     }));
     return { needsConfirm: !data.session };
@@ -74,8 +74,13 @@ export const api = {
   async updatePassword(password) { check(await sb.auth.updateUser({ password })); },
 
   async me() {
-    return check(await sb.from("profiles").select("*").eq("id", uid).maybeSingle());
+    const p = check(await sb.from("profiles").select("*").eq("id", uid).maybeSingle());
+    if (p) { const { data } = await sb.from("member_private").select("birth_date").eq("user_id", uid).maybeSingle(); p.birth_date = data?.birth_date || null; }
+    return p;
   },
+  async setBirthDate(d) { check(await sb.rpc("set_birth_date", { p_date: d })); },
+  async birthdaysToday() { return check(await sb.rpc("birthdays_today")) || []; },
+  async birthDateOf(id) { const { data } = await sb.from("member_private").select("birth_date").eq("user_id", id).maybeSingle(); return data?.birth_date || null; },
   async updateMe(fields) {
     check(await sb.from("profiles").update({ full_name: fields.full_name, preferred_name: fields.preferred_name || null, phone: fields.phone }).eq("id", uid));
   },

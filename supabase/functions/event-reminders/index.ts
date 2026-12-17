@@ -4,6 +4,8 @@
 // Board-only events remind the board only. Each event is reminded once;
 // changing an event's date or time lets it be reminded again.
 //
+// Also sends each member a "happy birthday" notification at about 8 AM Michigan time.
+//
 // Called only by the database scheduler with the x-cron-secret header,
 // which must match the CRON_SECRET function secret. Deploy with verify_jwt = false.
 
@@ -54,9 +56,43 @@ Deno.serve(async (req) => {
         }
       }));
     }
-    return json({ checked: events?.length ?? 0, reminded, sent, removed });
+    const birthdays = await sendBirthdays(now);
+    return json({ checked: events?.length ?? 0, reminded, sent, removed, birthdays });
   } catch (e) {
     console.error(e);
     return json({ error: String((e as Error).message ?? e) }, 500);
   }
 });
+
+// Birthday messages: once a day, in the 8 AM hour (Michigan time), to each active member
+// whose birthday is today. Feb 29 birthdays are celebrated on Feb 28 in other years.
+async function sendBirthdays(now: Date) {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: "America/Detroit", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", hourCycle: "h23" })
+    .formatToParts(now).map(p => [p.type, p.value]));
+  if (+parts.hour !== 8) return 0;
+  const y = +parts.year, md = `${parts.month}-${parts.day}`, today = `${y}-${md}`;
+  const leap = new Date(Date.UTC(y, 1, 29)).getUTCMonth() === 1;
+  const { data: rows, error } = await db.from("member_private")
+    .select("user_id, birth_date, bday_sent_on, profiles!inner(full_name, preferred_name, active)")
+    .eq("profiles.active", true).not("birth_date", "is", null);
+  if (error) throw error;
+  let n = 0;
+  for (const r of rows ?? []) {
+    const b = String(r.birth_date).slice(5);
+    if (!(b === md || (!leap && md === "02-28" && b === "02-29"))) continue;
+    if (r.bday_sent_on === today) continue;
+    const { data: claimed } = await db.from("member_private").update({ bday_sent_on: today }).eq("user_id", r.user_id)
+      .or(`bday_sent_on.is.null,bday_sent_on.neq.${today}`).select("user_id");
+    if (!claimed?.length) continue;
+    const p = r.profiles as unknown as { full_name: string; preferred_name: string | null };
+    const first = ((p.preferred_name || "").trim() || (p.full_name || "").trim()).split(" ")[0] || "there";
+    const msg = { title: `🎂 Happy birthday, ${first}!`, body: "Wishing you a great day. From your KCSO FOPLC.", url: "#/home", tag: "bday-" + today };
+    const { data: subs } = await db.from("push_subscriptions").select("id, endpoint, p256dh, auth").eq("user_id", r.user_id);
+    await Promise.allSettled((subs ?? []).map(async (s) => {
+      try { await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, JSON.stringify(msg), { TTL: 60 * 60 * 12 }); }
+      catch (err) { const code = (err as { statusCode?: number }).statusCode; if (code === 404 || code === 410) await db.from("push_subscriptions").delete().eq("id", s.id); }
+    }));
+    n++;
+  }
+  return n;
+}

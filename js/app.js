@@ -265,6 +265,7 @@ async function render() {
   $$(".modal-wrap").forEach(m => m.remove());
   if (!S.session || S.recovery) return renderAuth();
   if (!S.me || !S.me.active) return renderInactive();
+  if (!S.me.birth_date && !viewAs()) return renderNeedDob();
   const h = location.hash || "#/home";
   const route = ROUTES.find(([re]) => re.test(h));
   const tab = TAB_OF(h);
@@ -407,6 +408,8 @@ function showJoinDetails(panel, code, inv) {
       <label for="bd">Badge / employee # <span class="muted">(optional)</span></label><input id="bd" value="${inv.badge_number || ""}" ${inv.badge_number ? "readonly" : ""}>
       <label for="sd">Seniority date</label><input id="sd" type="date" required max="${new Date().toISOString().slice(0, 10)}">
       <div class="hint">${SEN_HINT}</div>
+      <label for="dob">Date of birth</label><input id="dob" type="date" required max="${dobMax()}" min="1920-01-01">
+      <div class="hint">${DOB_HINT}</div>
       <label for="mph">Mobile phone</label><input id="mph" type="tel" autocomplete="tel" required pattern="[^0-9]*([0-9][^0-9]*){10,15}" title="Enter a 10-digit phone number" placeholder="616-555-0100">
       <div class="hint">Only the board can see your phone number. It's how they reach you about IAs and union business.</div>
       <label for="em">Email</label><input id="em" type="email" autocomplete="email" required>
@@ -425,12 +428,35 @@ function showJoinDetails(panel, code, inv) {
       const sd = $("#sd").value;
       const st = await busy(e.submitter, () => api.checkSeniority(code, $("#nm").value.trim(), sd));
       if (!await confirmSeniority(st)) { $("#sd").focus(); return; }
-      const r = await busy(e.submitter, () => api.signUp({ code, email: $("#em").value, password: $("#p1").value, full_name: $("#nm").value.trim(), preferred_name: $("#pn").value.trim(), phone: $("#mph").value.trim(), badge_number: $("#bd").value.trim(), seniority_date: sd }));
+      const r = await busy(e.submitter, () => api.signUp({ code, email: $("#em").value, password: $("#p1").value, full_name: $("#nm").value.trim(), preferred_name: $("#pn").value.trim(), phone: $("#mph").value.trim(), badge_number: $("#bd").value.trim(), seniority_date: sd, birth_date: $("#dob").value }));
       if (!r.needsConfirm) setTimeout(() => api.push.notify("new_member", null).catch(() => {}), 1500);
       if (r.needsConfirm) panel.innerHTML = rend(html`<h2>Check your email</h2><p>We sent a confirmation link to <b>${$("#em").value}</b>. Tap it to finish, then sign in.</p>`);
     } catch (err) { $("#msg").innerHTML = rend(html`<div class="err">${err.message}</div>`); }
   };
 }
+// Date of birth: private (only the member and administrators see it). Used for the
+// birthday message and the age-50 retirement rule.
+const DOB_HINT = "Private: only you and the union's administrators can see it. Used for your birthday message from the union and your retirement countdown.";
+const dobMax = () => { const d = new Date(); d.setFullYear(d.getFullYear() - 16); return d.toISOString().slice(0, 10); };
+function renderNeedDob() {
+  app.innerHTML = rend(html`${demoBar()}<div class="auth"><div class="brand">${I.logo}<h1>${C.appName}</h1></div>
+    <div class="panel"><h2>One more thing</h2><p class="muted">Please add your date of birth to keep using the app.</p>
+      <form id="f"><label for="dob">Date of birth</label><input id="dob" type="date" required max="${dobMax()}" min="1920-01-01">
+      <div class="hint">${DOB_HINT}</div><div id="msg"></div>
+      <button class="btn btn-primary btn-block" style="margin-top:14px">Save and continue</button></form>
+      <p class="center small" style="margin-top:14px"><a href="#" id="so">Sign out</a></p></div></div>`);
+  bindDemo();
+  $("#so").onclick = e => { e.preventDefault(); api.signOut(); };
+  $("#f").onsubmit = async e => {
+    e.preventDefault();
+    try { await busy(e.submitter, () => api.setBirthDate($("#dob").value)); await loadMe(); render(); }
+    catch (err) { $("#msg").innerHTML = rend(html`<div class="err">${err.message}</div>`); }
+  };
+}
+const isMyBirthday = () => { const b = S.me?.birth_date; if (!b) return false; const t = new Date(), [, m, d] = b.split("-").map(Number);
+  if (m === t.getMonth() + 1 && d === t.getDate()) return true;
+  const leap = y => new Date(y, 1, 29).getMonth() === 1;
+  return m === 2 && d === 29 && !leap(t.getFullYear()) && t.getMonth() === 1 && t.getDate() === 28; };
 function renderInactive() {
   app.innerHTML = rend(html`<div class="auth"><div class="brand">${I.logo}<h1>${C.appName}</h1></div>
     <div class="panel"><h2>Access paused</h2><p class="muted">Your member access is currently inactive. If you think this is a mistake, please contact a board member${C.supportEmail ? html` at <a href="mailto:${C.supportEmail}">${C.supportEmail}</a>` : ""}.</p>
@@ -457,6 +483,7 @@ async function viewHome() {
   const needs = threads.filter(t => t.awaiting_board && t.status === "open");
   const reqWaiting = reqs.filter(r => r.status === "pending");
   const bargainWaiting = isBoard() ? await api.bargain.pendingCount().catch(() => 0) : 0;
+  const bdays = isBoard() ? (await api.birthdaysToday().catch(() => [])).filter(b => b.id !== S.me.id) : [];
   const needCount = needs.length + reqWaiting.length + pending.length + iaAsks.length + iaNobody.length + bargainWaiting;
   const waiting = polls.filter(p => p.status === "open" && !p.my_receipt);
   const hour = new Date().getHours();
@@ -466,6 +493,7 @@ async function viewHome() {
   return {
     body: html`
       <h1 style="margin-top:4px">${greet}, ${firstName(S.me)}</h1>
+      ${isMyBirthday() ? html`<div class="card bday-card"><div class="bday-emoji">🎂</div><div class="grow"><b>Happy birthday, ${firstName(S.me)}!</b><div class="small">Wishing you a great day from your ${C.shortName} brothers and sisters.</div></div></div>` : ""}
       ${showInstall ? html`<div class="card install"><div class="row"><div class="icon-bubble">${I.download}</div><div class="grow"><b>Add this app to your home screen</b><div class="small muted">One tap to open, and you'll get vote alerts.</div></div></div>
         <div class="btn-row" style="margin-top:12px"><a class="btn btn-sm btn-primary" href="#/install">Show me how</a><button class="btn btn-sm btn-ghost" id="hideInst">Not now</button></div></div>` : ""}
       ${isBoard() && !S.me.title ? html`<a class="card install tap" href="#/profile"><div class="row"><div class="icon-bubble">${I.user}</div><div class="grow"><b>Finish your Board directory listing</b><div class="small muted">Add your title, phone and contact info so members know how to reach you.</div></div></div></a>` : ""}
@@ -473,6 +501,7 @@ async function viewHome() {
       ${waiting.map(p => html`<div class="card callout"><div class="small" style="opacity:.8">VOTE OPEN · closes in ${until(p.closes_at)}</div><h2 style="margin:6px 0 12px">${p.title}</h2><a class="btn btn-sm" href="#/votes/${p.id}">Cast your secret ballot</a></div>`)}
       ${isBoard() ? html`<section class="board-zone" aria-label="Board only">
         <div class="board-zone-head">${I.lock}<b>Board only</b><span class="grow">Visible to board members and administrators</span></div>
+        ${bdays.length ? html`<div class="bz-bday">🎂 <span><b>Birthday${bdays.length > 1 ? "s" : ""} today:</b> ${bdays.map(b => b.name).join(", ")}</span></div>` : ""}
         <div class="bz-msgs">
           <div class="bz-msgs-head"><span class="row" style="gap:8px">${I.board}<b>Board chat</b>${S.counts.bchat ? html`<span class="badge b-rejected">${S.counts.bchat} new</span>` : ""}</span>
             <span class="row" style="gap:12px"><a href="#/boardchat/new" class="small">+ New topic</a><a href="#/boardchat" class="small">See all ›</a></span></div>
@@ -1467,7 +1496,13 @@ function retireTarget() {
   const base = own || (S.me.seniority_date ? String(S.me.seniority_date).slice(0, 10) : "");
   if (!/^\d{4}-\d{2}-\d{2}$/.test(base)) return null;
   const [y, m, d] = base.split("-").map(Number);
-  return { date: own ? new Date(y, m - 1, d) : new Date(y + 25, m - 1, d), own: !!own, iso: own ? base : `${y + 25}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}` };
+  if (own) return { date: new Date(y, m - 1, d), own: true, iso: base };
+  // CBA §12.6: 25 years of service; hired 2015 or later must also be 50, whichever comes later.
+  let date = new Date(y + 25, m - 1, d), why = "25 years from your seniority date (CBA §12.6)", age = false;
+  const b = S.me.birth_date && /^\d{4}-\d{2}-\d{2}$/.test(S.me.birth_date) ? S.me.birth_date.split("-").map(Number) : null;
+  if (y >= 2015 && b) { const fifty = new Date(b[0] + 50, b[1] - 1, b[2]); if (fifty > date) { date = fifty; why = "when you turn 50, the later of 25 years of service and age 50 (CBA §12.6)"; } age = true; }
+  const iso = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+  return { date, own: false, iso, why, post2015: y >= 2015, age };
 }
 function mountRetire(root) {
   const box = $("#retire", root); if (!box) return;
@@ -1480,8 +1515,8 @@ function mountRetire(root) {
   box.innerHTML = rend(html`<div class="retire-head"><b>Countdown to retirement</b><button class="btn btn-sm btn-ghost" id="rtEdit">Change date</button></div>
     <div class="retire-big" id="rtBig"></div>
     <div class="retire-clock" id="rtClock"></div>
-    <div class="small muted" style="margin-top:8px">${t.own ? html`Your planned date: <b>${label}</b>` : html`<b>${label}</b>: 25 years from your seniority date (CBA §12.6)`}</div>
-    ${t.own ? "" : html`<div class="small muted" style="margin-top:4px">Hired in 2015 or later? You also need to be age 50. This is an estimate. Confirm your date with MERS or County HR.</div>`}`);
+    <div class="small muted" style="margin-top:8px">${t.own ? html`Your planned date: <b>${label}</b>` : html`<b>${label}</b>: ${t.why}`}</div>
+    ${t.own ? "" : html`<div class="small muted" style="margin-top:4px">${t.post2015 && !t.age ? "Hired in 2015 or later? You also need to be age 50. Add your date of birth in My profile. " : ""}This is an estimate. Confirm your date with MERS or County HR.</div>`}`);
   const big = $("#rtBig", box), clk = $("#rtClock", box);
   const tick = () => {
     if (!document.body.contains(box)) return clearInterval(iv);
@@ -1709,6 +1744,9 @@ function viewProfile() {
         <input id="sdv" type="date" required value="${S.me.seniority_date || ""}" max="${new Date().toISOString().slice(0, 10)}">
         ${S.me.seniority_check === "differs" ? html`<p class="small" style="color:var(--amber)">This date differs from the seniority list. The board can see this.</p>` : ""}
         <button class="btn btn-ghost btn-block" style="margin-top:12px">Save seniority date</button></form>
+      <form class="card" id="bf"><h2>Date of birth</h2><p class="small muted">${DOB_HINT}</p>
+        <input id="dobv" type="date" required value="${S.me.birth_date || ""}" max="${dobMax()}" min="1920-01-01">
+        <button class="btn btn-ghost btn-block" style="margin-top:12px">Save date of birth</button></form>
       <form class="card" id="pw"><h2>Change password</h2><label for="p1">New password</label><input id="p1" type="password" minlength="8" autocomplete="new-password" required>
         <button class="btn btn-ghost btn-block" style="margin-top:14px">Update password</button></form>`,
     mount(root) {
@@ -1730,6 +1768,7 @@ function viewProfile() {
         if (!await confirmSeniority(st)) return;
         await busy(e.submitter, () => api.mySeniority(d, true)); await loadMe(); toast("Seniority date saved"); render();
       };
+      $("#bf", root).onsubmit = async e => { e.preventDefault(); try { await busy(e.submitter, () => api.setBirthDate($("#dobv", root).value)); await loadMe(); toast("Date of birth saved"); } catch (err) { toast(err.message); } };
       $("#pw", root).onsubmit = async e => { e.preventDefault(); await busy(e.submitter, () => api.updatePassword($("#p1", root).value)); $("#p1", root).value = ""; toast("Password updated"); };
       if (isBoard()) api.board.list().then(list => {
         const l = list.find(b => b.profile_id === S.me.id) || {}; const lf = $("#lf", root); if (!lf) return;
@@ -3101,7 +3140,8 @@ async function viewAdminMembers() {
       const q = $("#q", root); q.oninput = () => { memberQuery = q.value; clearTimeout(q._t); q._t = setTimeout(() => render().then(() => { const n = $("#q"); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }), 350); };
       $$("[data-id]", root).forEach(b => b.onclick = () => {
         const m = members.find(x => x.id === b.dataset.id);
-        modal(html`<h2>${m.full_name}</h2>${m.preferred_name ? html`<p class="small" style="margin:-6px 0 6px">Goes by <b>${m.preferred_name}</b></p>` : ""}<p class="small muted">${m.email || ""}${m.phone ? " · " + m.phone : ""}${m.badge_number ? " · #" + m.badge_number : ""}<br>Joined ${fmtDay(m.created_at)}<br>Seniority date: <b>${m.seniority_date ? fmtDate0(m.seniority_date) : "not entered"}</b>${m.seniority_check === "matched" ? html` <span class="badge b-open">Matches ${m.seniority_list_name || "list"}</span>` : m.seniority_check === "differs" ? html` <span class="badge b-pending">${m.seniority_list_name || "List"} says ${fmtDate0(m.seniority_list_date)}</span>` : m.seniority_date ? html` <span class="badge b-closed">Not found on lists</span>` : ""}</p>
+        if (isAdmin()) api.birthDateOf(m.id).then(d => { const el = $("#mdob"); if (el) el.textContent = d ? fmtDate0(d) : "not entered"; }).catch(() => {});
+        modal(html`<h2>${m.full_name}</h2>${m.preferred_name ? html`<p class="small" style="margin:-6px 0 6px">Goes by <b>${m.preferred_name}</b></p>` : ""}<p class="small muted">${m.email || ""}${m.phone ? " · " + m.phone : ""}${m.badge_number ? " · #" + m.badge_number : ""}<br>Joined ${fmtDay(m.created_at)}<br>Seniority date: <b>${m.seniority_date ? fmtDate0(m.seniority_date) : "not entered"}</b>${isAdmin() ? html`<br>Date of birth: <b id="mdob">…</b> <span class="muted">(admins only)</span>` : ""}${m.seniority_check === "matched" ? html` <span class="badge b-open">Matches ${m.seniority_list_name || "list"}</span>` : m.seniority_check === "differs" ? html` <span class="badge b-pending">${m.seniority_list_name || "List"} says ${fmtDate0(m.seniority_list_date)}</span>` : m.seniority_date ? html` <span class="badge b-closed">Not found on lists</span>` : ""}</p>
           ${isAdmin() ? html`<form id="f"><label for="r">Role</label><select id="r">${["member", "board", "admin"].map(r => html`<option value="${r}" ${m.role === r ? "selected" : ""}>${roleLabel(r)}</option>`)}</select>
           <label for="t">Board title</label>${titleSelect("t", m.title)}
           <div class="hint">President, Vice President, Secretary and Treasurer are the executive board. Trustees are the other board members. Picking a title makes the person a Board member.</div>

@@ -520,3 +520,9 @@ input[type="date"]::-webkit-date-and-time-value, input[type="datetime-local"]::-
 .rt-u span { font-size: .8rem; color: var(--muted); }
 .retire-clock { text-align: center; margin-top: 10px; font-variant-numeric: tabular-nums; font-weight: 700; letter-spacing: .02em; }
 .retire-done { grid-column: 1 / -1; text-align: center; font-weight: 800; font-size: 1.2rem; padding: 10px 0; }
+
+.bday-card { display: flex; gap: 14px; align-items: center; background: linear-gradient(135deg, #fff4d6, #ffe3ec); border-color: #f2c94c; color: #3a2a00; }
+.bday-card .small { color: #5a4630; }
+.bday-emoji { font-size: 2.2rem; line-height: 1; }
+@media (prefers-color-scheme: dark) { .bday-card { background: linear-gradient(135deg, #3a2f10, #3a1a2a); border-color: #8a6d1f; color: #fff3d6; } .bday-card .small { color: #e9d9b8; } }
+.bz-bday { display: flex; gap: 8px; align-items: center; padding: 10px 12px; margin: 8px 0; border-radius: 10px; background: var(--card); border: 1px dashed var(--gold); font-size: .9rem; }

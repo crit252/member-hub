@@ -2486,6 +2486,94 @@ create policy "dx admin" on public.doc_extras for all using (public.is_admin()) 
 revoke all on public.doc_extras from anon;
 grant select, insert, update, delete on public.doc_extras to authenticated;
 
+-- ---------------------------------------------------------------------
+-- 23. DATE OF BIRTH & BIRTHDAYS
+--   Kept in its own table: only the member and administrators can read it.
+--   The board sees only the NAMES of members whose birthday is today.
+-- ---------------------------------------------------------------------
+create table if not exists public.member_private (
+  user_id      uuid primary key references public.profiles(id) on delete cascade default auth.uid(),
+  birth_date   date,
+  bday_sent_on date,
+  updated_at   timestamptz not null default now()
+);
+alter table public.member_private enable row level security;
+drop policy if exists "private read" on public.member_private;
+create policy "private read" on public.member_private for select using (user_id = auth.uid() or public.is_admin());
+drop policy if exists "private add" on public.member_private;
+create policy "private add" on public.member_private for insert with check (user_id = auth.uid() or public.is_admin());
+drop policy if exists "private edit" on public.member_private;
+create policy "private edit" on public.member_private for update using (user_id = auth.uid() or public.is_admin()) with check (user_id = auth.uid() or public.is_admin());
+
+create or replace function public.member_private_guard() returns trigger
+language plpgsql set search_path = public as $$
+begin
+  if new.birth_date is not null and (new.birth_date > (now() at time zone 'America/Detroit')::date - interval '16 years'
+                                     or new.birth_date < date '1920-01-01') then
+    raise exception 'Please enter a valid date of birth.';
+  end if;
+  -- Members can't fake the "birthday message sent" marker; only the server sets it.
+  if current_user not in ('service_role', 'postgres', 'supabase_admin') then
+    new.bday_sent_on := case when tg_op = 'UPDATE' then old.bday_sent_on else null end;
+  end if;
+  new.updated_at := now();
+  return new;
+end $$;
+drop trigger if exists member_private_guard on public.member_private;
+create trigger member_private_guard before insert or update on public.member_private
+  for each row execute function public.member_private_guard();
+
+-- Save my date of birth (insert or update my own row).
+create or replace function public.set_birth_date(p_date date) returns void
+language plpgsql security invoker set search_path = public as $$
+begin
+  if auth.uid() is null then raise exception 'Please sign in.'; end if;
+  insert into public.member_private(user_id, birth_date) values (auth.uid(), p_date)
+  on conflict (user_id) do update set birth_date = excluded.birth_date;
+end $$;
+revoke all on function public.set_birth_date(date) from public, anon;
+grant execute on function public.set_birth_date(date) to authenticated;
+
+-- Is it this birth date's birthday today (Michigan time)? Feb 29 birthdays count on Feb 28 in other years.
+create or replace function public.is_birthday(p_birth date, p_today date) returns boolean
+language sql immutable as $$
+  select p_birth is not null and (
+    (extract(month from p_birth), extract(day from p_birth)) = (extract(month from p_today), extract(day from p_today))
+    or (extract(month from p_birth) = 2 and extract(day from p_birth) = 29 and extract(month from p_today) = 2
+        and extract(day from p_today) = 28 and extract(day from (date_trunc('year', p_today) + interval '1 month 28 days')::date) <> 29))
+$$;
+
+-- Board only: names of active members whose birthday is today. No dates or ages.
+create or replace function public.birthdays_today() returns table(id uuid, name text)
+language sql stable security definer set search_path = public as $$
+  select p.id, public.display_name(p.full_name, p.preferred_name)
+    from public.member_private m join public.profiles p on p.id = m.user_id
+   where public.is_board() and p.active
+     and public.is_birthday(m.birth_date, (now() at time zone 'America/Detroit')::date)
+   order by 2
+$$;
+revoke all on function public.birthdays_today() from public, anon;
+grant execute on function public.birthdays_today() to authenticated;
+
+-- New sign-ups: the date of birth typed on the join form is stored privately.
+create or replace function public.store_signup_birth_date() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare v_auth jsonb;
+begin
+  select raw_user_meta_data into v_auth from auth.users where id = new.id;
+  begin
+    if nullif(v_auth->>'birth_date', '') is not null then
+      insert into public.member_private(user_id, birth_date) values (new.id, (v_auth->>'birth_date')::date)
+      on conflict (user_id) do update set birth_date = excluded.birth_date;
+    end if;
+  exception when others then null;  -- a bad date never blocks joining; the app asks again
+  end;
+  return new;
+end $$;
+drop trigger if exists store_signup_birth_date on public.profiles;
+create trigger store_signup_birth_date after insert on public.profiles
+  for each row execute function public.store_signup_birth_date();
+
 -- Give every current board member/admin a directory listing they can edit.
 do $$ begin perform public.ensure_board_listing(id) from public.profiles where active and role in ('board','admin'); end $$;
 

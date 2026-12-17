@@ -255,11 +255,14 @@ export const api = {
     if (keep) { const me = db.profiles.find(p => p.id === db.me); Object.assign(me, { seniority_date: date, seniority_check: st, seniority_list_date: st === "matched" ? date : "2012-01-09", seniority_list_name: "Road Patrol" }); save(); }
     return st;
   },
-  async signUp() { db.signedIn = true; db.me = USERS.member; save(); onChangeCb("SIGNED_IN", {}); return { needsConfirm: false }; },
+  async signUp(f) { db.signedIn = true; if (f?.birth_date) { const m = db.profiles.find(p => p.id === USERS.member); if (m) m.birth_date = f.birth_date; } db.me = USERS.member; save(); onChangeCb("SIGNED_IN", {}); return { needsConfirm: false }; },
   async resetPassword() { await wait(); },
   async updatePassword() { await wait(); },
 
   async me() { return wait(me()); },
+  async setBirthDate(d) { const a = new Date(d), cut = new Date(); cut.setFullYear(cut.getFullYear() - 16); if (!d || a > cut || a < new Date("1920-01-01")) throw new Error("Please enter a valid date of birth."); me().birth_date = d; save(); },
+  async birthdaysToday() { const t = new Date(), md = `${String(t.getMonth() + 1).padStart(2, "0")}-${String(t.getDate()).padStart(2, "0")}`; return wait(isBoard() ? db.profiles.filter(p => p.active && p.birth_date && p.birth_date.slice(5) === md).map(p => ({ id: p.id, name: p.preferred_name ? p.preferred_name + " " + p.full_name.split(" ").slice(-1)[0] : p.full_name })) : []); },
+  async birthDateOf(id) { return wait(db.profiles.find(p => p.id === id)?.birth_date || null); },
   async updateMe(f) { Object.assign(me(), { full_name: f.full_name, preferred_name: f.preferred_name || null, phone: f.phone }); save(); },
   async directoryNames() { return wait(db.profiles.filter(p => p.active).map(({ id, full_name, role, title, preferred_name, avatar_path }) => ({ id, full_name, role, title, preferred_name, avatar_path }))); },
 

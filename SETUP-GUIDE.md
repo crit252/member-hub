@@ -293,6 +293,9 @@ A coworker without a code taps **Request an invite** on the sign-in screen and e
 
 The free plan includes 1 GB of file storage for the whole app. Long audio or video recordings use it up fast; keep big recordings in a private union Google Drive folder and attach only documents.
 
+### Birthday messages
+The same hourly job also sends each member a "🎂 Happy birthday" phone notification at about 8 AM (Michigan time) on their birthday. Dates of birth are kept in a private table that only the member and administrators can read; the board sees only the names of members whose birthday is today.
+
 ### Event reminders
 About **one day before** each event, the app sends a phone reminder ("⏰ Tomorrow: …"). Board-only events remind only the board. Events posted less than a day ahead don't get a reminder, because the "new event" notification already went out. If you change an event's date or time, it gets reminded again.
 
