@@ -115,6 +115,13 @@ const EXEC_TITLES = ["president", "vice president", "secretary", "treasurer", "s
 const BOARD_TITLES = ["President", "Vice President", "Secretary", "Treasurer", "Road Patrol Trustee", "Dispatch Trustee"];
 const titleSelect = (id, cur, none = "No title") => html`<select id="${id}"><option value="">${none}</option>${BOARD_TITLES.map(t => html`<option ${t === cur ? "selected" : ""}>${t}</option>`)}${cur && !BOARD_TITLES.includes(cur) ? html`<option selected value="${cur}">${cur} (old title, pick a new one)</option>` : ""}</select>`;
 const execTitle = t => EXEC_TITLES.includes(String(t || "").replace(/[^A-Za-z]+/g, " ").trim().toLowerCase());
+// Account types an administrator picks: Member, Board, Executive board, Admin.
+// Executive board = a board member holding President, Vice President, Secretary or Treasurer.
+const EXEC_LIST = BOARD_TITLES.slice(0, 4), TRUSTEE_LIST = BOARD_TITLES.slice(4);
+const TYPE_LABEL = { member: "Member", board: "Board", exec: "Executive board", admin: "Admin" };
+const typeOf = m => m.role === "admin" ? "admin" : m.role === "board" ? (execTitle(m.title) ? "exec" : "board") : "member";
+const typeLabel = m => TYPE_LABEL[typeOf(m)] + (m.role === "admin" && m.title ? " · " + m.title : "");
+const typeTitles = t => t === "exec" ? EXEC_LIST : t === "board" ? TRUSTEE_LIST : t === "admin" ? BOARD_TITLES : [];
 const isExec = () => isBoard() && !viewAs() && execTitle(S.me?.title);
 // "Bob Smith" when Robert Smith prefers Bob. Same rule as public.display_name() in the database.
 function dispName(p) {
@@ -3131,9 +3138,9 @@ async function viewAdminMembers() {
     title: isAdmin() ? "Members & roles" : "Members", back: true,
     body: html`<input id="q" type="search" placeholder="Search name, email, badge…" value="${memberQuery}">
       <div class="btn-row" style="margin-top:10px"><a class="btn btn-primary" href="#/admin/invites">${I.key} Invite a member</a><a class="btn btn-ghost" href="#/admin/requests">Invite requests</a></div>
-      <p class="small muted" style="margin:10px 2px"><b>Member</b>: can read, vote, and post. <b>Board</b>: also posts announcements and answers Ask the Board. <b>Admin</b>: everything, including votes, invites, and approvals.</p>
+      <p class="small muted" style="margin:10px 2px"><b>Member</b>: reads, votes and posts. <b>Board</b>: trustees; board tools, IA cases and Board chat. <b>Executive board</b>: President, Vice President, Secretary and Treasurer; also sees executive-only IA cases and messages. <b>Admin</b>: everything, including votes, invites and approvals. An admin who holds a board seat also gets that seat's access.</p>
       <div class="card list">${list.map(m => html`<button class="item" data-id="${m.id}"><div class="grow"><b>${m.full_name}</b>${m.preferred_name ? html` <span class="muted">(${m.preferred_name})</span>` : ""}
-        <div class="small muted">${m.title ? m.title + " · " : ""}${m.email || ""}${m.badge_number ? " · #" + m.badge_number : ""}</div>${m.seniority_check === "differs" ? html`<span class="badge b-pending">Seniority date differs from list</span>` : ""}</div><div class="badge-stack"><span class="badge ${m.active ? "b-open" : "b-rejected"}">${m.active ? "Active" : "Disabled"}</span><span class="badge ${m.role === "member" ? "b-closed" : "b-gold"}">${roleLabel(m.role)}</span></div></button>`)}
+        <div class="small muted"><b class="type-${typeOf(m)}">${typeLabel(m)}</b>${m.title && m.role !== "admin" ? " · " + m.title : ""} · ${m.email || ""}${m.badge_number ? " · #" + m.badge_number : ""}</div>${m.seniority_check === "differs" ? html`<span class="badge b-pending">Seniority date differs from list</span>` : ""}</div><div class="badge-stack"><span class="badge ${m.active ? "b-open" : "b-rejected"}">${m.active ? "Active" : "Disabled"}</span><span class="badge ${m.role === "member" ? "b-closed" : "b-gold"}">${roleLabel(m.role)}</span></div></button>`)}
         ${pending.map(i => html`<a class="item" href="#/admin/invites"><div class="grow"><b>${i.full_name}</b><div class="small muted">Invited ${fmtDay(i.created_at)}, hasn't joined yet${i.badge_number ? " · #" + i.badge_number : ""}</div></div><div class="badge-stack"><span class="badge b-pending">Pending</span><span class="badge ${i.role === "member" ? "b-closed" : "b-gold"}">${roleLabel(i.role)}</span></div></a>`)}</div>
       <p class="small muted center">${members.filter(m => m.active).length} active · ${pending.length} pending · ${members.filter(m => !m.active).length} disabled</p>`,
     mount(root) {
@@ -3142,9 +3149,9 @@ async function viewAdminMembers() {
         const m = members.find(x => x.id === b.dataset.id);
         if (isAdmin()) api.birthDateOf(m.id).then(d => { const el = $("#mdob"); if (el) el.textContent = d ? fmtDate0(d) : "not entered"; }).catch(() => {});
         modal(html`<h2>${m.full_name}</h2>${m.preferred_name ? html`<p class="small" style="margin:-6px 0 6px">Goes by <b>${m.preferred_name}</b></p>` : ""}<p class="small muted">${m.email || ""}${m.phone ? " · " + m.phone : ""}${m.badge_number ? " · #" + m.badge_number : ""}<br>Joined ${fmtDay(m.created_at)}<br>Seniority date: <b>${m.seniority_date ? fmtDate0(m.seniority_date) : "not entered"}</b>${isAdmin() ? html`<br>Date of birth: <b id="mdob">…</b> <span class="muted">(admins only)</span>` : ""}${m.seniority_check === "matched" ? html` <span class="badge b-open">Matches ${m.seniority_list_name || "list"}</span>` : m.seniority_check === "differs" ? html` <span class="badge b-pending">${m.seniority_list_name || "List"} says ${fmtDate0(m.seniority_list_date)}</span>` : m.seniority_date ? html` <span class="badge b-closed">Not found on lists</span>` : ""}</p>
-          ${isAdmin() ? html`<form id="f"><label for="r">Role</label><select id="r">${["member", "board", "admin"].map(r => html`<option value="${r}" ${m.role === r ? "selected" : ""}>${roleLabel(r)}</option>`)}</select>
-          <label for="t">Board title</label>${titleSelect("t", m.title)}
-          <div class="hint">President, Vice President, Secretary and Treasurer are the executive board. Trustees are the other board members. Picking a title makes the person a Board member.</div>
+          ${isAdmin() ? html`<form id="f"><label for="r">Account type</label><select id="r">${["member", "board", "exec", "admin"].map(t => html`<option value="${t}" ${typeOf(m) === t ? "selected" : ""}>${TYPE_LABEL[t]}</option>`)}</select>
+          <div id="tw"><label for="t">Title</label><select id="t"></select></div>
+          <div class="hint" id="th"></div>
           <label class="check"><input type="checkbox" id="a" ${m.active ? "checked" : ""}> Active member (can sign in and vote)</label>
           <div class="hint">Unchecking this blocks access right away and signs them out of every device, for example if someone leaves the unit. Their past votes still count. You can turn them back on later.</div>
           <div class="btn-row" style="margin-top:12px"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary">Save</button></div></form>` : ""}
@@ -3157,8 +3164,13 @@ async function viewAdminMembers() {
           ${isAdmin() ? html`<div class="section-title" style="margin-top:18px"><h2>Record</h2><span class="small muted">Admins only</span></div><div id="mrec"><div class="small muted">Loading…</div></div>` : ""}
           ${isAdmin() ? "" : html`<button class="btn btn-ghost btn-block" style="margin-top:12px" data-close>Close</button>`}`,
           (md, close) => {
-          $("#t", md)?.addEventListener("change", e => { const r = $("#r", md); if (e.target.value && r.value === "member") r.value = "board"; });
-          $("#r", md)?.addEventListener("change", e => { if (e.target.value === "member") $("#t", md).value = ""; });
+          const fillTitles = () => {
+            const r = $("#r", md); if (!r) return; const t = r.value, list = typeTitles(t), sel = $("#t", md), keep = sel.value || m.title || "";
+            $("#tw", md).hidden = t === "member";
+            sel.innerHTML = rend(html`${t === "exec" ? html`<option value="">Pick a title</option>` : html`<option value="">${t === "admin" ? "No board seat" : "No title yet"}</option>`}${list.map(x => html`<option ${x === keep ? "selected" : ""}>${x}</option>`)}`);
+            $("#th", md).textContent = { member: "Members have no board title.", board: "Trustees on the board.", exec: "Executive board titles. Required.", admin: "Optional. An admin with a board seat also gets that seat's access; President, Vice President, Secretary or Treasurer gives executive access." }[t];
+          };
+          $("#r", md)?.addEventListener("change", () => { $("#t", md).value = ""; fillTitles(); }); fillTitles();
           if (isAdmin()) memberRecord(m, $("#mrec", md), close);
           $("#mso", md)?.addEventListener("click", async () => {
             if (!await confirmBox(`Sign ${m.full_name} out everywhere?`, "Every device they're signed in on will be signed out. They can sign in again with their password. A device that was already open can keep working for up to an hour; uncheck Active member to block them completely.", "Sign out everywhere", true)) return;
@@ -3169,7 +3181,7 @@ async function viewAdminMembers() {
             try { await api.admin.sendReset(m.email); close(); toast("Password reset email sent"); } catch (e) { toast(e.message); }
           });
           $("#mdel", md)?.addEventListener("click", () => { close(); deleteMemberDialog(m); });
-          if ($("#f", md)) $("#f", md).onsubmit = async e => { e.preventDefault(); await busy(e.submitter, () => api.admin.updateMember(m.id, $("#r", md).value, $("#a", md).checked, $("#t", md).value.trim())); close(); toast("Saved"); (await api.directoryNames()).forEach(n => S.names.set(n.id, n)); render(); };
+          if ($("#f", md)) $("#f", md).onsubmit = async e => { e.preventDefault(); if ($("#r", md).value === "exec" && !$("#t", md).value) return toast("Pick an executive board title."); await busy(e.submitter, () => api.admin.updateMember(m.id, $("#r", md).value === "exec" ? "board" : $("#r", md).value, $("#a", md).checked, $("#r", md).value === "member" ? "" : $("#t", md).value.trim())); close(); toast("Saved"); (await api.directoryNames()).forEach(n => S.names.set(n.id, n)); render(); };
           });
       });
     }
