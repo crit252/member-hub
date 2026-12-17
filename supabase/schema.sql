@@ -833,7 +833,7 @@ declare n int;
 begin
   if not public.is_admin() then raise exception 'Only an administrator can load documents.'; end if;
   if p_reset then
-    delete from public.doc_sections;
+    delete from public.doc_sections where true;
     perform public.log_action('ask.documents_replaced', '{}'::jsonb);
   end if;
   insert into public.doc_sections(id, source, citation, title, body, page)
@@ -1027,9 +1027,9 @@ declare a int; s int; h int;
 begin
   if not public.is_security_officer() then raise exception 'Not available.'; end if;
   if coalesce(upper(trim(p_confirm)), '') <> 'RESET' then raise exception 'Type RESET to confirm.'; end if;
-  delete from public.audit_log;       get diagnostics a = row_count;
-  delete from public.security_events; get diagnostics s = row_count;
-  delete from public.ia_history;      get diagnostics h = row_count;
+  delete from public.audit_log where true;       get diagnostics a = row_count;
+  delete from public.security_events where true; get diagnostics s = row_count;
+  delete from public.ia_history where true;      get diagnostics h = row_count;
   return jsonb_build_object('audit', a, 'security', s, 'ia_history', h);
 end $$;
 revoke all on function public.sec_reset_logs(text) from public, anon;
