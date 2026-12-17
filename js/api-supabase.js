@@ -105,6 +105,7 @@ export const api = {
   bargain: {
     async list() { return check(await sb.rpc("bargain_list", { p_cycle: "2027" })); },
     async mine() { return check(await sb.from("bargain_suggestions").select("id, body, status, review_note, created_at").eq("author_id", uid).eq("cycle", "2027").eq("author_hidden", false).order("created_at", { ascending: false })); },
+    async stats() { return check(await sb.rpc("bargain_stats", { p_cycle: "2027" })); },
     async clearMine(id) { return check(await sb.rpc("bargain_clear_mine", { p_id: id || null })); },
     async withdraw(id) { check(await sb.from("bargain_suggestions").delete().eq("id", id).eq("status", "pending")); },
     async submit(body) { check(await sb.from("bargain_suggestions").insert({ body, author_id: uid })); },

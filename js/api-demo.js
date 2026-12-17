@@ -275,6 +275,9 @@ export const api = {
     _n(id) { return db.bargainAgrees.filter(a => a.s === id).length; },
     async list() { this._d(); return wait(db.bargain.filter(x => x.status === "approved").map(x => ({ id: x.id, topic: x.topic, body: x.body, created_at: x.created_at, agrees: this._n(x.id), i_agree: db.bargainAgrees.some(a => a.s === x.id && a.u === db.me), mine: x.author_id === db.me }))); },
     async mine() { this._d(); return wait(db.bargain.filter(x => x.author_id === db.me && !x.author_hidden)); },
+    async stats() { this._d(); const ok = db.bargain.filter(x => x.status === "approved"); const ids = new Set(ok.map(x => x.id));
+      const ppl = new Set([...db.bargain.map(x => x.author_id), ...db.bargainAgrees.map(a => a.u)]);
+      return { posted: ok.length, sent: db.bargain.length, agrees: db.bargainAgrees.filter(a => ids.has(a.s)).length, participants: ppl.size, members: db.profiles.filter(p => p.active !== false).length }; },
     async clearMine(id) { this._d(); let n = 0; db.bargain.forEach(x => { if (x.author_id === db.me && x.status !== "pending" && !x.author_hidden && (!id || x.id === id)) { x.author_hidden = true; n++; } }); save(); return n; },
     async withdraw(id) { this._d(); db.bargain = db.bargain.filter(x => !(x.id === id && x.author_id === db.me && x.status === "pending")); save(); },
     async submit(body) { this._d(); need(body.trim().length >= 5, "Please write a little more."); db.bargain.unshift({ id: uuid(), body: body.trim(), status: "pending", author_id: db.me, created_at: now() }); save(); },

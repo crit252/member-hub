@@ -2424,6 +2424,21 @@ begin
 end $$;
 revoke all on function public.bargain_clear_mine(uuid) from public, anon;
 grant execute on function public.bargain_clear_mine(uuid) to authenticated;
+-- Totals for the participation meter (no names).
+create or replace function public.bargain_stats(p_cycle text default '2027') returns jsonb
+language sql stable security definer set search_path = public as $$
+  select case when not public.is_member() then null else jsonb_build_object(
+    'posted', (select count(*) from public.bargain_suggestions where cycle = p_cycle and status = 'approved'),
+    'sent', (select count(*) from public.bargain_suggestions where cycle = p_cycle),
+    'agrees', (select count(*) from public.bargain_agrees a join public.bargain_suggestions s on s.id = a.suggestion_id where s.cycle = p_cycle and s.status = 'approved'),
+    'participants', (select count(distinct u) from (
+        select author_id u from public.bargain_suggestions where cycle = p_cycle and author_id is not null
+        union select a.user_id from public.bargain_agrees a join public.bargain_suggestions s on s.id = a.suggestion_id where s.cycle = p_cycle) x
+        join public.profiles p on p.id = x.u and p.active),
+    'members', (select count(*) from public.profiles where active)) end
+$$;
+revoke all on function public.bargain_stats(text) from public, anon;
+grant execute on function public.bargain_stats(text) to authenticated;
 revoke all on function public.bargain_agree_counts(text) from public, anon;
 grant execute on function public.bargain_agree_counts(text) to authenticated;
 

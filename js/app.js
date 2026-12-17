@@ -810,8 +810,31 @@ function bargainCompose() {
   });
 }
 
+function bargainMeter(list, st) {
+  if (!st) return "";
+  const pct = st.members ? Math.round(100 * st.participants / st.members) : 0;
+  const top = list.filter(x => x.agrees > 0).sort((a, b) => b.agrees - a.agrees || a.created_at.localeCompare(b.created_at)).slice(0, 5);
+  const max = Math.max(1, ...top.map(x => x.agrees));
+  return html`<div class="card bg-meter">
+    <h2>What members are saying</h2>
+    <div class="bg-tiles">
+      <div><b>${st.posted}</b><span>suggestion${st.posted === 1 ? "" : "s"} posted</span></div>
+      <div><b>${st.agrees}</b><span>"I agree" tap${st.agrees === 1 ? "" : "s"}</span></div>
+      <div><b>${st.participants}</b><span>member${st.participants === 1 ? "" : "s"} taking part</span></div>
+    </div>
+    <div class="bg-gauge-lbl"><span>Member participation</span><b>${pct}%</b></div>
+    <div class="bg-gauge" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}" aria-label="Member participation ${pct} percent"><span style="width:${pct}%"></span></div>
+    <div class="small muted">${st.participants} of ${st.members} members have suggested or agreed with something.</div>
+    <h3 class="bg-top-h">Most supported so far</h3>
+    ${top.length ? html`<ol class="bg-top">${top.map((x, i) => html`<li><a href="#bg-${x.id}" data-jumpto="${x.id}" title="${x.agrees} agree: ${x.body}">
+        <span class="bg-rank">${i + 1}</span><span class="bg-top-body"><span class="bg-top-txt">${x.body}</span>
+        <span class="bg-bar"><span style="width:${Math.max(3, 100 * x.agrees / max)}%"></span></span></span><b class="bg-n">${x.agrees}</b></a></li>`)}</ol>`
+      : html`<div class="small muted">No "I agree" taps yet. Read the suggestions below and tap I agree on the ones you support.</div>`}
+  </div>`;
+}
+
 async function viewBargain() {
-  const [list, mine, pend] = await Promise.all([api.bargain.list(), api.bargain.mine().catch(() => []), isBoard() ? api.bargain.pendingCount().catch(() => 0) : 0]);
+  const [list, mine, pend, st] = await Promise.all([api.bargain.list(), api.bargain.mine().catch(() => []), isBoard() ? api.bargain.pendingCount().catch(() => 0) : 0, api.bargain.stats().catch(() => null)]);
   const shown = list.slice().sort((a, b) => bargainSort === "agree" ? (b.agrees - a.agrees) || b.created_at.localeCompare(a.created_at) : b.created_at.localeCompare(a.created_at));
   const stLabel = { pending: html`<span class="badge b-upcoming">Waiting for review</span>`, approved: html`<span class="badge b-open">Posted</span>`, rejected: html`<span class="badge b-closed">Not posted</span>` };
   return {
@@ -828,14 +851,16 @@ async function viewBargain() {
         ${mine.map(x => html`<div class="bg-mine"><div class="meta">${stLabel[x.status]}</div><div class="pre">${x.body}</div>${x.status === "rejected" && x.review_note ? html`<div class="small muted">Board note: ${x.review_note}</div>` : ""}
           <div style="margin-top:6px">${x.status === "pending" ? html`<button class="btn btn-sm btn-ghost" data-withdraw="${x.id}">Withdraw</button>` : html`<button class="btn btn-sm btn-ghost" data-clear="${x.id}">Clear</button>`}</div></div>`)}
         <div class="hint">Clearing removes it from this list only. A posted suggestion stays posted for members.</div></details>` : ""}
+${bargainMeter(list, st)}
       <div class="section-title"><h2>Suggestions (${list.length})</h2></div>
       <div class="seg" style="margin:8px 0"><button data-sort="agree" class="${bargainSort === "agree" ? "on" : ""}">Most agreed</button><button data-sort="new" class="${bargainSort === "new" ? "on" : ""}">Newest</button></div>
-      ${shown.length ? shown.map(x => html`<div class="card bg-item">${x.mine ? html`<div class="meta"><span class="badge b-open">Yours</span></div>` : ""}
+      ${shown.length ? shown.map(x => html`<div class="card bg-item" id="bg-${x.id}">${x.mine ? html`<div class="meta"><span class="badge b-open">Yours</span></div>` : ""}
           <div class="pre">${x.body}</div>
           <div class="row" style="margin-top:8px"><span class="small muted grow">${fmtDay(x.created_at)}</span><button class="btn btn-sm ${x.i_agree ? "btn-primary" : "btn-ghost"} bg-agree" data-agree="${x.id}" data-on="${x.i_agree ? 1 : 0}">👍 ${x.i_agree ? "You agree" : "I agree"} · <b>${x.agrees}</b></button></div></div>`)
         : html`<div class="empty">${list.length ? "No suggestions in this topic yet." : "No suggestions posted yet. Be the first to add one."}</div>`}`,
     mount(root) {
       $("#bgAdd", root).onclick = bargainCompose;
+      $$("[data-jumpto]", root).forEach(l => l.onclick = e => { e.preventDefault(); const el = $("#bg-" + l.dataset.jumpto, root); if (!el) return; el.scrollIntoView({ behavior: "smooth", block: "center" }); el.classList.add("flash"); setTimeout(() => el.classList.remove("flash"), 1600); });
       $("#bgMine", root)?.addEventListener("toggle", e => bargainMineOpen = e.target.open);
       $("#bgClearAll", root)?.addEventListener("click", async e => { const n = await busy(e.target, () => api.bargain.clearMine(null)); toast(n ? `Cleared ${n}` : "Nothing to clear"); render(); });
       $$("[data-clear]", root).forEach(b => b.onclick = async () => { await busy(b, () => api.bargain.clearMine(b.dataset.clear)); toast("Cleared from your list"); render(); });
