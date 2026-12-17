@@ -1454,9 +1454,60 @@ function viewCard() {
       <div class="name" style="margin-top:0">${S.me.full_name}</div>${S.me.preferred_name ? html`<div class="small" style="opacity:.85">Goes by ${S.me.preferred_name}</div>` : ""}<div style="opacity:.85">${S.me.title || roleLabel(S.me.role)}</div></div></div>
       <div class="grid"><div>Badge / ID<b>${S.me.badge_number || "—"}</b></div><div>Seniority date<b>${S.me.seniority_date ? fmtDate0(S.me.seniority_date) : html`<a href="#/profile" style="color:inherit">Add yours</a>`}</b></div></div>
       <div class="live"><span class="pulse"></span><span>Active member · <span id="clock"></span></span></div></div>
-      <p class="hint center" style="margin-top:12px">The live clock shows this is the real app, not a screenshot.</p>`,
-    mount(root) { const c = $("#clock", root); const tick = () => { if (!document.body.contains(c)) return clearInterval(t); c.textContent = new Date().toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", second: "2-digit" }); }; const t = setInterval(tick, 1000); tick(); }
+      <p class="hint center" style="margin-top:12px">The live clock shows this is the real app, not a screenshot.</p>
+      <div class="card retire-card" id="retire"></div>`,
+    mount(root) { const c = $("#clock", root); const tick = () => { if (!document.body.contains(c)) return clearInterval(t); c.textContent = new Date().toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", second: "2-digit" }); }; const t = setInterval(tick, 1000); tick(); mountRetire(root); }
   };
+}
+
+// Countdown to retirement on the member card. Default: 25 years from the member's seniority
+// date (CBA §12.6). A member can set their own planned date; it's saved only on their phone.
+function retireTarget() {
+  const own = localStorage.getItem("retireDate:" + S.me.id);
+  const base = own || (S.me.seniority_date ? String(S.me.seniority_date).slice(0, 10) : "");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(base)) return null;
+  const [y, m, d] = base.split("-").map(Number);
+  return { date: own ? new Date(y, m - 1, d) : new Date(y + 25, m - 1, d), own: !!own, iso: own ? base : `${y + 25}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}` };
+}
+function mountRetire(root) {
+  const box = $("#retire", root); if (!box) return;
+  const t = retireTarget();
+  if (!t) {
+    box.innerHTML = rend(html`<div class="retire-head"><b>Countdown to retirement</b><button class="btn btn-sm btn-ghost" id="rtEdit">Set a date</button></div><p class="small muted" style="margin:6px 0 0">Add your seniority date in <a href="#/profile">My profile</a> to count down 25 years automatically, or set your own date.</p>`);
+    $("#rtEdit", box).onclick = () => retireDateModal(root, null); return;
+  }
+  const label = t.date.toLocaleDateString(undefined, { month: "long", day: "numeric", year: "numeric" });
+  box.innerHTML = rend(html`<div class="retire-head"><b>Countdown to retirement</b><button class="btn btn-sm btn-ghost" id="rtEdit">Change date</button></div>
+    <div class="retire-big" id="rtBig"></div>
+    <div class="retire-clock" id="rtClock"></div>
+    <div class="small muted" style="margin-top:8px">${t.own ? html`Your planned date: <b>${label}</b>` : html`<b>${label}</b>: 25 years from your seniority date (CBA §12.6)`}</div>
+    ${t.own ? "" : html`<div class="small muted" style="margin-top:4px">Hired in 2015 or later? You also need to be age 50. This is an estimate. Confirm your date with MERS or County HR.</div>`}`);
+  const big = $("#rtBig", box), clk = $("#rtClock", box);
+  const tick = () => {
+    if (!document.body.contains(box)) return clearInterval(iv);
+    const now = new Date();
+    if (now >= t.date) { big.innerHTML = rend(html`<span class="retire-done">🎉 You've reached your date</span>`); clk.textContent = ""; return clearInterval(iv); }
+    let y = t.date.getFullYear() - now.getFullYear(), mo = t.date.getMonth() - now.getMonth(), d = t.date.getDate() - now.getDate();
+    if (d < 0) { mo--; d += new Date(t.date.getFullYear(), t.date.getMonth(), 0).getDate(); }
+    if (mo < 0) { y--; mo += 12; }
+    const unit = (n, w) => html`<div class="rt-u"><b>${n}</b><span>${w}${n === 1 ? "" : "s"}</span></div>`;
+    big.innerHTML = rend(html`${unit(y, "year")}${unit(mo, "month")}${unit(d, "day")}`);
+    const ms = t.date - now, days = Math.floor(ms / 864e5), hh = Math.floor(ms / 36e5) % 24, mm = Math.floor(ms / 6e4) % 60, ss = Math.floor(ms / 1e3) % 60;
+    const p2 = n => String(n).padStart(2, "0");
+    clk.textContent = `${days.toLocaleString()} days  ${p2(hh)}:${p2(mm)}:${p2(ss)}`;
+  };
+  const iv = setInterval(tick, 1000); tick();
+  $("#rtEdit", box).onclick = () => retireDateModal(root, t);
+}
+function retireDateModal(root, t) {
+  modal(html`<h2>Your retirement date</h2>
+      <p class="small muted">Pick the day you plan to retire. It's saved only on this phone and no one else sees it.</p>
+      <label for="rd">Retirement date</label><input id="rd" type="date" value="${t?.iso || ""}">
+      <div class="row" style="gap:8px;margin-top:16px">${t?.own ? html`<button class="btn btn-ghost" id="rdReset">Use 25 years</button>` : ""}<span class="grow"></span><button class="btn btn-primary" id="rdSave">Save</button></div>`,
+    (m, close) => {
+      $("#rdSave", m).onclick = () => { const v = $("#rd", m).value; if (!v) return toast("Pick a date."); localStorage.setItem("retireDate:" + S.me.id, v); close(); mountRetire(root); };
+      $("#rdReset", m)?.addEventListener("click", () => { localStorage.removeItem("retireDate:" + S.me.id); close(); mountRetire(root); });
+    });
 }
 
 async function viewDocs() {
