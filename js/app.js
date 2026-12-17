@@ -446,7 +446,8 @@ async function viewHome() {
   const nextEvent = events.find(e => new Date(e.ends_at || e.starts_at) >= new Date(Date.now() - 36e5));
   const needs = threads.filter(t => t.awaiting_board && t.status === "open");
   const reqWaiting = reqs.filter(r => r.status === "pending");
-  const needCount = needs.length + reqWaiting.length + pending.length + iaAsks.length + iaNobody.length;
+  const bargainWaiting = isBoard() ? await api.bargain.pendingCount().catch(() => 0) : 0;
+  const needCount = needs.length + reqWaiting.length + pending.length + iaAsks.length + iaNobody.length + bargainWaiting;
   const waiting = polls.filter(p => p.status === "open" && !p.my_receipt);
   const hour = new Date().getHours();
   const greet = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
@@ -483,6 +484,7 @@ async function viewHome() {
           ${iaNobody.map(c => html`<a class="item" href="#/discipline/${c.id}"><div class="icon-bubble">${I.lock}</div><div class="grow"><b>No one asked can cover an IA</b><div class="small muted">${iaWhen(c.interview_at)} · Tap to ask more board members</div></div>${I.chev}</a>`)}
           ${needs.length ? html`${needs.slice(0, 5).map(t => html`<a class="item" href="#/board/${t.id}"><div class="icon-bubble">${I.board}</div><div class="grow"><b>${nameOf(t.member_id)}</b><div class="small muted">${t.subject} · ${ago(t.last_activity_at)}</div></div>${I.chev}</a>`)}
           ${needs.length > 5 ? html`<a class="item" href="#/board"><div class="grow small">See all ${needs.length} messages</div>${I.chev}</a>` : ""}` : ""}
+          ${bargainWaiting ? html`<a class="item" href="#/bargain/review"><div class="icon-bubble">🤝</div><div class="grow"><b>${bargainWaiting} bargaining suggestion${bargainWaiting === 1 ? "" : "s"} to review</b><div class="small muted">2027 Bargaining Priorities · approve before members see them</div></div>${I.chev}</a>` : ""}
         ${reqWaiting.length ? html`<a class="item" href="#/admin/requests"><div class="icon-bubble">${I.key}</div><div class="grow"><b>${reqWaiting.length} invite request${reqWaiting.length === 1 ? "" : "s"}</b><div class="small muted">Approve or decline</div></div>${I.chev}</a>` : ""}
         ${pending.length ? html`<a class="item" href="#/admin/moderation"><div class="icon-bubble">${I.community}</div><div class="grow"><b>${pending.length} post${pending.length === 1 ? "" : "s"} to approve</b></div>${I.chev}</a>` : ""}
         ${joined.length ? html`<div class="item"><a class="grow" href="#/admin/members" style="display:flex;gap:12px;align-items:center;color:inherit;text-decoration:none"><div class="icon-bubble">${I.people}</div><div class="grow"><b>${joined.length} new member${joined.length === 1 ? "" : "s"} joined this week</b><div class="small muted">${joined.slice(0, 3).map(m => m.full_name).join(", ")}${joined.length > 3 ? "…" : ""}</div></div></a><button type="button" class="btn btn-sm btn-ghost" id="joinedOk" aria-label="Dismiss new member notice">Dismiss</button></div>` : ""}</div>
@@ -497,7 +499,7 @@ async function viewHome() {
           ${isAdmin() ? tileBtn("#/admin", I.gear, "Admin", pending.length) : ""}
         </div>
       </section>` : ""}
-      <a class="card tap row bg-cta" href="#/bargain"><div class="bg-cta-ico">🤝</div><div class="grow"><b>2027 Bargaining Priorities</b><div class="small">Read members' suggestions and add your own</div></div>${S.counts.bargain ? html`<span class="pip badge b-rejected">${S.counts.bargain} to review</span>` : ""}${I.chev}</a>
+      <a class="card tap row bg-cta" href="#/bargain"><div class="bg-cta-ico">🤝</div><div class="grow"><b>2027 Bargaining Priorities</b><div class="small">Read members' suggestions and add your own</div></div>${I.chev}</a>
       ${S.counts.surveys ? html`<a class="card tap row" href="#/surveys" style="gap:10px">${I.survey}<div class="grow"><b>A survey is waiting for you</b><div class="small muted">Anonymous · a few minutes</div></div>${I.chev}</a>` : ""}
       <div class="section-title" style="margin-top:14px"><h2>Member services</h2></div>
       <div class="tiles">
