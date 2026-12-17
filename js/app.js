@@ -18,6 +18,7 @@ const text = s => raw(esc(s || "").replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1
 
 // ---------- icons ----------
 const I = {
+  survey: raw(`<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 3v2h6V3M9 10h6M9 14h6M9 18h3"/></svg>`),
   logo: raw(`<img class="logo" src="icons/logo.png" alt="" width="64" height="64">`),
   home: raw(`<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>`),
   vote: raw(`<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 12 2 2 4-4"/><path d="M5 7V4a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3"/><rect x="3" y="7" width="18" height="14" rx="2"/></svg>`),
@@ -202,6 +203,7 @@ async function refreshCounts() {
   try {
     const polls = await api.polls.list();
     S.counts.votes = polls.filter(p => p.status === "open" && !p.my_receipt).length;
+    S.counts.surveys = (await api.surveys.list().catch(() => [])).filter(x => surveyOpen(x) && !x.taken).length;
     if (isBoard()) S.counts.board = (await api.threads.list()).filter(t => t.awaiting_board && t.status === "open").length;
     S.counts.bchat = isBoard() ? await api.boardChat.unread().catch(() => 0) : 0;
     const bc = $("#bchatPip"); if (bc) { bc.textContent = S.counts.bchat || ""; bc.hidden = !S.counts.bchat; }
@@ -240,6 +242,7 @@ function demoBar() {
 
 const ROUTES = [
   [/^#?\/?$/, () => viewHome()], [/^#\/home$/, () => viewHome()],
+  [/^#\/surveys$/, () => viewSurveys()], [/^#\/surveys\/new$/, () => viewSurveyEdit()], [/^#\/surveys\/(.+)\/edit$/, m => viewSurveyEdit(m[1])], [/^#\/surveys\/(.+)\/results$/, m => viewSurveyResults(m[1])], [/^#\/surveys\/(.+)$/, m => viewSurvey(m[1])],
   [/^#\/votes$/, () => viewVotes()], [/^#\/votes\/new$/, () => viewNewPoll()], [/^#\/votes\/(.+)$/, m => viewPoll(m[1])],
   [/^#\/ask(\/.*)?$/, () => { location.replace("#/docs"); return { title: "", body: "" }; }], [/^#\/admin\/ask$/, () => viewAskSetup()],
   [/^#\/board$/, () => viewThreads()], [/^#\/board\/(.+)$/, m => viewThread(m[1])],
@@ -502,6 +505,7 @@ async function viewHome() {
         ${tileBtn("#/card", I.card, "Member card")}
         ${isBoard() ? "" : tileBtn("#/board", I.board, "Message the board")}
         ${tileBtn("#/reps", I.reps, "Peer Support")}
+        ${tileBtn("#/surveys", I.survey, "Surveys", S.counts.surveys)}
         ${tileBtn("#/votes", I.vote, "Votes", S.counts.votes || waiting.length)}
         ${tileBtn("#/guides", I.life, "What do I do now?")}
       </div>
@@ -547,6 +551,241 @@ function newAnnouncement(pre = {}) {
 //  VOTES
 // =====================================================================
 const statusBadge = s => html`<span class="badge b-${s}">${{ open: "Open", upcoming: "Upcoming", closed: "Closed" }[s]}</span>`;
+// =====================================================================
+//  SURVEYS (anonymous; one response per member)
+// =====================================================================
+const surveyOpen = x => x.status === "open" && (!x.closes_at || new Date(x.closes_at) > new Date());
+const surveyState = x => x.status === "draft" ? "draft" : surveyOpen(x) ? "open" : "closed";
+const surveyBadge = x => ({ draft: html`<span class="badge b-closed">Draft · board only</span>`, open: html`<span class="badge b-open">Open</span>`, closed: html`<span class="badge b-closed">Closed</span>` })[surveyState(x)];
+const Q_TYPES = { rank: "Rank in order", single: "Pick one", multi: "Pick any that apply", scale: "Rating 1 to 5", text: "Written comment" };
+const SCALE_WORDS = ["", "Very poor", "Poor", "OK", "Good", "Very good"];
+const qid = () => "q" + Math.random().toString(36).slice(2, 8);
+const BARGAIN_TEMPLATE = () => [
+  { id: qid(), type: "rank", text: "Rank these bargaining priorities, most important first.", required: true, options: ["Wages", "Health insurance cost", "Pension / retirement", "Shift schedule", "Overtime rules", "Staffing levels", "Time off (vacation / holidays)", "Equipment & vehicles"] },
+  { id: qid(), type: "single", text: "If the contract could only improve one thing for you, what would it be?", required: true, options: ["Higher pay", "Lower insurance cost", "Better retirement", "Better schedule", "More time off", "Other"] },
+  { id: qid(), type: "scale", text: "How satisfied are you with your current health insurance?", required: true },
+  { id: qid(), type: "scale", text: "How satisfied are you with your current pay?", required: true },
+  { id: qid(), type: "multi", text: "Which shift schedules would you support? (Pick any)", required: false, options: ["8-hour shifts", "10-hour shifts", "12-hour shifts", "Keep the current schedule"] },
+  { id: qid(), type: "text", text: "Anything else the bargaining team should know?", required: false }
+];
+
+async function viewSurveys() {
+  const list = await api.surveys.list();
+  const card = x => html`<a class="card tap" href="#/surveys/${x.id}${isBoard() && surveyState(x) !== "draft" && x.taken ? "/results" : ""}">
+      <div class="meta">${surveyBadge(x)}${x.taken ? html`<span class="badge b-open">${I.check} You answered</span>` : surveyOpen(x) ? html`<span class="badge b-rejected">Your answers needed</span>` : ""}</div>
+      <h2>${x.title}</h2>
+      <div class="small muted">${x.questions.length} question${x.questions.length === 1 ? "" : "s"}${surveyOpen(x) && x.closes_at ? " · closes " + fmtDate(x.closes_at) : ""}${surveyState(x) === "closed" && x.closed_at ? " · closed " + fmtDate(x.closed_at) : ""}</div></a>`;
+  const grp = st => list.filter(x => surveyState(x) === st);
+  const sec = (label, l) => l.length ? html`<div class="section-title"><h2>${label}</h2></div>${l.map(card)}` : "";
+  return {
+    title: "Surveys", back: true,
+    body: html`
+      <div class="secret-seal">${I.shield}<div><b>Anonymous.</b> The app records <i>that</i> you answered, so each member answers once, but your answers are stored with no name, badge or time. No one, including the board and admins, can see who said what.</div></div>
+      ${isBoard() ? html`<a class="btn btn-primary btn-block" href="#/surveys/new">+ Create a survey</a>` : ""}
+      ${list.length ? html`${sec("Open now", grp("open"))}${isBoard() ? sec("Drafts", grp("draft")) : ""}${sec("Past surveys", grp("closed"))}` : html`<div class="empty">No surveys yet. You'll be notified when one opens.</div>`}`
+  };
+}
+
+function qInput(q) {
+  const n = "a_" + q.id;
+  if (q.type === "single" || q.type === "multi") return html`<div class="sv-opts">${q.options.map(o => html`<label class="check sv-opt"><input type="${q.type === "single" ? "radio" : "checkbox"}" name="${n}" value="${o}"> ${o}</label>`)}</div>`;
+  if (q.type === "scale") return html`<div class="sv-scale">${[1, 2, 3, 4, 5].map(v => html`<label><input type="radio" name="${n}" value="${v}"><span><b>${v}</b><small>${SCALE_WORDS[v]}</small></span></label>`)}</div>`;
+  if (q.type === "text") return html`<textarea name="${n}" maxlength="2000" placeholder="Type your answer (optional details help the board)"></textarea><div class="hint">Avoid details that could identify you if you want to stay anonymous.</div>`;
+  return html`<div class="hint">Use the arrows to put them in order. #1 = most important.</div><ol class="sv-rank" data-rank="${q.id}">${q.options.map(o => html`<li data-v="${o}"><span class="sv-num"></span><span class="grow">${o}</span><button type="button" class="btn btn-sm btn-ghost" data-up aria-label="Move up">▲</button><button type="button" class="btn btn-sm btn-ghost" data-dn aria-label="Move down">▼</button></li>`)}</ol>`;
+}
+function readAnswer(root, q) {
+  const n = "a_" + q.id;
+  if (q.type === "single") return $(`input[name="${n}"]:checked`, root)?.value ?? null;
+  if (q.type === "multi") { const v = $$(`input[name="${n}"]:checked`, root).map(i => i.value); return v.length ? v : null; }
+  if (q.type === "scale") { const v = $(`input[name="${n}"]:checked`, root)?.value; return v ? Number(v) : null; }
+  if (q.type === "text") return $(`textarea[name="${n}"]`, root).value.trim() || null;
+  return $$(`[data-rank="${q.id}"] li`, root).map(li => li.dataset.v);
+}
+
+async function viewSurvey(id) {
+  const x = await api.surveys.get(id);
+  if (!x) return { title: "Survey", back: true, body: html`<div class="empty">This survey wasn't found.</div>` };
+  const st = surveyState(x), c = x.counts || {};
+  const boardBar = isBoard() ? html`<div class="card"><div class="row" style="gap:8px;flex-wrap:wrap">
+      ${st === "draft" ? html`<a class="btn btn-sm btn-ghost" href="#/surveys/${id}/edit">Edit</a><button class="btn btn-sm btn-primary" id="svOpen">Open to members</button><button class="btn btn-sm btn-danger" id="svDel">Delete draft</button>` : ""}
+      ${st !== "draft" ? html`<a class="btn btn-sm btn-primary" href="#/surveys/${id}/results">See results (${c.answered || 0} of ${c.eligible || 0})</a>` : ""}
+      ${st === "open" ? html`<button class="btn btn-sm btn-ghost" id="svClose">Close survey</button>` : ""}
+      ${st !== "draft" && isAdmin() ? html`<button class="btn btn-sm btn-danger" id="svDel">Delete</button>` : ""}</div>
+      ${st === "draft" ? html`<div class="small muted" style="margin-top:8px">Members can't see this until you open it. Questions are locked once it opens.</div>` : ""}</div>` : "";
+  const qs = x.questions.map((q, i) => html`<div class="card sv-q" data-q="${q.id}"><div class="small muted">${i + 1} of ${x.questions.length} · ${Q_TYPES[q.type]}${q.required ? "" : " · optional"}</div><h3>${q.text}</h3>${qInput(q)}</div>`);
+  const canTake = st === "open" && !x.taken;
+  return {
+    title: "Survey", back: true,
+    body: html`${boardBar}
+      <div class="card"><div class="meta">${surveyBadge(x)}</div><h2>${x.title}</h2>${x.intro ? html`<p class="pre">${x.intro}</p>` : ""}
+        <div class="small muted">${x.questions.length} questions${x.closes_at ? " · closes " + fmtDate(x.closes_at) : ""}</div></div>
+      <div class="secret-seal">${I.shield}<div><b>Anonymous.</b> Your answers are saved with no name or time attached. You can answer once and can't change answers after you submit.</div></div>
+      ${x.taken ? html`<div class="card ok-card">${I.check} <b>Thanks, you answered this survey.</b><div class="small muted">Your answers were saved anonymously.</div></div>`
+        : st === "closed" ? html`<div class="empty">This survey is closed.</div>`
+        : st === "draft" ? html`<div class="section-title"><h2>Preview</h2></div>${qs}`
+        : html`<form id="svf">${qs}<button class="btn btn-primary btn-block">Review & submit</button></form>`}`,
+    mount(root) {
+      $$("[data-rank]", root).forEach(ol => {
+        const num = () => $$("li", ol).forEach((li, i) => $(".sv-num", li).textContent = (i + 1) + ".");
+        num();
+        ol.onclick = e => { const b = e.target.closest("button"); if (!b) return; const li = b.closest("li");
+          if (b.hasAttribute("data-up") && li.previousElementSibling) ol.insertBefore(li, li.previousElementSibling);
+          if (b.hasAttribute("data-dn") && li.nextElementSibling) ol.insertBefore(li.nextElementSibling, li);
+          num(); };
+      });
+      $("#svOpen", root)?.addEventListener("click", async e => {
+        if (!await confirmBox("Open this survey?", "All members will be able to answer it, and the questions can't be changed after this." + (C.vapidPublicKey ? " Members will get a phone notification." : ""), "Open survey")) return;
+        await busy(e.target, () => api.surveys.setStatus(id, "open"));
+        if (C.vapidPublicKey) api.push.notify("survey", id);
+        toast("Survey opened"); render();
+      });
+      $("#svClose", root)?.addEventListener("click", async e => {
+        if (!await confirmBox("Close this survey?", "No more answers will be accepted. A closed survey can't be reopened.", "Close survey", true)) return;
+        await busy(e.target, () => api.surveys.setStatus(id, "closed")); toast("Survey closed"); render();
+      });
+      $("#svDel", root)?.addEventListener("click", async e => {
+        if (!await confirmBox("Delete this survey?", st === "draft" ? "The draft will be removed." : "The survey and every anonymous answer will be permanently deleted.", "Delete", true)) return;
+        await busy(e.target, () => api.surveys.remove(id)); toast("Survey deleted"); location.hash = "#/surveys";
+      });
+      $("#svf", root)?.addEventListener("submit", async e => {
+        e.preventDefault();
+        const answers = {};
+        for (const q of x.questions) {
+          const a = readAnswer(root, q);
+          if (q.required && (a == null || (Array.isArray(a) && !a.length))) { $(`[data-q="${q.id}"]`, root).scrollIntoView({ behavior: "smooth", block: "center" }); return toast("Please answer: " + q.text); }
+          if (a != null) answers[q.id] = a;
+        }
+        if (!await confirmBox("Submit your answers?", "Your answers are anonymous. You can't change them after submitting.", "Submit")) return;
+        await busy(e.submitter, () => api.surveys.submit(id, answers));
+        toast("Thanks! Your answers were saved."); refreshCounts(); render();
+      });
+    }
+  };
+}
+
+async function viewSurveyEdit(id) {
+  if (!isBoard()) return { title: "Survey", back: true, body: html`<div class="err">Board members only.</div>` };
+  const x = id ? await api.surveys.get(id) : { title: "", intro: "", questions: [], closes_at: null, status: "draft" };
+  if (!x) return { title: "Survey", back: true, body: html`<div class="empty">This survey wasn't found.</div>` };
+  if (x.status !== "draft") return { title: "Survey", back: true, body: html`<div class="err">This survey is open or closed, so its questions are locked.</div>` };
+  let qs = structuredClone(x.questions || []);
+  const qCard = (q, i) => html`<div class="card sv-edit" data-i="${i}">
+      <div class="row" style="gap:6px"><b class="grow">Question ${i + 1}</b>
+        <button type="button" class="btn btn-sm btn-ghost" data-act="up" aria-label="Move up">▲</button><button type="button" class="btn btn-sm btn-ghost" data-act="dn" aria-label="Move down">▼</button><button type="button" class="btn btn-sm btn-danger" data-act="del">Remove</button></div>
+      <label>Type</label><select data-f="type">${Object.entries(Q_TYPES).map(([k, v]) => html`<option value="${k}" ${k === q.type ? "selected" : ""}>${v}</option>`)}</select>
+      <label>Question</label><textarea data-f="text" maxlength="500" style="min-height:60px">${q.text}</textarea>
+      ${["rank", "single", "multi"].includes(q.type) ? html`<label>Choices <span class="muted">(one per line, 2 to 12)</span></label><textarea data-f="options" style="min-height:110px">${(q.options || []).join("\n")}</textarea>` : ""}
+      <label class="check"><input type="checkbox" data-f="required" ${q.required ? "checked" : ""}> Answer required</label></div>`;
+  return {
+    title: id ? "Edit survey" : "New survey", back: true,
+    body: html`<form id="sef">
+      <div class="card"><label for="st">Survey title</label><input id="st" maxlength="200" required value="${x.title}" placeholder="2027 bargaining priorities">
+        <label for="si">Introduction <span class="muted">(optional)</span></label><textarea id="si" placeholder="Why we're asking and how the results will be used">${x.intro || ""}</textarea>
+        <label for="sc">Closes <span class="muted">(optional)</span></label><input id="sc" type="datetime-local" value="${x.closes_at ? localInput(new Date(x.closes_at)) : ""}">
+        <div class="hint">Leave blank to close it yourself.</div></div>
+      <div class="section-title"><h2>Questions</h2>${qs.length ? "" : html`<button type="button" class="btn btn-sm btn-ghost" id="tpl">Use bargaining template</button>`}</div>
+      <div id="qlist"></div>
+      <div class="btn-row"><select id="newType">${Object.entries(Q_TYPES).map(([k, v]) => html`<option value="${k}">${v}</option>`)}</select><button type="button" class="btn btn-ghost" id="addQ">+ Add question</button></div>
+      <div class="note small">Saved as a <b>draft</b> only the board can see. Open it to members from the survey page. Answers are anonymous: no one can see who answered what.</div>
+      <button class="btn btn-primary btn-block">Save draft</button></form>`,
+    mount(root) {
+      const list = $("#qlist", root);
+      const sync = () => $$(".sv-edit", list).forEach(el => { const q = qs[+el.dataset.i];
+        q.text = $('[data-f="text"]', el).value; q.required = $('[data-f="required"]', el).checked;
+        const o = $('[data-f="options"]', el); if (o) q.options = o.value.split("\n").map(v => v.trim()).filter(Boolean); });
+      const draw = () => { list.innerHTML = qs.map((q, i) => rend(qCard(q, i))).join(""); };
+      draw();
+      list.onclick = e => { const b = e.target.closest("[data-act]"); if (!b) return; sync(); const i = +b.closest(".sv-edit").dataset.i;
+        if (b.dataset.act === "del") qs.splice(i, 1);
+        if (b.dataset.act === "up" && i > 0) [qs[i - 1], qs[i]] = [qs[i], qs[i - 1]];
+        if (b.dataset.act === "dn" && i < qs.length - 1) [qs[i + 1], qs[i]] = [qs[i], qs[i + 1]];
+        draw(); };
+      list.onchange = e => { if (e.target.dataset.f !== "type") return; sync(); const q = qs[+e.target.closest(".sv-edit").dataset.i]; q.type = e.target.value;
+        if (["rank", "single", "multi"].includes(q.type)) q.options ||= []; else delete q.options; draw(); };
+      $("#addQ", root).onclick = () => { sync(); const t = $("#newType", root).value; qs.push({ id: qid(), type: t, text: "", required: t !== "text", ...(["rank", "single", "multi"].includes(t) ? { options: [] } : {}) }); draw(); list.lastElementChild?.scrollIntoView({ block: "center" }); };
+      $("#tpl", root)?.addEventListener("click", e => { sync(); qs = qs.concat(BARGAIN_TEMPLATE()); e.target.remove(); draw(); if (!$("#st", root).value) $("#st", root).value = "Bargaining priorities survey"; });
+      $("#sef", root).onsubmit = async e => {
+        e.preventDefault(); sync();
+        for (const [i, q] of qs.entries()) {
+          if (!q.text.trim()) return toast(`Question ${i + 1} needs wording.`);
+          if (q.options && (q.options.length < 2 || q.options.length > 12)) return toast(`Question ${i + 1} needs 2 to 12 choices.`);
+          if (q.options && new Set(q.options).size !== q.options.length) return toast(`Question ${i + 1} has a duplicate choice.`);
+          q.text = q.text.trim();
+        }
+        const cl = $("#sc", root).value;
+        const newId = await busy(e.submitter, () => api.surveys.save({ id, title: $("#st", root).value.trim(), intro: $("#si", root).value.trim(), questions: qs, closes_at: cl ? new Date(cl).toISOString() : null }));
+        toast("Draft saved"); location.hash = "#/surveys/" + newId;
+      };
+    }
+  };
+}
+
+function surveySummary(x, rows) {
+  return x.questions.map(q => {
+    const ans = rows.map(r => r[q.id]).filter(a => a != null && a !== "");
+    const n = ans.length;
+    if (q.type === "rank") {
+      const items = q.options.map(o => { const pos = ans.map(a => a.indexOf(o) + 1).filter(p => p > 0);
+        return { o, avg: pos.length ? pos.reduce((a, b) => a + b, 0) / pos.length : 0, first: ans.filter(a => a[0] === o).length }; }).sort((a, b) => a.avg - b.avg);
+      return { q, n, items };
+    }
+    if (q.type === "single" || q.type === "multi") {
+      const items = q.options.map(o => ({ o, c: ans.filter(a => q.type === "single" ? a === o : a.includes(o)).length })).sort((a, b) => b.c - a.c);
+      return { q, n, items };
+    }
+    if (q.type === "scale") {
+      const dist = [1, 2, 3, 4, 5].map(v => ans.filter(a => a === v).length);
+      return { q, n, dist, avg: n ? ans.reduce((a, b) => a + b, 0) / n : 0 };
+    }
+    const t = ans.slice(); for (let i = t.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [t[i], t[j]] = [t[j], t[i]]; }
+    return { q, n, texts: t };
+  });
+}
+function surveyText(x, sum, c) {
+  const pct = c.eligible ? Math.round(100 * c.answered / c.eligible) : 0;
+  const parts = sum.filter(s => s.q.type !== "text").map((s, i) => {
+    let body;
+    if (s.q.type === "rank") body = s.items.map((it, k) => `${k + 1}. ${it.o} (average rank ${it.avg.toFixed(1)})`).join("\n");
+    else if (s.q.type === "scale") body = `Average ${s.avg.toFixed(1)} out of 5 (${s.n} answers)`;
+    else body = s.items.map(it => `• ${it.o}: ${it.c} (${s.n ? Math.round(100 * it.c / s.n) : 0}%)`).join("\n");
+    return `${s.q.text}\n${body}`;
+  });
+  return `Results of "${x.title}". ${c.answered} of ${c.eligible} members answered (${pct}%). Answers were anonymous.\n\n${parts.join("\n\n")}\n\nThank you to everyone who took part.`;
+}
+
+async function viewSurveyResults(id) {
+  if (!isBoard()) return { title: "Results", back: true, body: html`<div class="err">Results are for board members.</div>` };
+  const [x, rows] = await Promise.all([api.surveys.get(id), api.surveys.responses(id)]);
+  if (!x) return { title: "Results", back: true, body: html`<div class="empty">This survey wasn't found.</div>` };
+  const c = x.counts || { answered: rows.length, eligible: 0 }, sum = surveySummary(x, rows);
+  const pct = (a, b) => b ? Math.round(100 * a / b) : 0;
+  const block = (s, i) => {
+    const head = html`<div class="small muted">${i + 1} · ${Q_TYPES[s.q.type]} · ${s.n} answer${s.n === 1 ? "" : "s"}</div><h3>${s.q.text}</h3>`;
+    if (s.q.type === "rank") return html`<div class="card">${head}${s.items.map((it, k) => html`<div class="sv-res"><div class="row"><b class="grow">${k + 1}. ${it.o}</b><span class="small muted">avg rank ${s.n ? it.avg.toFixed(1) : "–"} · #1 for ${it.first}</span></div><div class="bar ${k === 0 && s.n ? "win" : ""}"><span style="width:${s.n ? Math.max(4, 100 * (s.q.options.length + 1 - it.avg) / s.q.options.length) : 0}%"></span></div></div>`)}</div>`;
+    if (s.q.type === "scale") return html`<div class="card">${head}<div class="sv-avg"><b>${s.n ? s.avg.toFixed(1) : "–"}</b> <span class="muted">out of 5</span></div>${[5, 4, 3, 2, 1].map(v => html`<div class="sv-res"><div class="row"><span class="grow">${v} · ${SCALE_WORDS[v]}</span><span class="small muted">${s.dist[v - 1]} (${pct(s.dist[v - 1], s.n)}%)</span></div><div class="bar"><span style="width:${pct(s.dist[v - 1], s.n)}%"></span></div></div>`)}</div>`;
+    if (s.q.type === "text") return html`<div class="card">${head}${s.texts.length ? s.texts.map(t => html`<div class="sv-quote pre">${t}</div>`) : html`<div class="muted small">No comments.</div>`}<div class="hint">Shown in random order. Comments are never included in posted summaries.</div></div>`;
+    return html`<div class="card">${head}${s.items.map((it, k) => html`<div class="sv-res"><div class="row"><span class="grow">${it.o}</span><span class="small muted">${it.c} (${pct(it.c, s.n)}%)</span></div><div class="bar ${k === 0 && it.c ? "win" : ""}"><span style="width:${pct(it.c, s.n)}%"></span></div></div>`)}${s.q.type === "multi" ? html`<div class="hint">Members could pick more than one, so percentages add up to more than 100.</div>` : ""}</div>`;
+  };
+  return {
+    title: "Survey results", back: true,
+    body: html`<div class="card"><div class="meta">${surveyBadge(x)}<span class="badge b-closed">Board only</span></div><h2>${x.title}</h2>
+        <div class="turnout"><span>${c.answered} of ${c.eligible} members answered</span><span>${pct(c.answered, c.eligible)}%</span></div>
+        <div class="btn-row" style="margin-top:10px"><button class="btn btn-sm btn-primary" id="svPost" ${rows.length ? "" : "disabled"}>Post results summary</button><button class="btn btn-sm btn-ghost" id="svCsv" ${rows.length ? "" : "disabled"}>${I.download} Spreadsheet</button><a class="btn btn-sm btn-ghost" href="#/surveys/${id}">Survey page</a></div></div>
+      ${surveyState(x) === "open" ? html`<div class="note small">The survey is still open, so these numbers will change.</div>` : ""}
+      ${rows.length ? sum.map(block) : html`<div class="empty">No answers yet.</div>`}`,
+    mount(root) {
+      $("#svPost", root)?.addEventListener("click", () => newAnnouncement({ heading: "Post survey results", title: "Survey results: " + x.title, body: surveyText(x, sum, c) }));
+      $("#svCsv", root)?.addEventListener("click", () => {
+        const q = v => `"${String(v ?? "").replace(/"/g, '""')}"`;
+        const head = x.questions.map(qq => q(qq.text)).join(",");
+        const lines = rows.map(r => x.questions.map(qq => { const a = r[qq.id]; return q(Array.isArray(a) ? a.join(qq.type === "rank" ? " > " : "; ") : a); }).join(","));
+        const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob(["\ufeff" + [head, ...lines].join("\r\n")], { type: "text/csv" }));
+        a.download = (x.title.replace(/[^\w\- ]+/g, "").slice(0, 40) || "survey") + " - answers.csv"; a.click();
+      });
+    }
+  };
+}
+
 async function viewVotes() {
   const polls = await api.polls.list();
   const group = st => polls.filter(p => p.status === st);
@@ -1039,6 +1278,7 @@ function viewMore() {
         ${item("#/docs", I.doc, "Documents (contract, bylaws, minutes)")}
         ${item("#/events", I.cal, "Events")}
         ${item("#/reps", I.reps, "Peer Support")}
+        ${item("#/surveys", I.survey, "Surveys")}
         ${item("#/directory", I.people, "Board directory")}
         ${item("#/notifications", I.bell, "Notifications")}
         ${isBoard() ? item("#/boardchat", I.board, html`Board chat<div class="small muted">Board only · topics for board business</div>`) : ""}

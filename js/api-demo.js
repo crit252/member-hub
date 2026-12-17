@@ -270,6 +270,24 @@ export const api = {
     async setPinned(id, pinned) { db.announcements.find(a => a.id === id).pinned = pinned; save(); }
   },
 
+  surveys: {
+    _d() { db.surveys ||= []; db.surveyTakers ||= []; db.surveyAnswers ||= []; return db; },
+    _open(s) { return s.status === "open" && (!s.closes_at || s.closes_at > now()); },
+    async list() { this._d(); return wait(db.surveys.filter(s => isBoard() || s.status !== "draft").map(s => ({ ...s, taken: db.surveyTakers.some(t => t.survey_id === s.id && t.user_id === db.me) })).sort((a, b) => b.created_at.localeCompare(a.created_at))); },
+    async get(id) { this._d(); const s = db.surveys.find(x => x.id === id && (isBoard() || x.status !== "draft"));
+      return wait(s ? { ...s, taken: db.surveyTakers.some(t => t.survey_id === id && t.user_id === db.me), counts: { answered: db.surveyTakers.filter(t => t.survey_id === id).length, eligible: db.profiles.filter(p => p.active !== false).length } } : null); },
+    async save(row) { this._d(); need(isBoard(), "Board members only.");
+      if (row.id) { const s = db.surveys.find(x => x.id === row.id); need(s.status === "draft" || JSON.stringify(s.questions) === JSON.stringify(row.questions), "Questions can't be changed after the survey opens."); Object.assign(s, { title: row.title, intro: row.intro || null, questions: row.questions, closes_at: row.closes_at || null }); save(); return s.id; }
+      const id = uuid(); db.surveys.push({ id, title: row.title, intro: row.intro || null, questions: row.questions, closes_at: row.closes_at || null, status: "draft", created_by: db.me, created_at: now() }); save(); return id; },
+    async setStatus(id, status) { this._d(); need(isBoard(), "Board members only."); const s = db.surveys.find(x => x.id === id);
+      need(status !== "open" || s.questions.length, "Add at least one question before opening."); s.status = status; s[status === "open" ? "opened_at" : "closed_at"] = now(); save(); },
+    async remove(id) { this._d(); need(isBoard(), "Board members only."); db.surveys = db.surveys.filter(x => x.id !== id); db.surveyAnswers = db.surveyAnswers.filter(x => x.survey_id !== id); db.surveyTakers = db.surveyTakers.filter(x => x.survey_id !== id); save(); },
+    async submit(id, answers) { this._d(); const s = db.surveys.find(x => x.id === id); need(s && this._open(s), "This survey isn't open.");
+      need(!db.surveyTakers.some(t => t.survey_id === id && t.user_id === db.me), "You already answered this survey.");
+      s.questions.forEach(q => { const a = answers[q.id]; need(!q.required || (a != null && a !== "" && !(Array.isArray(a) && !a.length)), "Please answer: " + q.text); });
+      db.surveyTakers.push({ survey_id: id, user_id: db.me }); db.surveyAnswers.push({ survey_id: id, answers }); save(); },
+    async responses(id) { this._d(); need(isBoard(), "Board members only."); return wait(db.surveyAnswers.filter(x => x.survey_id === id).map(x => x.answers)); }
+  },
   polls: {
     async list() {
       const eligible = db.profiles.filter(p => p.active).length;

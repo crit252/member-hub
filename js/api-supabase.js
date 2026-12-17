@@ -102,6 +102,26 @@ export const api = {
     async setPinned(id, pinned) { check(await sb.from("announcements").update({ pinned }).eq("id", id)); }
   },
 
+  surveys: {
+    async list() {
+      const [s, t] = await Promise.all([sb.from("surveys").select("*").order("created_at", { ascending: false }), sb.from("survey_takers").select("survey_id").eq("user_id", uid)]);
+      const taken = new Set(check(t).map(x => x.survey_id));
+      return check(s).map(x => ({ ...x, taken: taken.has(x.id) }));
+    },
+    async get(id) {
+      const [s, t, c] = await Promise.all([sb.from("surveys").select("*").eq("id", id).maybeSingle(), sb.from("survey_takers").select("survey_id").eq("user_id", uid).eq("survey_id", id), sb.rpc("survey_counts", { p_survey: id })]);
+      const x = check(s); return x ? { ...x, taken: check(t).length > 0, counts: check(c) || { answered: 0, eligible: 0 } } : null;
+    },
+    async save(row) {
+      const f = { title: row.title, intro: row.intro || null, questions: row.questions, closes_at: row.closes_at || null };
+      if (row.id) { check(await sb.from("surveys").update(f).eq("id", row.id)); return row.id; }
+      return check(await sb.from("surveys").insert({ ...f, created_by: uid }).select("id").single()).id;
+    },
+    async setStatus(id, status) { check(await sb.from("surveys").update({ status }).eq("id", id)); },
+    async remove(id) { check(await sb.from("surveys").delete().eq("id", id)); },
+    async submit(id, answers) { check(await sb.rpc("survey_submit", { p_survey: id, p_answers: answers })); },
+    async responses(id) { return check(await sb.from("survey_responses").select("answers").eq("survey_id", id)).map(r => r.answers); }
+  },
   polls: {
     async list() { return check(await sb.rpc("list_polls")); },
     async create(p) {

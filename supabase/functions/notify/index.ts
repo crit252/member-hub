@@ -70,6 +70,11 @@ Deno.serve(async (req) => {
       if (!p) return json({ error: "Not found" }, 404);
       const later = new Date(p.opens_at) > new Date();
       msg = { title: later ? "🗳️ Vote scheduled" : "🗳️ New vote is open", body: p.title, url: "#/votes/" + id, tag: "poll-" + id };
+    } else if (type === "survey") {
+      if (!isBoard) return json({ error: "Not allowed" }, 403);
+      const { data: v } = await db.from("surveys").select("title, status").eq("id", id).single();
+      if (!v || v.status !== "open") return json({ error: "Not found" }, 404);
+      msg = { title: "📋 New survey", body: v.title + " · anonymous, a few minutes", url: "#/surveys/" + id, tag: "survey-" + id };
     } else if (type === "board_message") {
       // A member wrote to the board. Only allowed right after they actually posted in their own thread.
       const { data: t } = await db.from("threads").select("member_id, subject, to_user, to_exec").eq("id", id).single();

@@ -2178,6 +2178,132 @@ grant execute on function public.board_poll_vote(uuid, int[]) to authenticated;
 grant execute on function public.board_poll_close(uuid) to authenticated;
 
 -- =====================================================================
+-- 21. SURVEYS (e.g. bargaining survey): anonymous, one response per member
+-- =====================================================================
+create table if not exists public.surveys (
+  id          uuid primary key default gen_random_uuid(),
+  title       text not null check (length(trim(title)) between 1 and 200),
+  intro       text check (intro is null or length(intro) <= 4000),
+  questions   jsonb not null default '[]'::jsonb,
+  status      text not null default 'draft' check (status in ('draft', 'open', 'closed')),
+  opened_at   timestamptz,
+  closes_at   timestamptz,
+  closed_at   timestamptz,
+  created_by  uuid references public.profiles(id) on delete set null default auth.uid(),
+  created_at  timestamptz not null default now()
+);
+-- Who has answered (so each member answers once). Kept apart from the answers.
+create table if not exists public.survey_takers (
+  survey_id uuid not null references public.surveys(id) on delete cascade,
+  user_id   uuid not null references public.profiles(id) on delete cascade,
+  primary key (survey_id, user_id)
+);
+-- The answers. No member id and no time stamp, so they can't be matched to a person.
+create table if not exists public.survey_responses (
+  id        uuid primary key default gen_random_uuid(),
+  survey_id uuid not null references public.surveys(id) on delete cascade,
+  answers   jsonb not null
+);
+create index if not exists survey_responses_survey on public.survey_responses(survey_id);
+alter table public.surveys          enable row level security;
+alter table public.survey_takers    enable row level security;
+alter table public.survey_responses enable row level security;
+drop policy if exists "survey read"   on public.surveys;
+drop policy if exists "survey add"    on public.surveys;
+drop policy if exists "survey edit"   on public.surveys;
+drop policy if exists "survey remove" on public.surveys;
+drop policy if exists "survey taker own" on public.survey_takers;
+drop policy if exists "survey answers board" on public.survey_responses;
+create policy "survey read"   on public.surveys for select using (public.is_board() or (public.is_member() and status <> 'draft'));
+create policy "survey add"    on public.surveys for insert with check (public.is_board() and created_by = auth.uid() and status = 'draft');
+create policy "survey edit"   on public.surveys for update using (public.is_board()) with check (public.is_board());
+create policy "survey remove" on public.surveys for delete using (public.is_admin() or (public.is_board() and status = 'draft' and created_by = auth.uid()));
+create policy "survey taker own" on public.survey_takers for select using (user_id = auth.uid());
+create policy "survey answers board" on public.survey_responses for select using (public.is_board());
+grant select, insert, update, delete on public.surveys to authenticated;
+grant select on public.survey_takers, public.survey_responses to authenticated;
+
+-- Questions can only change while the survey is a draft; opening/closing stamps the times.
+create or replace function public.survey_guard() returns trigger
+language plpgsql as $$
+declare q jsonb; t text;
+begin
+  if tg_op = 'UPDATE' and old.status <> 'draft' and new.questions is distinct from old.questions then
+    raise exception 'Questions can''t be changed after the survey opens.';
+  end if;
+  if tg_op = 'UPDATE' and old.status = 'closed' and new.status <> 'closed' then raise exception 'A closed survey can''t be reopened.'; end if;
+  if tg_op = 'UPDATE' and old.status = 'open' and new.status = 'draft' then raise exception 'An open survey can''t go back to draft.'; end if;
+  if jsonb_typeof(new.questions) <> 'array' or jsonb_array_length(new.questions) > 40 then raise exception 'A survey can have up to 40 questions.'; end if;
+  for q in select * from jsonb_array_elements(new.questions) loop
+    t := q->>'type';
+    if t not in ('rank', 'single', 'multi', 'scale', 'text') or coalesce(length(trim(q->>'id')), 0) = 0 or coalesce(length(trim(q->>'text')), 0) not between 1 and 500 then
+      raise exception 'Each question needs a type and wording.'; end if;
+    if t in ('rank', 'single', 'multi') and (jsonb_typeof(q->'options') <> 'array' or jsonb_array_length(q->'options') not between 2 and 12) then
+      raise exception 'Choice and ranking questions need 2 to 12 options.'; end if;
+  end loop;
+  if new.status = 'open' then
+    if jsonb_array_length(new.questions) = 0 then raise exception 'Add at least one question before opening.'; end if;
+    if tg_op = 'INSERT' or old.status <> 'open' then new.opened_at := now(); end if;
+  end if;
+  if new.status = 'closed' and (tg_op = 'INSERT' or old.status <> 'closed') then new.closed_at := now(); end if;
+  return new;
+end $$;
+drop trigger if exists survey_guard on public.surveys;
+create trigger survey_guard before insert or update on public.surveys for each row execute function public.survey_guard();
+
+-- Is this survey taking answers right now?
+create or replace function public.survey_is_open(s public.surveys) returns boolean
+language sql stable as $$ select s.status = 'open' and (s.closes_at is null or s.closes_at > now()) $$;
+
+-- Submit answers once. Checks every answer against its question.
+create or replace function public.survey_submit(p_survey uuid, p_answers jsonb) returns void
+language plpgsql security definer set search_path = public as $$
+declare s public.surveys; q jsonb; a jsonb; t text; opts jsonb; clean jsonb := '{}'::jsonb; n int;
+begin
+  if not public.is_member() then raise exception 'Members only.'; end if;
+  select * into s from public.surveys where id = p_survey;
+  if not found or not public.survey_is_open(s) then raise exception 'This survey isn''t open.'; end if;
+  if exists (select 1 from public.survey_takers where survey_id = p_survey and user_id = auth.uid()) then raise exception 'You already answered this survey.'; end if;
+  if jsonb_typeof(coalesce(p_answers, 'null'::jsonb)) <> 'object' then raise exception 'Answers are missing.'; end if;
+  for q in select * from jsonb_array_elements(s.questions) loop
+    t := q->>'type'; a := p_answers->(q->>'id'); opts := q->'options';
+    if a is null or a = 'null'::jsonb or a = '""'::jsonb or a = '[]'::jsonb then
+      if coalesce((q->>'required')::boolean, false) then raise exception 'Please answer: %', q->>'text'; end if;
+      continue;
+    end if;
+    if t = 'single' then
+      if jsonb_typeof(a) <> 'string' or not (opts ? (a #>> '{}')) then raise exception 'Invalid answer: %', q->>'text'; end if;
+    elsif t = 'multi' then
+      if jsonb_typeof(a) <> 'array' or exists (select 1 from jsonb_array_elements(a) x where jsonb_typeof(x) <> 'string' or not (opts ? (x #>> '{}'))) then raise exception 'Invalid answer: %', q->>'text'; end if;
+      a := (select jsonb_agg(distinct x) from jsonb_array_elements(a) x);
+    elsif t = 'rank' then
+      select count(distinct x) into n from jsonb_array_elements(a) x where jsonb_typeof(a) = 'array' and opts ? (x #>> '{}');
+      if jsonb_typeof(a) <> 'array' or n <> jsonb_array_length(opts) or jsonb_array_length(a) <> n then raise exception 'Please rank every item: %', q->>'text'; end if;
+    elsif t = 'scale' then
+      if jsonb_typeof(a) <> 'number' or (a #>> '{}')::numeric not in (1, 2, 3, 4, 5) then raise exception 'Invalid answer: %', q->>'text'; end if;
+    elsif t = 'text' then
+      if jsonb_typeof(a) <> 'string' then raise exception 'Invalid answer: %', q->>'text'; end if;
+      a := to_jsonb(left(trim(a #>> '{}'), 2000));
+    end if;
+    clean := clean || jsonb_build_object(q->>'id', a);
+  end loop;
+  insert into public.survey_takers(survey_id, user_id) values (p_survey, auth.uid());
+  insert into public.survey_responses(survey_id, answers) values (p_survey, clean);
+end $$;
+revoke all on function public.survey_submit(uuid, jsonb) from public, anon;
+grant execute on function public.survey_submit(uuid, jsonb) to authenticated;
+
+-- How many have answered, out of how many active members (anyone signed in).
+create or replace function public.survey_counts(p_survey uuid) returns jsonb
+language sql stable security definer set search_path = public as $$
+  select case when not public.is_member() then null else jsonb_build_object(
+    'answered', (select count(*) from public.survey_takers where survey_id = p_survey),
+    'eligible', (select count(*) from public.profiles where active)) end
+$$;
+revoke all on function public.survey_counts(uuid) from public, anon;
+grant execute on function public.survey_counts(uuid) to authenticated;
+
+-- =====================================================================
 -- 20. READER-FRIENDLY DOCUMENT EXTRAS
 -- =====================================================================
 -- Cleaned-up versions of hard-to-read parts of the documents (e.g. the
