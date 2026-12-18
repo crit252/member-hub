@@ -257,7 +257,7 @@ const ROUTES = [
   [/^#\/community$/, () => viewCommunity()], [/^#\/community\/(.+)$/, m => viewPost(m[1])],
   [/^#\/more$/, () => viewMore()], [/^#\/card$/, () => viewCard()], [/^#\/docs$/, () => viewDocs()], [/^#\/directory$/, () => viewDirectory()],
   [/^#\/notifications$/, () => viewNotifications()], [/^#\/about$/, () => viewAbout()], [/^#\/profile$/, () => viewProfile()], [/^#\/install$/, () => viewInstall()],
-  [/^#\/admin$/, () => viewAdmin()], [/^#\/admin\/members$/, () => viewAdminMembers()], [/^#\/admin\/alerts$/, () => viewAlerts()], [/^#\/admin\/invites$/, () => viewAdminInvites()],
+  [/^#\/admin$/, () => viewAdmin()], [/^#\/admin\/members$/, () => viewAdminMembers()], [/^#\/admin\/alerts$/, () => viewAlerts()], [/^#\/setup$/, () => viewSetup()], [/^#\/admin\/invites$/, () => viewAdminInvites()],
   [/^#\/admin\/moderation$/, () => viewModeration()], [/^#\/admin\/audit$/, () => viewAudit()], [/^#\/admin\/push$/, () => viewPushSetup()],
   [/^#\/security$/, () => viewSecurity()], [/^#\/boardchat$/, () => viewBoardChat()], [/^#\/boardchat\/new$/, () => viewBoardChat(true)], [/^#\/boardchat\/([0-9a-z-]+)$/, m => viewBoardTopic(m[1])],
   [/^#\/events$/, () => viewEvents()], [/^#\/resources$/, () => viewResources()], [/^#\/guides$/, () => viewGuides()], [/^#\/guides\/([^/]+)$/, m => viewGuide(m[1])], [/^#\/library\/(CBA|HR|Bylaws|Seniority|KCSO)$/, m => viewLibrary(m[1])], [/^#\/library\/(CBA|HR|Bylaws|KCSO)\/g\/(.+)$/, m => viewLibGroup(m[1], decodeURIComponent(m[2]))], [/^#\/reps$/, () => viewReps()], [/^#\/admin\/requests$/, () => viewInviteRequests()],
@@ -503,7 +503,9 @@ async function viewHome() {
   const hour = new Date().getHours();
   const greet = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
   const showInstall = !isStandalone() && !localStorage.getItem("hideInstall");
-  const pushOff = C.vapidPublicKey && "PushManager" in window && Notification.permission === "default" && isStandalone();
+  // Shown on Home every time until notifications are on for this phone (no "don't show again").
+  const pst = viewAs() ? "on" : await pushState().catch(() => "unsupported");
+  const pushOff = ["off", "blocked", "install-first"].includes(pst);
   return {
     body: html`
       <h1 style="margin-top:4px">${greet}, ${firstName(S.me)}</h1>
@@ -511,7 +513,8 @@ async function viewHome() {
       ${showInstall ? html`<div class="card install"><div class="row"><div class="icon-bubble">${I.download}</div><div class="grow"><b>Add this app to your home screen</b><div class="small muted">One tap to open, and you'll get vote alerts.</div></div></div>
         <div class="btn-row" style="margin-top:12px"><a class="btn btn-sm btn-primary" href="#/install">Show me how</a><button class="btn btn-sm btn-ghost" id="hideInst">Not now</button></div></div>` : ""}
       ${isBoard() && !S.me.title ? html`<a class="card install tap" href="#/profile"><div class="row"><div class="icon-bubble">${I.user}</div><div class="grow"><b>Finish your Board directory listing</b><div class="small muted">Add your title, phone and contact info so members know how to reach you.</div></div></div></a>` : ""}
-      ${pushOff ? html`<div class="card install"><div class="row"><div class="icon-bubble">${I.bell}</div><div class="grow"><b>Turn on notifications</b><div class="small muted">Get alerted when a vote opens or the board replies.</div></div><a class="btn btn-sm btn-primary" href="#/notifications">Turn on</a></div></div>` : ""}
+      ${pushOff ? html`<div class="card notif-off"><div class="row"><div class="icon-bubble">${I.bell}</div><div class="grow"><b>Notifications are off</b><div class="small muted">${pst === "install-first" ? "On iPhone, add the app to your home screen first, then turn them on." : pst === "blocked" ? "They're blocked in your phone settings. Tap to see how to allow them." : "You won't get an alert when a vote opens or the board replies."}</div></div></div>
+        ${pst === "off" ? html`<button class="btn btn-primary btn-block" id="homePush" style="margin-top:10px">${I.bell} Turn on notifications</button>` : html`<a class="btn btn-primary btn-block" href="#/setup" style="margin-top:10px">Show me how</a>`}</div>` : ""}
       ${waiting.map(p => html`<div class="card callout"><div class="small" style="opacity:.8">VOTE OPEN · closes in ${until(p.closes_at)}</div><h2 style="margin:6px 0 12px">${p.title}</h2><a class="btn btn-sm" href="#/votes/${p.id}">Cast your secret ballot</a></div>`)}
       ${isBoard() ? html`<section class="board-zone" aria-label="Board only">
         <div class="board-zone-head">${I.lock}<b>Board only</b><span class="grow">Visible to board members and administrators</span></div>
@@ -581,6 +584,7 @@ async function viewHome() {
       $("#joinedOk", root)?.addEventListener("click", () => { localStorage.setItem(seenKey, Date.now()); toast("Dismissed"); render(); });
       $$("[data-can]", root).forEach(b => b.onclick = () => answerRep(b.dataset.can, true, b));
       $$("[data-cant]", root).forEach(b => b.onclick = () => answerRep(b.dataset.cant, false, b));
+      $("#homePush", root)?.addEventListener("click", e => busy(e.currentTarget, async () => { await enablePush(); toast("Notifications turned on"); render(); }).catch(err => toast(err.message === "Permission was not granted." ? "Your phone didn't allow it. Tap Show me how for help." : err.message)));
       $("#hideInst", root)?.addEventListener("click", () => { localStorage.setItem("hideInstall", "1"); render(); });
       $$(".body.clamp", root).forEach(b => b.addEventListener("click", () => b.classList.toggle("clamp")));
       $("#newAnn", root)?.addEventListener("click", newAnnouncement);
@@ -1827,6 +1831,60 @@ async function pushState() {
 }
 async function resubscribePush() { try { if (!C.vapidPublicKey || !("serviceWorker" in navigator)) return; const reg = await navigator.serviceWorker.getRegistration(); const sub = reg && await reg.pushManager.getSubscription(); if (sub) await api.push.saveSubscription(sub); } catch {} }
 async function unsubscribePush() { try { const reg = await navigator.serviceWorker?.getRegistration(); const sub = reg && await reg.pushManager.getSubscription(); if (sub) { await api.push.removeSubscription(sub.endpoint); await sub.unsubscribe(); } } catch {} }
+async function enablePush() {
+  const perm = await Notification.requestPermission(); if (perm !== "granted") throw new Error("Permission was not granted.");
+  const reg = await navigator.serviceWorker.ready;
+  const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(C.vapidPublicKey) });
+  await api.push.saveSubscription(sub);
+}
+
+// One-time "Get vote alerts" setup page. Opens by itself when a member isn't set up
+// (not on the home screen, or notifications off), at most once every 14 days.
+const setupKey = () => "setupSeen:" + (S.me?.id || "");
+async function needsSetup() {
+  if (DEMO && !localStorage.getItem("demoSetup")) return false;
+  if (viewAs()) return false;
+  const st = await pushState().catch(() => "unsupported");
+  return !isStandalone() || st === "off" || st === "install-first";
+}
+async function maybeShowSetup() {
+  const last = +localStorage.getItem(setupKey()) || 0;
+  if (Date.now() - last < 14 * 864e5) return;
+  if (!(await needsSetup())) return;
+  localStorage.setItem(setupKey(), String(Date.now()));
+  location.hash = "#/setup";
+}
+async function viewSetup() {
+  const ios = isIOS(), installed = isStandalone(), st = await pushState().catch(() => "unsupported");
+  const pushOn = st === "on", blocked = st === "blocked";
+  const step = (n, done, title, body) => html`<div class="su-step ${done ? "done" : ""}"><div class="su-num">${done ? "✓" : n}</div><div class="grow"><b>${title}</b>${done ? html`<div class="small muted">Done</div>` : body}</div></div>`;
+  return {
+    title: "Get vote alerts", back: true,
+    body: html`<div class="su-hero"><div class="su-bell">${I.bell}</div><h1>Don't miss a vote</h1>
+        <p>Two quick steps so you get a notice on your phone when a vote opens, the board posts news, or someone answers your message.</p></div>
+      ${step(1, installed, "Add the app to your home screen", ios ? html`<ol class="su-list">
+          <li>Make sure this is open in <b>Safari</b>.</li>
+          <li>Tap <b>Share</b> <span class="su-ico">⬆︎</span> at the bottom of the screen.</li>
+          <li>Scroll down and tap <b>Add to Home Screen</b>, then <b>Add</b>.</li>
+          <li>Close Safari and open the app from your home screen.</li></ol>`
+        : html`${deferredInstall ? html`<button class="btn btn-gold btn-block" id="suInst" style="margin:8px 0">Install the app</button>` : ""}<ol class="su-list">
+          <li>Tap the <b>⋮</b> menu at the top right of Chrome.</li>
+          <li>Tap <b>Install app</b> or <b>Add to Home screen</b>.</li>
+          <li>Open the app from your home screen.</li></ol>`)}
+      ${step(2, pushOn, "Turn on notifications", blocked
+          ? html`<p class="small">Notifications are blocked. Open your phone's <b>Settings → Notifications</b>, find this app${ios ? "" : " (or Chrome)"}, and allow them.</p>`
+          : ios && !installed ? html`<p class="small muted">On iPhone this works after step 1. Open the app from your home screen and this page will offer the button.</p>`
+          : st === "not-configured" || st === "unsupported" ? html`<p class="small muted">Not available on this browser. Use the app from your home screen.</p>`
+          : html`<button class="btn btn-primary btn-block" id="suPush" style="margin-top:8px">Turn on notifications</button><p class="small muted" style="margin:6px 0 0">Tap <b>Allow</b> when your phone asks.</p>`)}
+      ${installed && pushOn ? html`<div class="ok center" style="margin-top:14px">🎉 You're all set. You'll get vote alerts on this phone.</div>` : ""}
+      <div class="btn-row" style="margin-top:16px"><a class="btn btn-ghost grow" href="#/home">${installed && pushOn ? "Go to Home" : "Remind me later"}</a></div>
+      <p class="small muted center" style="margin-top:10px">You can come back any time from <b>More → Notifications</b>.</p>`,
+    mount(root) {
+      $("#suInst", root)?.addEventListener("click", async () => { deferredInstall.prompt(); await deferredInstall.userChoice; deferredInstall = null; render(); });
+      $("#suPush", root)?.addEventListener("click", e => busy(e.currentTarget, async () => { await enablePush(); toast("Notifications turned on"); render(); }).catch(err => toast(err.message)));
+    }
+  };
+}
 async function viewNotifications() {
   const st = await pushState();
   const msg = {
@@ -1844,12 +1902,7 @@ async function viewNotifications() {
       ${st === "on" ? html`<button class="btn btn-ghost btn-block" id="off">Turn off on this device</button>` : ""}
       ${st === "install-first" ? html`<a class="btn btn-primary btn-block" href="#/install">How to install</a>` : ""}</div>`,
     mount(root) {
-      $("#on", root)?.addEventListener("click", e => busy(e.currentTarget, async () => {
-        const perm = await Notification.requestPermission(); if (perm !== "granted") throw new Error("Permission was not granted.");
-        const reg = await navigator.serviceWorker.ready;
-        const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(C.vapidPublicKey) });
-        await api.push.saveSubscription(sub); toast("Notifications turned on"); render();
-      }).catch(() => {}));
+      $("#on", root)?.addEventListener("click", e => busy(e.currentTarget, async () => { await enablePush(); toast("Notifications turned on"); render(); }).catch(() => {}));
       $("#off", root)?.addEventListener("click", async () => { await unsubscribePush(); render(); });
     }
   };
