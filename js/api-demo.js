@@ -262,7 +262,7 @@ export const api = {
   async me() { return wait(me()); },
   async setBirthDate(d) { const a = new Date(d), cut = new Date(); cut.setFullYear(cut.getFullYear() - 16); if (!d || a > cut || a < new Date("1920-01-01")) throw new Error("Please enter a valid date of birth."); me().birth_date = d; save(); },
   async alertStatus() {
-    if (!isBoard()) return [];
+    if (me().role !== "admin") return [];
     return wait(db.profiles.filter(p => p.active).map((p, i) => ({ id: p.id, name: p.preferred_name ? p.preferred_name + " " + p.full_name.split(" ").slice(-1)[0] : p.full_name, phone: p.phone || "616-555-01" + String(10 + i), role: p.role, title: p.title,
       notifications: i % 3 === 0, installed: i % 2 === 0, last_open: i % 4 === 3 ? null : new Date(Date.now() - i * 9 * 864e5).toISOString() })).sort((a, b) => a.name.localeCompare(b.name)));
   },

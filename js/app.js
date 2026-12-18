@@ -1466,7 +1466,7 @@ function viewMore() {
         ${item("#/events", I.cal, "Events")}
         ${item("#/reps", I.reps, "Peer Support")}
         ${item("#/bargain", I.survey, "2027 Bargaining Priorities")}
-        ${isBoard() ? item("#/admin/alerts", I.bell, html`Not getting alerts<div class="small muted">Members without the app or notifications</div>`) : ""}
+        ${isAdmin() ? item("#/admin/alerts", I.bell, html`Not getting alerts<div class="small muted">Members without the app or notifications</div>`) : ""}
         ${isBoard() ? item("#/surveys", I.survey, html`Surveys<div class="small muted">Anonymous member surveys</div>`) : ""}
         ${item("#/directory", I.people, "Board directory")}
         ${item("#/notifications", I.bell, "Notifications")}
@@ -3134,12 +3134,12 @@ async function viewModeration() {
   };
 }
 
-// Board: members who won't get vote alerts, with a ready-to-send setup text.
+// Admins only: members who won't get vote alerts, with a ready-to-send setup text.
 let alertsAll = false;
 const alertProblem = m => !m.notifications || !m.installed || !m.last_open || Date.now() - new Date(m.last_open) > 30 * 864e5;
 const alertText = m => `Hi ${(m.name || "").split(" ")[0]}, it's the ${C.shortName} board. So you don't miss votes and union news, please set up the member app: open ${appUrl()} on your phone. iPhone: tap Share, then Add to Home Screen, then open it from your home screen. Android: tap the ⋮ menu, then Install app or Add to Home screen. Then open the app and allow notifications when it asks (or tap More, then Notifications).`;
 async function viewAlerts() {
-  if (!isBoard()) return { title: "Not getting alerts", back: true, body: html`<div class="err">Board members only.</div>` };
+  if (!isAdmin()) return { title: "Not getting alerts", back: true, body: html`<div class="err">Administrators only.</div>` };
   const all = await api.alertStatus();
   const bad = all.filter(alertProblem), shown = alertsAll ? all : bad;
   const yes = (ok, label) => html`<span class="al-chip ${ok ? "ok" : "no"}">${ok ? "✓" : "✕"} ${label}</span>`;
@@ -3170,7 +3170,7 @@ async function viewAdminMembers() {
   return {
     title: isAdmin() ? "Members & roles" : "Members", back: true,
     body: html`<input id="q" type="search" placeholder="Search name, email, badge…" value="${memberQuery}">
-      <div class="btn-row" style="margin-top:10px"><a class="btn btn-primary" href="#/admin/invites">${I.key} Invite a member</a><a class="btn btn-ghost" href="#/admin/requests">Invite requests</a><a class="btn btn-ghost" href="#/admin/alerts">🔕 Not getting alerts</a></div>
+      <div class="btn-row" style="margin-top:10px"><a class="btn btn-primary" href="#/admin/invites">${I.key} Invite a member</a><a class="btn btn-ghost" href="#/admin/requests">Invite requests</a>${isAdmin() ? html`<a class="btn btn-ghost" href="#/admin/alerts">🔕 Not getting alerts</a>` : ""}</div>
       <p class="small muted" style="margin:10px 2px"><b>Member</b>: reads, votes and posts. <b>Board</b>: trustees; board tools, IA cases and Board chat. <b>Executive board</b>: President, Vice President, Secretary and Treasurer; also sees executive-only IA cases and messages. <b>Admin</b>: everything, including votes, invites and approvals. An admin who holds a board seat also gets that seat's access.</p>
       <div class="card list">${list.map(m => html`<button class="item" data-id="${m.id}"><div class="grow"><b>${m.full_name}</b>${m.preferred_name ? html` <span class="muted">(${m.preferred_name})</span>` : ""}
         <div class="small muted"><b class="type-${typeOf(m)}">${typeLabel(m)}</b>${m.title && m.role !== "admin" ? " · " + m.title : ""} · ${m.email || ""}${m.badge_number ? " · #" + m.badge_number : ""}</div>${m.seniority_check === "differs" ? html`<span class="badge b-pending">Seniority date differs from list</span>` : ""}</div><div class="badge-stack"><span class="badge ${m.active ? "b-open" : "b-rejected"}">${m.active ? "Active" : "Disabled"}</span><span class="badge ${m.role === "member" ? "b-closed" : "b-gold"}">${roleLabel(m.role)}</span></div></button>`)}

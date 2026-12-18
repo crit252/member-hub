@@ -2575,7 +2575,7 @@ create trigger store_signup_birth_date after insert on public.profiles
   for each row execute function public.store_signup_birth_date();
 
 -- ---------------------------------------------------------------------
--- 24. NOT GETTING ALERTS (board only)
+-- 24. NOT GETTING ALERTS (administrators only)
 --   For each active member: is the app on their home screen, are notifications
 --   on, and when did they last open it. Yes/no and a date only: no IP
 --   addresses, devices or sign-in history (that stays in the Security monitor).
@@ -2590,7 +2590,7 @@ language sql stable security definer set search_path = public as $$
                     where e.user_id = p.id and e.kind = 'app_open' order by e.at desc limit 1), false),
          (select max(e.at) from public.security_events e where e.user_id = p.id and e.kind = 'app_open')
     from public.profiles p
-   where public.is_board() and p.active
+   where public.is_admin() and p.active
    order by 2
 $$;
 revoke all on function public.alert_status() from public, anon;
