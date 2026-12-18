@@ -1666,15 +1666,17 @@ function sendBoardInvite(name, email, code) {
     });
 }
 
+const titleRank = t => { const i = BOARD_TITLES.findIndex(x => x.toLowerCase() === String(t || "").trim().toLowerCase()); return i < 0 ? BOARD_TITLES.length : i; };
 async function viewDirectory() {
-  const list = await api.board.list();
+  const list = (await api.board.list()).sort((a, b) => (!!a.invite_code - !!b.invite_code) || (titleRank(a.title) - titleRank(b.title)) || ((a.sort_order ?? 100) - (b.sort_order ?? 100)) || String(a.name).localeCompare(String(b.name)));
+  const groupOf = b => b.invite_code ? "Invited" : titleRank(b.title) < 4 ? "Executive board" : titleRank(b.title) < BOARD_TITLES.length ? "Trustees" : "Board";
   const mine = list.find(b => b.profile_id && b.profile_id === S.me.id);
   const edit = (e = {}) => modal(html`<h2>${e.id ? "Edit listing" : "Add a listing"}</h2>
       ${e.id ? "" : html`<p class="small muted">For someone who won't use the app. To give a board member their own login, use <b>Invite a board member</b> instead.</p>`}<form id="f">
       <label for="n">Name</label><input id="n" value="${e.name || ""}" required ${e.profile_id ? "disabled" : ""}><label for="t">Title</label>${e.profile_id ? html`<input id="t" value="${e.title || ""}" disabled><div class="hint">Set in Admin → Members & roles.</div>` : titleSelect("t", e.title)}
       <label for="em">Contact email</label><input id="em" type="email" value="${e.email || ""}"><label for="ph">Phone</label><input id="ph" type="tel" value="${e.phone || ""}">
       <label for="no">Note</label><input id="no" maxlength="300" value="${e.note || ""}" placeholder="e.g. Day shift, North Sub. Text first.">
-      <label for="so">Order (1 = top)</label><input id="so" type="number" value="${e.sort_order ?? 100}">
+      <label for="so">Order within the same title (1 = top)</label><input id="so" type="number" value="${e.sort_order ?? 100}">
       <div class="btn-row" style="margin-top:12px"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary">Save</button></div></form>`,
     (m, close) => $("#f", m).onsubmit = async ev => { ev.preventDefault(); await busy(ev.submitter, () => api.board.save({ id: e.id, name: e.profile_id ? e.name : $("#n", m).value.trim(), title: $("#t", m).value.trim(), email: $("#em", m).value.trim(), phone: $("#ph", m).value.trim(), note: $("#no", m).value.trim(), sort_order: $("#so", m).value })); close(); render(); });
   const invite = () => modal(html`<h2>Invite a board member</h2>
@@ -1693,7 +1695,7 @@ async function viewDirectory() {
         <button class="btn btn-ghost btn-block btn-sm" id="add" style="margin-top:6px">Add a listing without an app account</button>` : ""}
       ${isBoard() && !mine ? html`<a class="card tap" href="#/profile"><b>Add yourself to the directory →</b><div class="small muted">Fill in your title, phone and contact info.</div></a>` : ""}
       ${isBoard() ? "" : html`<p class="small muted" style="margin:12px 2px">For private questions, use <a href="#/board">Message the board</a>. You can send it to the whole board or to one board member.</p>`}
-      ${list.map(b => html`<div class="card"><div class="row">${photoOf(b.profile_id && S.names.get(b.profile_id)?.avatar_path, b.name, 48)}
+      ${list.map((b, i) => html`${i === 0 || groupOf(list[i - 1]) !== groupOf(b) ? html`<div class="section-title dir-group" style="margin-top:14px"><h2>${groupOf(b)}</h2></div>` : ""}<div class="card"><div class="row">${photoOf(b.profile_id && S.names.get(b.profile_id)?.avatar_path, b.name, 48)}
         <div class="grow"><b>${b.name}</b>${b.invite_code ? html` <span class="badge b-pending">Invited</span>` : ""}
           <div class="small muted">${b.invite_code ? "Hasn't joined yet" : b.title || "Board member"}</div>
           ${b.note ? html`<div class="small" style="margin-top:4px">${b.note}</div>` : ""}</div>
