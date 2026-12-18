@@ -1664,12 +1664,16 @@ create table if not exists public.guides (
   updated_at  timestamptz not null default now(),
   updated_by  uuid references public.profiles(id) on delete set null default auth.uid()
 );
+alter table public.guides add column if not exists audience text not null default 'all';
+do $$ begin
+  alter table public.guides add constraint guides_audience_check check (audience in ('all','board'));
+exception when duplicate_object then null; end $$;
 alter table public.guides enable row level security;
 drop policy if exists "guides read"   on public.guides;
 drop policy if exists "guides add"    on public.guides;
 drop policy if exists "guides edit"   on public.guides;
 drop policy if exists "guides delete" on public.guides;
-create policy "guides read"   on public.guides for select using (public.is_member());
+create policy "guides read"   on public.guides for select using (public.is_member() and (audience = 'all' or public.is_board()));
 create policy "guides add"    on public.guides for insert with check (public.is_board());
 create policy "guides edit"   on public.guides for update using (public.is_board()) with check (public.is_board());
 create policy "guides delete" on public.guides for delete using (public.is_admin());
@@ -2815,6 +2819,164 @@ begin
 end $$;
 revoke all on function public.admin_set_preferred_name(uuid, text) from public, anon;
 grant execute on function public.admin_set_preferred_name(uuid, text) to authenticated;
+
+-- ============================================================================
+-- 27. MONTHLY BACKUP TO GOOGLE DRIVE
+-- A Google Apps Script in the security officer's Google Drive calls backup_export()
+-- once a month with a private backup key. Only a hash of the key is stored here.
+-- ============================================================================
+create table if not exists public.backup_keys (
+  id          int primary key default 1 check (id = 1),
+  key_hash    text not null,
+  created_by  uuid references public.profiles(id) on delete set null,
+  created_at  timestamptz not null default now(),
+  last_used_at timestamptz,
+  last_rows   int
+);
+alter table public.backup_keys enable row level security;   -- no policies: never readable through the API
+revoke all on public.backup_keys from anon, authenticated;
+
+-- Make a new backup key (replaces any old one). Returned once; only its hash is kept.
+create or replace function public.backup_new_key() returns text
+language plpgsql security definer set search_path = public as $$
+declare v_key text := replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', '');
+begin
+  if not public.is_security_officer() then raise exception 'Only the security officer can set up backups.'; end if;
+  insert into public.backup_keys(id, key_hash, created_by, created_at, last_used_at, last_rows)
+    values (1, encode(sha256(convert_to(v_key, 'UTF8')), 'hex'), auth.uid(), now(), null, null)
+    on conflict (id) do update set key_hash = excluded.key_hash, created_by = excluded.created_by,
+      created_at = now(), last_used_at = null, last_rows = null;
+  perform public.log_action('backup.key_created', '{}'::jsonb);
+  return v_key;
+end $$;
+
+create or replace function public.backup_turn_off() returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if not public.is_security_officer() then raise exception 'Only the security officer can change backups.'; end if;
+  delete from public.backup_keys where id = 1;
+  perform public.log_action('backup.turned_off', '{}'::jsonb);
+end $$;
+
+create or replace function public.backup_status() returns jsonb
+language sql stable security definer set search_path = public as $$
+  select case when public.is_security_officer() then
+    coalesce((select jsonb_build_object('on', true, 'created_at', created_at, 'last_used_at', last_used_at, 'last_rows', last_rows) from public.backup_keys where id = 1),
+             jsonb_build_object('on', false))
+  end
+$$;
+
+-- Called by the Google Apps Script. Returns every sheet of the backup.
+create or replace function public.backup_export(p_key text) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare v_out jsonb; v_rows int;
+begin
+  if p_key is null or length(p_key) < 40 or not exists (
+       select 1 from public.backup_keys where id = 1 and key_hash = encode(sha256(convert_to(p_key, 'UTF8')), 'hex')) then
+    perform pg_sleep(1);
+    raise exception 'Backup key not recognized.';
+  end if;
+  v_out := jsonb_build_object(
+    'made_at', now(),
+    'Members', coalesce((select jsonb_agg(jsonb_build_object(
+        'Name', p.full_name, 'Goes by', p.preferred_name, 'Email', p.email, 'Phone', p.phone, 'Badge', p.badge_number,
+        'Seniority date', p.seniority_date, 'Account type', case when p.role = 'board' and lower(coalesce(p.title,'')) in ('president','vice president','secretary','treasurer') then 'Executive board' else initcap(p.role) end,
+        'Title', p.title, 'Active', p.active, 'Joined', p.created_at) order by p.full_name) from public.profiles p), '[]'),
+    'IA cases', coalesce((select jsonb_agg(jsonb_build_object(
+        'Member', c.member_name, 'Date', c.case_date, 'IA number', c.ia_number, 'IA administrator', c.ia_administrator,
+        'Union Rep', coalesce(c.rep_name, (select full_name from public.profiles where id = c.rep_id)), 'Nature', c.nature,
+        'Disposition', c.disposition, 'Punishment', c.punishment, 'Status', c.status, 'Executive board only', c.exec_only,
+        'Interview', c.interview_at, 'Interview location', c.interview_location,
+        'Grievance filed', c.grievance_filed, 'Grievance number', c.grievance_number, 'Grievance outcome', c.grievance_outcome,
+        'Narrative', c.narrative, 'Files', (select string_agg(f.name, '; ' order by f.created_at) from public.ia_files f where f.case_id = c.id),
+        'Created', c.created_at, 'Last changed', c.updated_at, 'Case id', c.id) order by c.case_date desc nulls last) from public.ia_cases c), '[]'),
+    'IA notes', coalesce((select jsonb_agg(jsonb_build_object(
+        'Member', c.member_name, 'IA number', c.ia_number, 'Written', n.created_at, 'By', p.full_name, 'Note', n.body, 'Case id', c.id)
+        order by c.case_date desc nulls last, n.created_at) from public.ia_notes n join public.ia_cases c on c.id = n.case_id left join public.profiles p on p.id = n.author_id), '[]'),
+    'IA history', coalesce((select jsonb_agg(jsonb_build_object(
+        'Member', c.member_name, 'IA number', c.ia_number, 'When', h.at, 'By', p.full_name, 'Action', h.action, 'Changes', h.changes::text, 'Case id', c.id)
+        order by h.at) from public.ia_history h join public.ia_cases c on c.id = h.case_id left join public.profiles p on p.id = h.actor_id), '[]'),
+    'Board votes', coalesce((select jsonb_agg(jsonb_build_object(
+        'Question', v.title, 'Description', v.description, 'Who votes', case when v.audience = 'exec' then 'Executive board' else 'Whole board' end,
+        'Started by', p.full_name, 'Started', v.created_at, 'Status', v.status, 'Closed', v.closed_at, 'Result', v.result,
+        'Tally', (select string_agg(o.opt || ': ' || (select count(*) from public.board_vote_ballots b where b.vote_id = v.id and b.choice = o.i - 1), ' · ' order by o.i)
+                  from unnest(v.options) with ordinality o(opt, i)),
+        'On the board', v.eligible, 'Shared with members', v.shared_at is not null) order by v.created_at desc)
+        from public.board_votes v left join public.profiles p on p.id = v.created_by), '[]'),
+    'Board ballots', coalesce((select jsonb_agg(jsonb_build_object(
+        'Question', v.title, 'Board member', p.full_name, 'Choice', v.options[b.choice + 1], 'Cast', b.cast_at) order by v.created_at desc, p.full_name)
+        from public.board_vote_ballots b join public.board_votes v on v.id = b.vote_id left join public.profiles p on p.id = b.user_id), '[]'),
+    'Member votes', coalesce((select jsonb_agg(jsonb_build_object(
+        'Question', pl.title, 'Opened', pl.opens_at, 'Closed', coalesce(pl.closed_early_at, pl.closes_at),
+        'Results (secret ballot, totals only)', (select string_agg(o.opt || ': ' || coalesce((select t.votes from public.poll_tallies t where t.poll_id = pl.id and t.option_index = o.i - 1), 0), ' · ' order by o.i)
+                  from unnest(pl.options) with ordinality o(opt, i)),
+        'Ballots cast', (select count(*) from public.poll_voters pv where pv.poll_id = pl.id)) order by pl.opens_at desc) from public.polls pl), '[]'));
+  v_rows := (select sum(jsonb_array_length(value)) from jsonb_each(v_out) where jsonb_typeof(value) = 'array');
+  update public.backup_keys set last_used_at = now(), last_rows = v_rows where id = 1;
+  insert into public.audit_log(action, details) values ('backup.exported', jsonb_build_object('rows', v_rows));
+  return v_out;
+end $$;
+revoke all on function public.backup_export(text) from public;
+grant execute on function public.backup_export(text) to anon, authenticated;
+revoke all on function public.backup_new_key() from public, anon;
+revoke all on function public.backup_turn_off() from public, anon;
+revoke all on function public.backup_status() from public, anon;
+grant execute on function public.backup_new_key() to authenticated;
+grant execute on function public.backup_turn_off() to authenticated;
+grant execute on function public.backup_status() to authenticated;
+
+-- Board quick start guide (board only). Added once; the board can edit it in the app.
+insert into public.guides(slug, title, summary, icon, body, sort_order, audience, updated_by)
+values ('board-quick-start', 'Board quick start', 'How to use the board tools in this app.', '🧭', $bq$> Only board members and admins can see this guide. Everything below happens inside the app; nothing needs a computer.
+
+## 1. Start on Home
+Your **Board only** section sits under the member news on Home. Check it every time you open the app.
+- **Board chat** shows the newest board topics. Tap one to read and reply, or **+ New topic** to start one.
+- The **number strip** shows what needs a response, open IA cases, your next IA interview and open board votes. Tap any number to jump there.
+- **Needs a response** lists member messages waiting on the board, invite requests, IA interviews that need a Union Rep, bargaining suggestions to review and board votes you haven't voted on.
+
+## 2. Answer member messages
+1. Tap **Member messages** on Home.
+2. Open a message marked **Needs reply**, type your answer and tap **Send**. The member gets a notification.
+3. Messages sent to the **Executive board** only appear for the President, Vice President, Secretary and Treasurer, in purple.
+
+## 3. Talk with the board
+- **Board chat** is for the board only. Start a topic per subject (meeting agenda, an event, a grievance).
+- Pick **Executive board only** for topics the trustees shouldn't see. They show in purple.
+- Tap **Poll** instead of **Message** for a quick show of hands, such as picking a meeting date.
+
+## 4. Board votes (decisions between meetings)
+1. **Board votes → + New vote**. Write the question, a short description, the choices (Yes / No / Abstain to start) and a deadline.
+2. Everyone on the board gets a notification and votes in the app. Votes are recorded by name.
+3. The vote closes as soon as one choice has more than half the board, when everyone has voted, or at the deadline.
+4. The **Record** tab keeps every result for the minutes, with a spreadsheet download. **Share with members** posts the result under **More → Board decisions** (totals only).
+
+## 5. IA cases and Union Rep coverage
+1. **Discipline → + New IA case**. Enter the member, IA number, date and time of the interview and the nature.
+2. **Union Rep** starts as you. To get someone else to cover, use **Ask board members to cover** and pick specific board members or the whole board. The first one to tap **I can cover** becomes the Union Rep.
+3. Check **Executive board only** for cases the trustees shouldn't see.
+4. After the interview, open the case and add notes, the outcome and any files. Every change is kept in the case history.
+
+## 6. Invite new members
+1. **Invites & Requests → 💬 Send invite link**. Enter their name, then tap **Create & send link**.
+2. Tap **💬 Text the invite**, **✉️ Email the invite** or **Show QR code**. Scanning the code opens **Join the FOPLC** on their phone; they tap **Confirm** and fill in their details. No code to type.
+3. **Invite requests** from coworkers who asked to join show up at the top of the same page. Approve or decline each one.
+
+## 7. Post news and events
+- **Announcements:** Home → **Announcements → + New**. Leave **Send a push notification** checked to alert everyone's phone.
+- **Events:** **Events → + Add an event**, then choose **Entire membership** or **Board only**. Members get a reminder the day before.
+
+## 8. Other board tools
+- **2027 Bargaining Priorities → Review suggestions:** approve or decline what members send in before it's posted.
+- **Peer Support:** add or update team members and their bios.
+- **What do I do now?:** any board member can edit a guide with **Edit this guide**.
+- **Board directory:** keep your own phone, email and note current in **My profile**.
+
+## Keep it confidential
+- Don't screenshot or forward IA cases, member messages or board chat.
+- If your phone is lost, tell an admin. They can sign you out of every device from **Members & roles**.
+- Questions about the app: message the Vice President.$bq$, 1, 'board', null)
+on conflict (slug) do nothing;
 
 -- Give every current board member/admin a directory listing they can edit.
 do $$ begin perform public.ensure_board_listing(id) from public.profiles where active and role in ('board','admin'); end $$;

@@ -174,9 +174,13 @@ async function boot() {
   S.session = await api.init(async (event, session) => {
     if (event === "PASSWORD_RECOVERY") { S.recovery = true; }
     const was = !!S.session; S.session = session;
-    if (!session) { S.me = null; render(); return; }
+    if (!session) { S.me = null; localStorage.removeItem(HOME_CACHE); render(); return; }
     if (!was || event === "SIGNED_IN" || event === "USER_UPDATED") { await loadMe(); render(); }
   });
+  // Show the last Home screen right away while fresh data loads.
+  if (S.session && !DEMO && /^(#?\/?|#\/home)$/.test(location.hash) && !voteId) {
+    try { const c = JSON.parse(localStorage.getItem(HOME_CACHE) || "null"); if (c && c.uid === S.session.user?.id && Date.now() - c.at < 30 * 864e5) app.innerHTML = c.html; } catch {}
+  }
   if (S.session) await loadMe();
   if (S.joinCode && S.session) { S.joinCode = null; history.replaceState(null, "", location.pathname + location.hash); }
   // Arriving from an emailed voting link: open that vote.
@@ -193,14 +197,19 @@ function logOpen() {
   api.security.log("app_open", { app: isStandalone(), screen: `${screen.width}x${screen.height}`, tz: Intl.DateTimeFormat().resolvedOptions().timeZone || "" });
 }
 
+const HOME_CACHE = "homeCache";
+function saveHomeCache() {
+  if (DEMO || viewAs() || !S.session) return;
+  try { localStorage.setItem(HOME_CACHE, JSON.stringify({ uid: S.session.user?.id, at: Date.now(), html: app.innerHTML })); } catch {}
+}
 async function loadMe() {
   try {
     S.me = await api.me();
     if (S.me?.active) {
-      (await api.directoryNames()).forEach(n => S.names.set(n.id, n));
+      const [names, officer] = await Promise.all([api.directoryNames(), api.security.isOfficer().catch(() => false)]);
+      names.forEach(n => S.names.set(n.id, n)); S.secOfficer = officer;
       await loadPhotos();
       resubscribePush();
-      S.secOfficer = await api.security.isOfficer();
       logOpen();
     }
   } catch (e) { console.error(e); S.me = null; }
@@ -208,14 +217,17 @@ async function loadMe() {
 
 async function refreshCounts() {
   try {
-    const polls = await api.polls.list();
+    const B = isBoard();
+    const [polls, surveys, bargain, threads, bchat, mod] = await Promise.all([api.polls.list(), api.surveys.list().catch(() => []),
+      B ? api.bargain.pendingCount().catch(() => 0) : 0, B ? api.threads.list().catch(() => []) : null,
+      B ? api.boardChat.unread().catch(() => 0) : 0, isAdmin() ? api.posts.pending().catch(() => []) : null]);
     S.counts.votes = polls.filter(p => p.status === "open" && !p.my_receipt).length;
-    S.counts.surveys = (await api.surveys.list().catch(() => [])).filter(x => surveyOpen(x) && !x.taken).length;
-    S.counts.bargain = isBoard() ? await api.bargain.pendingCount().catch(() => 0) : 0;
-    if (isBoard()) S.counts.board = (await api.threads.list()).filter(t => t.awaiting_board && t.status === "open").length;
-    S.counts.bchat = isBoard() ? await api.boardChat.unread().catch(() => 0) : 0;
+    S.counts.surveys = surveys.filter(x => surveyOpen(x) && !x.taken).length;
+    S.counts.bargain = bargain;
+    if (threads) S.counts.board = threads.filter(t => t.awaiting_board && t.status === "open").length;
+    S.counts.bchat = bchat;
     const bc = $("#bchatPip"); if (bc) { bc.textContent = S.counts.bchat || ""; bc.hidden = !S.counts.bchat; }
-    if (isAdmin()) S.counts.mod = (await api.posts.pending()).length;
+    if (mod) S.counts.mod = mod.length;
     paintTabs();
   } catch {}
 }
@@ -235,7 +247,7 @@ function viewAsDialog() {
   const v = viewAs() || "admin";
   modal(html`<h2>View the app as…</h2>
     <p class="small muted">See exactly which screens and buttons a member or board member gets. Your account doesn't change, and you can switch back any time from the bar at the top.</p>
-    <div class="card list" style="margin:0">${[["member", "Member", "Votes, messages, documents, peer support, guides"], ["board", "Board member", "Adds the Board only section, Discipline, invites, Ask the Contract"], ["admin", "Administrator (you)", "Everything, including the Admin panel"]].map(([r, t, d]) => html`<button type="button" class="item" data-va="${r}"><div class="grow"><b>${t}</b><div class="small muted">${d}</div></div>${v === r ? html`<span class="badge b-open">Current</span>` : ""}</button>`)}</div>
+    <div class="card list" style="margin:0">${[["member", "Member", "Votes, messages, documents, peer support, guides"], ["board", "Board member", "Adds the Board only section, Discipline, invites"], ["admin", "Administrator (you)", "Everything, including the Admin panel"]].map(([r, t, d]) => html`<button type="button" class="item" data-va="${r}"><div class="grow"><b>${t}</b><div class="small muted">${d}</div></div>${v === r ? html`<span class="badge b-open">Current</span>` : ""}</button>`)}</div>
     <p class="hint" style="margin-top:10px">Preview changes only what you see. Anything you actually do, like casting a ballot or sending a message, still counts as you.</p>
     <button class="btn btn-ghost btn-block" style="margin-top:10px" data-close>Cancel</button>`,
     (md, close) => $$("[data-va]", md).forEach(b => b.onclick = () => { close(); setViewAs(b.dataset.va); }));
@@ -260,7 +272,7 @@ const ROUTES = [
   [/^#\/admin$/, () => viewAdmin()], [/^#\/admin\/members$/, () => viewAdminMembers()], [/^#\/admin\/alerts$/, () => viewAlerts()], [/^#\/setup$/, () => viewSetup()], [/^#\/bvotes$/, () => viewBoardVotes()], [/^#\/bvotes\/new$/, () => viewBoardVoteNew()], [/^#\/bvotes\/([\w-]+)$/, m => viewBoardVote(m[1])], [/^#\/decisions$/, () => viewDecisions()], [/^#\/admin\/invites$/, () => viewAdminInvites()],
   [/^#\/admin\/moderation$/, () => viewModeration()], [/^#\/admin\/audit$/, () => viewAudit()], [/^#\/admin\/push$/, () => viewPushSetup()],
   [/^#\/security$/, () => viewSecurity()], [/^#\/boardchat$/, () => viewBoardChat()], [/^#\/boardchat\/new$/, () => viewBoardChat(true)], [/^#\/boardchat\/([0-9a-z-]+)$/, m => viewBoardTopic(m[1])],
-  [/^#\/events$/, () => viewEvents()], [/^#\/resources$/, () => viewResources()], [/^#\/guides$/, () => viewGuides()], [/^#\/guides\/([^/]+)$/, m => viewGuide(m[1])], [/^#\/library\/(CBA|HR|Bylaws|Seniority|KCSO)$/, m => viewLibrary(m[1])], [/^#\/library\/(CBA|HR|Bylaws|KCSO)\/g\/(.+)$/, m => viewLibGroup(m[1], decodeURIComponent(m[2]))], [/^#\/reps$/, () => viewReps()], [/^#\/admin\/requests$/, () => viewInviteRequests()],
+  [/^#\/events$/, () => viewEvents()], [/^#\/guides$/, () => viewGuides()], [/^#\/guides\/([^/]+)$/, m => viewGuide(m[1])], [/^#\/library\/(CBA|HR|Bylaws|Seniority|KCSO)$/, m => viewLibrary(m[1])], [/^#\/library\/(CBA|HR|Bylaws|KCSO)\/g\/(.+)$/, m => viewLibGroup(m[1], decodeURIComponent(m[2]))], [/^#\/reps$/, () => viewReps()], [/^#\/admin\/requests$/, () => viewInviteRequests()],
   [/^#\/discipline$/, () => viewDiscipline()], [/^#\/discipline\/new$/, () => viewCaseForm(null)],
   [/^#\/discipline\/([^/]+)\/edit$/, m => viewCaseForm(m[1])], [/^#\/discipline\/([^/]+)$/, m => viewCase(m[1])]
 ];
@@ -293,6 +305,7 @@ async function render() {
   $("#backBtn")?.addEventListener("click", () => history.length > 1 ? history.back() : (location.hash = "#/home"));
   const main = $("#view"); main.innerHTML = rend(v.body); v.mount && v.mount(main);
   window.scrollTo(0, 0);
+  if (/^#\/home$|^#?\/?$/.test(h)) saveHomeCache();
   refreshCounts();
 }
 function paintTabs() {
@@ -482,23 +495,28 @@ function renderInactive() {
 //  HOME
 // =====================================================================
 async function viewHome() {
-  const [anns, polls, events, threads, reqs, pending] = await Promise.all([api.announcements.list(), api.polls.list(), api.events.list().then(l => l.filter(e => e.audience !== "board" || isBoard())).catch(() => []),
-    isBoard() ? api.threads.list().catch(() => []) : [], isBoard() ? api.inviteRequests.list().catch(() => []) : [], isAdmin() ? api.posts.pending().catch(() => []) : []]);
-  const [iaAsks, iaMine, iaSoon] = isBoard() ? await Promise.all([api.discipline.myRequests().catch(() => []), api.discipline.myUncovered().catch(() => []), api.discipline.upcoming().catch(() => [])]) : [[], [], []];
+  // Everything Home needs is requested at the same time, so a slow cell signal costs one wait, not eight in a row.
+  const B = isBoard(), none = () => [];
+  const seenKey = "joinedSeen:" + S.me.id, seenAt = +localStorage.getItem(seenKey) || 0;
+  const [anns, polls, events, threads, reqs, pending, iaAsks, iaMine, iaSoon, cases, chatAll, members, bargainWaiting, bdaysAll, bvAll, bvMine, pst] = await Promise.all([
+    api.announcements.list(), api.polls.list(), api.events.list().then(l => l.filter(e => e.audience !== "board" || B)).catch(none),
+    B ? api.threads.list().catch(none) : [], B ? api.inviteRequests.list().catch(none) : [], isAdmin() ? api.posts.pending().catch(none) : [],
+    B ? api.discipline.myRequests().catch(none) : [], B ? api.discipline.myUncovered().catch(none) : [], B ? api.discipline.upcoming().catch(none) : [],
+    B ? api.discipline.list().catch(none) : [], B ? api.boardChat.recent(4).catch(none) : [], isAdmin() ? api.admin.members().catch(none) : [],
+    B ? api.bargain.pendingCount().catch(() => 0) : 0, B ? api.birthdaysToday().catch(none) : [],
+    B ? api.bvotes.list().catch(none) : [], B ? api.bvotes.myBallots().catch(none) : [],
+    viewAs() ? "on" : pushState().catch(() => "unsupported")]);
   const myIA = iaSoon.filter(c => c.rep_id === S.me.id && new Date(c.interview_at) >= new Date(Date.now() - 2 * 36e5));
-  const openCases = isBoard() ? (await api.discipline.list().catch(() => [])).filter(c => c.status === "open" && !previewHidesCase(c)).length : 0;
-  const chat = isBoard() ? (await api.boardChat.recent(4).catch(() => [])).filter(t => t.audience !== "exec" || isExec()).slice(0, 3) : [];
+  const openCases = cases.filter(c => c.status === "open" && !previewHidesCase(c)).length;
+  const chat = chatAll.filter(t => t.audience !== "exec" || isExec()).slice(0, 3);
   const chatUnread = t => t.message_count > 0 && t.last_message_by !== S.me.id && (!t.read_at || t.last_activity_at > t.read_at);
   const chatNew = chat.filter(chatUnread).length;
-  const seenKey = "joinedSeen:" + S.me.id, seenAt = +localStorage.getItem(seenKey) || 0;
-  const joined = isAdmin() ? (await api.admin.members().catch(() => [])).filter(m => m.id !== S.me.id && m.created_at && Date.now() - new Date(m.created_at) < 7 * 864e5 && new Date(m.created_at) > seenAt) : [];
+  const joined = members.filter(m => m.id !== S.me.id && m.created_at && Date.now() - new Date(m.created_at) < 7 * 864e5 && new Date(m.created_at) > seenAt);
   const iaNobody = iaMine.filter(c => !(c.ia_rep_requests || []).some(r => r.response === "pending"));
   const nextEvent = events.find(e => new Date(e.ends_at || e.starts_at) >= new Date(Date.now() - 36e5));
   const needs = threads.filter(t => t.awaiting_board && t.status === "open");
   const reqWaiting = reqs.filter(r => r.status === "pending");
-  const bargainWaiting = isBoard() ? await api.bargain.pendingCount().catch(() => 0) : 0;
-  const bdays = isBoard() ? (await api.birthdaysToday().catch(() => [])).filter(b => b.id !== S.me.id) : [];
-  const [bvAll, bvMine] = isBoard() ? await Promise.all([api.bvotes.list().catch(() => []), api.bvotes.myBallots().catch(() => [])]) : [[], []];
+  const bdays = bdaysAll.filter(b => b.id !== S.me.id);
   const bvToVote = bvAll.filter(v => v.status === "open" && !bvMine.some(b => b.vote_id === v.id));
   const needCount = needs.length + reqWaiting.length + pending.length + iaAsks.length + iaNobody.length + bargainWaiting + bvToVote.length;
   const waiting = polls.filter(p => p.status === "open" && !p.my_receipt);
@@ -506,7 +524,6 @@ async function viewHome() {
   const greet = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
   const showInstall = !isStandalone() && !localStorage.getItem("hideInstall");
   // Shown on Home every time until notifications are on for this phone (no "don't show again").
-  const pst = viewAs() ? "on" : await pushState().catch(() => "unsupported");
   const pushOff = ["off", "blocked", "install-first"].includes(pst);
   return {
     body: html`
@@ -1255,171 +1272,14 @@ async function viewPost(id) {
 // =====================================================================
 //  ASK THE CONTRACT (AI answers from CBA, HR Manual, KCSO policy, By-Laws, seniority lists)
 // =====================================================================
-const askSeg = on => html`<div class="seg"><button data-go="#/ask" class="${on === "ask" ? "on" : ""}">📘 Ask the contract</button><button data-go="#/board" class="${on === "board" ? "on" : ""}">💬 Message the board</button></div>`;
 const bindSeg = root => $$("[data-go]", root).forEach(b => b.onclick = () => location.hash = b.dataset.go);
 const SRC_LABEL = { CBA: "Contract", HR: "County HR Manual", KCSO: "KCSO Policy", Bylaws: "Union By-Laws", Seniority: "Seniority list" };
 const SOURCES = Object.keys(SRC_LABEL);
 const docTotal = (c) => SOURCES.reduce((n, k) => n + (c[k] || 0), 0);
 // Safe mini-Markdown for answers: escape first, then format.
-function mdSafe(src) {
-  const lines = esc(src || "").replace(/\r/g, "").split("\n");
-  let out = "", list = false, para = [];
-  const inl = s => s.replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/(^|[^*])\*([^*\n]+)\*/g, "$1<i>$2</i>");
-  const fp = () => { if (para.length) { out += "<p>" + inl(para.join(" ")) + "</p>"; para = []; } };
-  const cl = () => { if (list) { out += "</ul>"; list = false; } };
-  for (const l of lines) {
-    let m;
-    if ((m = l.match(/^#{1,4}\s+(.*)$/))) { fp(); cl(); out += `<h3 class="ans-h">${inl(m[1])}</h3>`; continue; }
-    if ((m = l.match(/^\s*(?:[-*+]|\d+[.)])\s+(.*)$/))) { fp(); if (!list) { out += "<ul>"; list = true; } out += "<li>" + inl(m[1]) + "</li>"; continue; }
-    if ((m = l.match(/^\s*&gt;\s?(.*)$/))) { fp(); cl(); out += "<blockquote>" + inl(m[1]) + "</blockquote>"; continue; }
-    if (!l.trim()) { fp(); cl(); continue; }
-    if (list && /^\s{2,}/.test(l)) { out = out.replace(/<\/li>$/, " " + inl(l.trim()) + "</li>"); continue; }
-    cl(); para.push(l.trim());
-  }
-  fp(); cl(); return raw(out);
-}
-const shortAnswer = a => { const m = (a || "").match(/##\s*Short answer[^\n]*\n([\s\S]*?)(\n##\s|$)/i); return (m ? m[1] : a || "").trim().slice(0, 800); };
 
-S.ask = null; // { thread_id, turns: [{ q, answer, sources, quotes }] }
-let askBusy = false;
-const EXAMPLES = ["Can I have a Union Rep at an Internal Affairs interview?", "How is overtime offered and who gets it first?", "How many funeral leave days do I get?", "What are the rules for off-duty secondary employment?", "Where am I on the seniority list?", "How are union officers elected under the By-Laws?"];
-
-function answerBlock(t, i) {
-  const q = t.quotes || { total: t.quotes_total || 0, ok: t.quotes_ok || 0, bad: [] };
-  return html`<div class="turnq"><span class="small muted">${i ? "Follow-up" : "Your question"}</span><div>${t.q}</div></div>
-    <div class="card answer">${mdSafe(t.answer)}
-      ${q.total ? html`<p class="small ${q.ok === q.total ? "qok" : "qbad"}">${q.ok === q.total ? html`${I.check} All ${q.total} quoted passage${q.total > 1 ? "s were" : " was"} checked word for word against the documents.` : `⚠ ${q.total - q.ok} of ${q.total} quoted passages could not be found word for word. Check the section before relying on it.`}</p>` : ""}
-      ${(t.sources || []).length ? html`<div class="small muted" style="margin:10px 0 6px;font-weight:700">SOURCES · tap to read</div><div class="chips">${t.sources.map(s => html`<button class="chip" data-sec="${s.citation}"><span class="srcdot s-${s.source}"></span>${s.citation}<span class="muted small"> · ${s.title}</span></button>`)}</div>` : ""}
-    </div>`;
-}
-
-async function viewAsk(threadId) {
-  if (!isBoard()) return {
-    title: "Ask the contract", back: true,
-    body: html`<div class="card"><h2>Board members only</h2><p class="small muted">Contract search is limited to the board because each answer has a cost. Have a question about the contract, County HR policy, Sheriff's Office policy, the By-Laws or seniority? Send it to the board and a board member will look it up for you.</p>
-      <a class="btn btn-primary btn-block" href="#/board">💬 Message the board</a></div>`,
-  };
-  const [counts, mine] = await Promise.all([api.ask.counts().catch(() => ({})), api.ask.mine().catch(() => [])]);
-  const ready = docTotal(counts) > 0;
-  if (threadId && (!S.ask || S.ask.thread_id !== threadId)) {
-    const rows = await api.ask.thread(threadId);
-    S.ask = rows.length ? { thread_id: threadId, turns: rows.map(r => ({ q: r.question, answer: r.answer, sources: r.sources, quotes_total: r.quotes_total, quotes_ok: r.quotes_ok })) } : null;
-  }
-  const threads = []; const seen = new Set();
-  mine.slice().reverse().forEach(r => { if (!seen.has(r.thread_id)) { seen.add(r.thread_id); threads.push(r); } });
-  threads.reverse();
-  const T = S.ask;
-  return {
-    title: T ? "Ask the contract" : undefined, back: !!threadId,
-    body: html`${askSeg("ask")}
-      ${!ready ? html`<div class="card"><h2>Coming soon</h2><p class="muted">Ask the Contract hasn't been set up yet. For now, please use <a href="#/board">Message the board</a>.</p>${isAdmin() ? html`<a class="btn btn-primary btn-block" href="#/admin/ask">Set it up</a>` : ""}</div>` : html`
-      ${T ? "" : html`<a class="card tap free-search" href="#/docs"><div class="row"><div class="icon-bubble">🔎</div><div class="grow"><b>Just need the wording? Search the documents</b><div class="small muted">Free and instant. Use the AI below when you need it explained.</div></div>${I.chev}</div></a>`}
-      ${T ? "" : html`<div class="card"><div class="row"><div class="icon-bubble">📘</div><div class="grow"><b>Ask about your contract and policies</b>
-        <div class="small muted">Get a plain-English answer from the <b>FOPLC contract</b>, the <b>Kent County HR Manual</b>, <b>KCSO Policy &amp; Procedure</b>, the <b>union By-Laws</b> and the <b>seniority lists</b>, with the exact language quoted.</div></div></div>
-        <div class="note small" style="margin-top:12px">🔒 <b>Board members and admins only.</b> Each answer has a small cost, so this tool is limited to the board. Other board members can see the questions asked here, with names. Use it to research questions members bring you.</div></div>`}
-      ${T ? T.turns.map(answerBlock) : ""}
-      ${T ? html`<div class="disclaimer small">Answers are written by AI from the documents and can be wrong or incomplete. Always read the cited section. This is not legal advice. <b>For discipline, an IA interview, an injury or a grievance deadline, contact a steward or board member right away.</b></div>
-        <div class="btn-row" style="margin:12px 0"><button class="btn btn-sm btn-gold" id="toBoard">💬 Send this to the board</button><button class="btn btn-sm btn-ghost" id="newQ">New question</button></div>` : ""}
-      <form class="card" id="af">
-        <label for="aq" style="margin-top:0">${T ? "Ask a follow-up" : "Your question"}</label>
-        <textarea id="aq" maxlength="2000" required placeholder="${T ? "e.g. What if it happens on my day off?" : "e.g. Can I have a Union Rep at an Internal Affairs interview?"}"></textarea>
-        ${T ? "" : html`<div class="chips" style="margin-top:8px">${EXAMPLES.map(x => html`<button type="button" class="chip" data-ex="${x}">${x}</button>`)}</div>`}
-        <div id="amsg"></div>
-        <button class="btn btn-primary btn-block" style="margin-top:12px" id="askBtn">Ask</button>
-      </form>
-      ${!T && threads.length ? html`<div class="section-title"><h2>Your recent questions</h2></div><div class="card list">${threads.slice(0, 15).map(r => html`<a class="item" href="#/ask/t/${r.thread_id}"><div class="grow"><div class="clamp2">${r.question}</div><div class="small muted">${ago(r.created_at)}</div></div>${I.chev}</a>`)}</div>` : ""}
-      ${isBoard() ? html`<a class="card tap" href="#/ask/log"><b>See all questions the board has asked →</b></a>` : ""}`}`,
-    mount(root) {
-      bindSeg(root);
-      $$("[data-ex]", root).forEach(b => b.onclick = () => { $("#aq", root).value = b.dataset.ex; $("#aq", root).focus(); });
-      $$("[data-sec]", root).forEach(b => b.onclick = () => openSection(b.dataset.sec));
-      $("#newQ", root)?.addEventListener("click", () => { S.ask = null; location.hash = "#/ask"; render(); });
-      $("#toBoard", root)?.addEventListener("click", () => sendAskToBoard(T));
-      const f = $("#af", root); if (!f) return;
-      f.onsubmit = async e => {
-        e.preventDefault(); if (askBusy) return;
-        const q = $("#aq", root).value.trim(); if (q.length < 5) return toast("Please type a full question.");
-        askBusy = true; const btn = $("#askBtn", root); btn.disabled = true;
-        btn.innerHTML = rend(html`<span class="spin-sm"></span> Reading the documents…`);
-        $("#amsg", root).innerHTML = rend(html`<p class="hint">This usually takes 20 to 60 seconds. You can keep this screen open.</p>`);
-        try {
-          const hist = (T?.turns || []).slice(-3).map(t => ({ q: t.q, a: t.answer }));
-          const r = await api.ask.ask(q, T?.thread_id, hist);
-          S.ask = { thread_id: r.thread_id, turns: [...(T?.turns || []), { q, answer: r.answer, sources: r.sources, quotes: r.quotes }] };
-          askBusy = false;
-          if (location.hash !== "#/ask/t/" + r.thread_id) location.hash = "#/ask/t/" + r.thread_id; else render();
-          if (r.remaining != null && r.remaining <= 3) toast(`${r.remaining} question${r.remaining === 1 ? "" : "s"} left today`);
-        } catch (err) {
-          askBusy = false; btn.disabled = false; btn.textContent = "Ask";
-          $("#amsg", root).innerHTML = rend(html`<div class="err">${err.message}</div>${err.limit_reached ? "" : ""}<button type="button" class="btn btn-sm btn-ghost" id="kw">Show matching sections instead</button>`);
-          $("#kw", root).onclick = async () => {
-            const hits = await api.ask.search(q);
-            $("#amsg", root).innerHTML = rend(html`<div class="small muted" style="margin:10px 0 6px;font-weight:700">MATCHING SECTIONS</div><div class="chips">${hits.map(h => html`<button type="button" class="chip" data-sec="${h.citation.replace(/ \(part \d+\/\d+\)$/, "")}">${h.citation.replace(/ \(part \d+\/\d+\)$/, "")}<span class="muted small"> · ${h.title}</span></button>`)}</div>`);
-            $$("[data-sec]", root).forEach(b => b.onclick = () => openSection(b.dataset.sec));
-          };
-        }
-      };
-    }
-  };
-}
-
-async function openSection(citation) {
-  const close = modal(html`<h2>${citation}</h2><div class="spinner"></div>`);
-  try {
-    const parts = await api.ask.section(citation);
-    close();
-    modal(html`<h2>${citation}</h2>${parts[0]?.title ? html`<p class="muted" style="margin-top:-4px">${parts[0].title}${parts[0].page ? ` · page ${parts[0].page}` : ""}</p>` : ""}
-      <div class="sectext">${parts.map(p => p.body).join("\n\n")}</div>
-      <button class="btn btn-ghost btn-block" style="margin-top:14px" data-close>Close</button>`);
-  } catch (e) { close(); toast(e.message); }
-}
-
-function sendAskToBoard(T) {
-  const last = T.turns[T.turns.length - 1];
-  const first = T.turns[0].q;
-  const body = `I asked Ask the Contract: "${last.q}"\n\nIt said:\n${shortAnswer(last.answer).replace(/\*\*/g, "")}\n\nSources: ${(last.sources || []).map(s => s.citation).join("; ") || "none"}\n\nMy question for the board: `;
-  modal(html`<h2>Send to the board</h2><p class="small muted">Only board members will see this conversation.</p><form id="f">
-      <label for="s">Subject</label><input id="s" maxlength="200" required value="${first.slice(0, 120)}">
-      <label for="b">Message</label><textarea id="b" required style="min-height:200px">${body}</textarea>
-      <div class="btn-row" style="margin-top:12px"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary">Send</button></div></form>`,
-    (m, close) => {
-      const ta = $("#b", m); setTimeout(() => { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }, 60);
-      $("#f", m).onsubmit = async e => {
-        e.preventDefault();
-        const id = await busy(e.submitter, () => api.threads.create($("#s", m).value.trim(), $("#b", m).value.trim()));
-        api.push.notify("board_message", id); close(); toast("Sent to the board"); location.hash = "#/board/" + id;
-      };
-    });
-}
 
 let askLogQuery = "";
-async function viewAskLog() {
-  if (!isBoard()) return { title: "Questions asked", back: true, body: html`<div class="err">Board members only.</div>` };
-  const rows = await api.ask.all();
-  const q = askLogQuery.toLowerCase();
-  const list = rows.filter(r => !q || (nameOf(r.user_id) + " " + r.question).toLowerCase().includes(q));
-  const week = rows.filter(r => Date.now() - new Date(r.created_at) < 7 * 864e5).length;
-  return {
-    title: "Questions asked", back: true,
-    body: html`<p class="small muted">Every question board members asked <b>Ask the Contract</b>, with names. Recurring topics can point to issues worth raising with management.</p>
-      <div class="card row"><div class="grow"><b>${week}</b> questions in the last 7 days · <b>${rows.length}</b> total</div></div>
-      <input id="lq" type="search" placeholder="Search questions or names…" value="${askLogQuery}">
-      <div class="card list" style="margin-top:12px">${list.slice(0, 300).map(r => html`<button class="item" data-id="${r.id}"><div class="grow"><div class="clamp2"><b>${r.question}</b></div>
-        <div class="small muted">${nameOf(r.user_id)} · ${fmtDate(r.created_at)}${r.quotes_total && r.quotes_ok < r.quotes_total ? " · ⚠ quote check" : ""}</div></div>${I.chev}</button>`)}</div>
-      ${list.length ? "" : html`<div class="empty">No questions yet.</div>`}`,
-    mount(root) {
-      const i = $("#lq", root); i.oninput = () => { askLogQuery = i.value; clearTimeout(i._t); i._t = setTimeout(() => render().then(() => { const n = $("#lq"); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }), 350); };
-      $$("[data-id]", root).forEach(b => b.onclick = () => {
-        const r = rows.find(x => x.id === b.dataset.id);
-        modal(html`<p class="small muted">${nameOf(r.user_id)} · ${fmtDate(r.created_at)}</p><h2>${r.question}</h2><div class="answer">${mdSafe(r.answer || "")}</div>
-          ${(r.sources || []).length ? html`<div class="chips" style="margin-top:8px">${r.sources.map(s => html`<button class="chip" data-sec="${s.citation}">${s.citation}</button>`)}</div>` : ""}
-          <button class="btn btn-ghost btn-block" style="margin-top:14px" data-close>Close</button>`,
-          m => $$("[data-sec]", m).forEach(c => c.onclick = () => openSection(c.dataset.sec)));
-      });
-    }
-  };
-}
-
 async function viewAskSetup() {
   if (!isAdmin()) return adminOnly("Documents");
   const [counts, settings] = await Promise.all([api.ask.counts(), api.ask.settings()]);
@@ -2012,22 +1872,6 @@ async function viewEvents() {
 
 const telHref = p => "tel:" + String(p || "").replace(/[^\d+]/g, "");
 const smsHref = p => "sms:" + String(p || "").replace(/[^\d+]/g, "");
-function resourceForm(r = {}, cats = []) {
-  modal(html`<h2>${r.id ? "Edit resource" : "Add a resource"}</h2><form id="f">
-    <label for="rc">Category</label><input id="rc" list="rcl" required value="${r.category || ""}" placeholder="e.g. Crisis & wellness, Legal, Benefits"><datalist id="rcl">${cats.map(c => html`<option value="${c}">`)}</datalist>
-    <label for="rn">Name</label><input id="rn" required maxlength="200" value="${r.name || ""}" placeholder="e.g. Employee Assistance Program">
-    <label for="rp">Phone</label><input id="rp" type="tel" value="${r.phone || ""}">
-    <label for="ru">Website link <span class="muted">(optional)</span></label><input id="ru" inputmode="url" autocapitalize="off" value="${r.url || ""}" placeholder="https://">
-    <label for="rt">Note</label><input id="rt" maxlength="300" value="${r.note || ""}" placeholder="e.g. Free and confidential, 24/7">
-    <label for="ro">Order within category (1 = top)</label><input id="ro" type="number" value="${r.sort_order ?? 100}">
-    <div class="btn-row" style="margin-top:12px"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary">Save</button></div></form>`,
-  (m, close) => $("#f", m).onsubmit = async ev => {
-    ev.preventDefault();
-    let url = $("#ru", m).value.trim(); if (url && !/^(https?:|mailto:|tel:)/i.test(url)) url = "https://" + url;
-    await busy(ev.submitter, () => api.resources.save({ id: r.id, category: $("#rc", m).value.trim(), name: $("#rn", m).value.trim(), phone: $("#rp", m).value.trim() || null, url: url || null, note: $("#rt", m).value.trim() || null, sort_order: +$("#ro", m).value || 100 }));
-    close(); toast("Saved"); render();
-  });
-}
 // ---------- WHAT DO I DO NOW? ----------
 // Guide text uses a tiny format: "## Heading", "> Important", "1. Step", "- Bullet", "**bold**",
 // and a "say this" card: "!!# Card heading" followed by "!! Statement" lines.
@@ -2070,10 +1914,10 @@ async function newBoardMessage(subject = "") {
         });
 }
 async function viewGuides() {
-  const list = await api.guides.list();
+  const list = (await api.guides.list()).filter(g => g.audience !== "board" || isBoard());
   return {
     title: "What do I do now?", back: true,
-    body: html`${list.length ? html`<div class="card list">${list.map(g => html`<a class="item" href="#/guides/${g.id}"><div class="icon-bubble" style="font-size:20px">${g.icon || "📘"}</div><div class="grow"><b>${g.title}</b></div>${I.chev}</a>`)}</div>`
+    body: html`${list.length ? html`<div class="card list">${list.map(g => html`<a class="item" href="#/guides/${g.id}"><div class="icon-bubble" style="font-size:20px">${g.icon || "📘"}</div><div class="grow"><b>${g.title}</b>${g.audience === "board" ? html` <span class="badge b-closed">🔒 Board only</span>` : ""}</div>${I.chev}</a>`)}</div>`
         : html`<div class="empty">No guides yet.</div>`}
       ${isBoard() ? html`<button class="btn btn-primary btn-block" id="addG" style="margin-top:12px">+ Add a guide</button>` : ""}`,
     mount(root) { $("#addG", root)?.addEventListener("click", () => guideForm({})); }
@@ -2081,7 +1925,7 @@ async function viewGuides() {
 }
 async function viewGuide(id) {
   const g = await api.guides.get(id);
-  if (!g) return { title: "What do I do now?", back: true, body: html`<div class="empty">Guide not found.</div>` };
+  if (!g || (g.audience === "board" && !isBoard())) return { title: "What do I do now?", back: true, body: html`<div class="empty">Guide not found.</div>` };
   return {
     title: g.title, back: true,
     body: html`${isBoard() ? "" : html`<button class="btn btn-gold btn-block ask-board-btn" id="askB">${I.board} Ask the board a question</button>`}
@@ -2106,10 +1950,11 @@ function guideForm(g) {
       <label for="gb">Guide text</label><textarea id="gb" style="min-height:300px;font-family:ui-monospace,Menlo,monospace;font-size:13px">${g.body || ""}</textarea>
       <p class="hint">Formatting: start a line with <b>##</b> for a heading, <b>&gt;</b> for an important box, <b>1.</b> for numbered steps, <b>-</b> for bullets. Put <b>**two stars**</b> around bold words. For a dark "say this" box, start with <b>!!#</b> and a heading, then <b>!!</b> before each line to say.</p>
       <label for="go">Order in the list (1 = top)</label><input id="go" type="number" min="1" value="${g.sort_order || 100}">
+      <label class="check"><input type="checkbox" id="gaud" ${g.audience === "board" ? "checked" : ""}> Board members only (members won't see this guide)</label>
       <div class="btn-row" style="margin-top:12px"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary">Save</button></div></form>`,
     (m, close) => $("#gf", m).onsubmit = async e => {
       e.preventDefault();
-      const id = await busy(e.submitter, () => api.guides.save({ id: g.id, title: $("#gt", m).value.trim(), summary: $("#gs", m).value.trim(), icon: $("#gi", m).value.trim(), body: $("#gb", m).value, sort_order: $("#go", m).value }));
+      const id = await busy(e.submitter, () => api.guides.save({ id: g.id, title: $("#gt", m).value.trim(), summary: $("#gs", m).value.trim(), icon: $("#gi", m).value.trim(), body: $("#gb", m).value, sort_order: $("#go", m).value, audience: $("#gaud", m).checked ? "board" : "all" }));
       close(); toast("Guide saved"); if (location.hash === "#/guides/" + id) render(); else location.hash = "#/guides/" + id;
     });
 }
@@ -2418,26 +2263,6 @@ async function viewLibGroup(src, key) {
     }
   };
 }
-async function viewResources() {
-  const list = await api.resources.list();
-  const cats = [...new Set(list.map(r => r.category))];
-  return {
-    title: "Resources", back: true,
-    body: html`<div class="card callout" style="padding:14px"><b>In crisis right now?</b> Call or text <a href="tel:988" style="color:var(--gold)"><b>988</b></a> any time, or 911 for an emergency.</div>
-      ${isBoard() ? html`<button class="btn btn-primary btn-block" id="addR">+ Add a resource</button>` : ""}
-      ${list.length ? cats.map(c => html`<div class="section-title"><h2>${c}</h2></div><div class="card list">${list.filter(r => r.category === c).map(r => html`<div class="item" style="flex-wrap:wrap">
-          <div class="grow"><b>${r.name}</b>${r.note ? html`<div class="small muted">${r.note}</div>` : ""}</div>
-          <div class="btn-row">${r.phone ? html`<a class="btn btn-sm btn-primary" href="${telHref(r.phone)}">${I.phone} ${r.phone}</a>` : ""}${r.url ? html`<a class="btn btn-sm btn-ghost" href="${r.url}" target="_blank" rel="noopener noreferrer">Open link</a>` : ""}
-            ${isBoard() ? html`<button class="btn btn-sm btn-ghost" data-edit="${r.id}">Edit</button><button class="btn btn-sm btn-danger" data-del="${r.id}">Delete</button>` : ""}</div></div>`)}</div>`)
-        : html`<div class="empty">No resources yet.${isBoard() ? html`<br><span class="small">Ideas: Employee Assistance Program, peer support, critical incident line, FOP Legal Defense Plan, MERS / retirement, health benefits, County HR.</span>` : ""}</div>`}`,
-    mount(root) {
-      $("#addR", root)?.addEventListener("click", () => resourceForm({}, cats));
-      $$("[data-edit]", root).forEach(b => b.onclick = () => resourceForm(list.find(r => String(r.id) === b.dataset.edit), cats));
-      $$("[data-del]", root).forEach(b => b.onclick = async () => { const r = list.find(x => String(x.id) === b.dataset.del); if (await confirmBox("Delete this resource?", r.name, "Delete", true)) { await api.resources.remove(r.id); render(); } });
-    }
-  };
-}
-
 async function shrinkPhoto(file) {
   const img = await new Promise((ok, bad) => { const im = new Image(); im.onload = () => ok(im); im.onerror = () => bad(new Error("That file isn't a photo the app can read.")); im.src = URL.createObjectURL(file); });
   const side = Math.min(img.width, img.height), c = document.createElement("canvas"); c.width = c.height = 360;
@@ -2999,6 +2824,78 @@ function secCsv(rows, who) {
   const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
   a.download = `security-activity-${new Date().toISOString().slice(0, 10)}.csv`; a.click();
 }
+// ---- Monthly backup to Google Drive (security officer only) ----
+function backupScript(key) {
+  return `// KCSO FOPLC Member Hub: monthly backup to Google Drive.
+// Keep this script private. The backup key below opens the union's records.
+const URL = ${JSON.stringify(C.supabaseUrl + "/rest/v1/rpc/backup_export")};
+const ANON = ${JSON.stringify(C.supabaseAnonKey)};
+const KEY = ${JSON.stringify(key)};
+const FOLDER = "FOPLC Member Hub backups";
+const ORDER = ["Members", "IA cases", "IA notes", "IA history", "Board votes", "Board ballots", "Member votes"];
+
+// Run this once. It backs up now, then on the 1st of every month.
+function setup() {
+  ScriptApp.getProjectTriggers().forEach(t => ScriptApp.deleteTrigger(t));
+  ScriptApp.newTrigger("runBackup").timeBased().onMonthDay(1).atHour(6).create();
+  runBackup();
+}
+
+function runBackup() {
+  const res = UrlFetchApp.fetch(URL, { method: "post", contentType: "application/json", muteHttpExceptions: true,
+    headers: { apikey: ANON, Authorization: "Bearer " + ANON }, payload: JSON.stringify({ p_key: KEY }) });
+  if (res.getResponseCode() !== 200) throw new Error("Backup failed: " + res.getContentText());
+  const data = JSON.parse(res.getContentText());
+  const it = DriveApp.getFoldersByName(FOLDER);
+  const folder = it.hasNext() ? it.next() : DriveApp.createFolder(FOLDER);
+  const ss = SpreadsheetApp.create("Member Hub backup " + Utilities.formatDate(new Date(), "America/Detroit", "yyyy-MM-dd"));
+  DriveApp.getFileById(ss.getId()).moveTo(folder);
+  ORDER.forEach((name, i) => {
+    const rows = data[name] || [];
+    const sh = i === 0 ? ss.getSheets()[0].setName(name) : ss.insertSheet(name);
+    const head = rows.length ? Object.keys(rows[0]) : ["(none)"];
+    const cell = v => v === null || v === undefined ? "" : typeof v === "object" ? JSON.stringify(v) : typeof v === "string" ? v.slice(0, 49000) : v;
+    const values = [head].concat(rows.map(r => head.map(h => cell(r[h]))));
+    sh.getRange(1, 1, values.length, head.length).setValues(values);
+    sh.setFrozenRows(1); sh.getRange(1, 1, 1, head.length).setFontWeight("bold");
+  });
+}
+`;
+}
+async function mountBackupCard(box) {
+  if (!box) return;
+  let st; try { st = await api.backup.status(); } catch (e) { box.innerHTML = rend(html`<h2>Monthly Google Drive backup</h2><div class="err">${e.message}</div>`); return; }
+  box.innerHTML = rend(html`<h2>Monthly Google Drive backup</h2>
+    ${st.on ? html`<p class="small"><span class="badge b-open">On</span> Set up ${fmtDay(st.created_at)}. ${st.last_used_at ? html`Last backup <b>${fmtDate(st.last_used_at)}</b> (${st.last_rows} rows).` : html`<b>No backup has run yet.</b> Open the script in Google and run <b>setup</b>.`}</p>`
+      : html`<p class="small">On the 1st of each month, a new spreadsheet with members, IA cases (including executive-only, with notes and history), board votes with ballots, and member vote totals is saved to a private folder in your Google Drive. Dates of birth and secret-ballot choices are never included.</p>`}
+    <button type="button" class="btn ${st.on ? "btn-ghost" : "btn-primary"} btn-block" id="bkSetup">${st.on ? "Set up again (new key)" : "Set up the backup"}</button>
+    ${st.on ? html`<button type="button" class="btn btn-ghost btn-block" id="bkOff" style="margin-top:8px">Turn off backup</button>` : ""}`);
+  $("#bkSetup", box).onclick = async () => {
+    if (st.on && !await confirmBox("Make a new backup key?", "The script already in your Google Drive will stop working. You'll paste the new script in its place.", "Make a new key")) return;
+    let key; try { key = await api.backup.newKey(); } catch (e) { return toast(e.message); }
+    const code = backupScript(key);
+    modal(html`<h2>Set up the monthly backup</h2>
+      <p class="small">Do this on a computer, signed in to <b>your Google account</b>. It takes about 5 minutes, once.</p>
+      <ol class="small" style="padding-left:18px;line-height:1.5">
+        <li>Tap <b>Copy the script</b> below.</li>
+        <li>Go to <b>script.google.com</b> and click <b>New project</b>.</li>
+        <li>Clear out the sample code, paste, and click the <b>Save</b> icon. Name the project "Member Hub backup".</li>
+        <li>In the function menu at the top, pick <b>setup</b>, then click <b>Run</b>.</li>
+        <li>Google asks for permission: click <b>Review permissions</b>, choose your account, then <b>Advanced → Go to Member Hub backup</b> and <b>Allow</b>. Google shows this warning for any script you write yourself.</li>
+        <li>Check Google Drive for the folder <b>FOPLC Member Hub backups</b> with today's backup in it.</li>
+      </ol>
+      <p class="hint">After that it runs by itself on the 1st of every month at about 6 AM. If a backup ever fails, Google emails you. <b>Keep the script private:</b> anyone with it can download the backup. This key is shown only now.</p>
+      <textarea readonly rows="6" style="width:100%;font-family:monospace;font-size:11px" id="bkCode">${code}</textarea>
+      <button class="btn btn-primary btn-block" id="bkCopy" style="margin-top:8px">Copy the script</button>
+      <button class="btn btn-ghost btn-block" data-close style="margin-top:8px">Done</button>`,
+      (m) => { $("#bkCopy", m).onclick = async () => { try { await navigator.clipboard.writeText(code); toast("Script copied"); } catch { $("#bkCode", m).select(); toast("Select all and copy"); } }; });
+    mountBackupCard(box);
+  };
+  $("#bkOff", box)?.addEventListener("click", async () => {
+    if (!await confirmBox("Turn off the monthly backup?", "The script in your Google Drive will stop working. Backups already saved in Drive stay there; remove them in Drive if you no longer need them.", "Turn off", true)) return;
+    try { await api.backup.turnOff(); toast("Backup turned off"); mountBackupCard(box); } catch (e) { toast(e.message); }
+  });
+}
 async function viewSecurity() {
   if (!S.secOfficer || viewAs()) return { title: "Not found", back: true, body: html`<div class="empty">This page isn't available.</div>` };
   const d = await api.security.data(secDays);
@@ -3091,11 +2988,13 @@ async function viewSecurity() {
       <div class="seg sec-tabs" role="tablist">${tabs.map(([k, l]) => html`<button type="button" role="tab" data-tab="${k}" class="${secTab === k ? "on" : ""}" aria-selected="${secTab === k}">${l}</button>`)}</div>
       <div id="spane">${secTab === "members" ? membersTab : secTab === "activity" ? activityTab : secTab === "devices" ? devicesTab : overview}</div>
       <p class="small muted" style="margin-top:14px">Internet addresses identify a connection, not an exact place. Records are deleted after about 13 months.</p>
+      <div class="card" style="margin-top:16px" id="bkCard"><h2>Monthly Google Drive backup</h2><div class="small muted">Loading…</div></div>
       <div class="card danger-card" style="margin-top:16px"><h2>Reset all logs</h2>
         <p class="small">For clearing test activity before the app goes live. Permanently deletes the <b>audit log</b>, this <b>security monitor history</b> and every <b>IA case history</b>. No copy is kept. Members, votes, messages and IA cases themselves are not touched.</p>
         <button type="button" class="btn btn-danger btn-block" id="resetLogs">Reset all logs…</button></div>`,
     mount(root) {
       $$("[data-tab]", root).forEach(b => b.onclick = e => { e.stopPropagation(); secTab = b.dataset.tab; render(); });
+      mountBackupCard($("#bkCard", root));
       $("#resetLogs", root).onclick = () => modal(html`<h2>Reset all logs?</h2>
           <p>This permanently deletes:</p><ul class="small"><li>the audit log</li><li>sign-in, device and IP history in the Security monitor</li><li>the change history on every IA case</li></ul>
           <p><b>No copy is kept and it can't be undone.</b> Members, votes, messages, board chat and IA cases are not touched.</p>
@@ -3473,7 +3372,17 @@ function qrPng(i) {
   x.font = "22px system-ui, sans-serif"; x.fillStyle = "#444"; x.fillText(`${C.appName} · code ${i.code} · works once`, cv.width / 2, size + pad + 90);
   return cv;
 }
-function showInviteQr(i, email, phone) {
+// The QR code library is only downloaded the first time someone makes a QR code.
+let qrLoading = null;
+function loadQr() {
+  if (window.qrcode) return Promise.resolve();
+  return qrLoading ||= new Promise((ok, fail) => { const t = document.createElement("script"); t.src = "vendor/qrcode.js"; t.onload = ok; t.onerror = () => { qrLoading = null; fail(); }; document.head.appendChild(t); });
+}
+async function showInviteQr(...args) {
+  try { await loadQr(); } catch { return toast("Couldn't load the QR code. Check your connection and try again."); }
+  drawInviteQr(...args);
+}
+function drawInviteQr(i, email, phone) {
   modal(html`<h2>Scan to join</h2>
       <p class="small muted">${i.full_name ? html`<b>${i.full_name}</b> can point` : "They can point"} their phone camera at this code and tap the link. It opens "Create your account" with their invite already accepted. Works once.</p>
       <div class="qr-box">${raw(qrSvg(inviteLink(i.code)))}</div>

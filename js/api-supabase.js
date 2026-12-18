@@ -248,10 +248,10 @@ export const api = {
   },
 
   guides: {
-    async list() { return check(await sb.from("guides").select("id, slug, title, summary, icon, sort_order, updated_at").order("sort_order").order("title")); },
+    async list() { return check(await sb.from("guides").select("id, slug, title, summary, icon, sort_order, updated_at, audience").order("sort_order").order("title")); },
     async get(id) { return check(await sb.from("guides").select("*").eq("id", id).maybeSingle()); },
     async save(g) {
-      const row = { title: g.title, summary: g.summary || null, icon: g.icon || null, body: g.body || "", sort_order: Number(g.sort_order) || 100 };
+      const row = { title: g.title, summary: g.summary || null, icon: g.icon || null, body: g.body || "", sort_order: Number(g.sort_order) || 100, audience: g.audience === "board" ? "board" : "all" };
       if (g.id) { check(await sb.from("guides").update(row).eq("id", g.id)); return g.id; }
       return check(await sb.from("guides").insert(row).select("id").single()).id;
     },
@@ -312,19 +312,12 @@ export const api = {
     }
   },
 
+  backup: {
+    async status() { return check(await sb.rpc("backup_status")) || { on: false }; },
+    async newKey() { return check(await sb.rpc("backup_new_key")); },
+    async turnOff() { check(await sb.rpc("backup_turn_off")); }
+  },
   ask: {
-    async ask(question, thread_id, history) {
-      const { data, error } = await sb.functions.invoke("ask", { body: { question, thread_id, history } });
-      if (error) {
-        let msg = error.message, extra = {};
-        try { const j = await error.context.json(); msg = j.error || msg; extra = j; } catch {}
-        const e = new Error(friendly(msg)); Object.assign(e, extra); throw e;
-      }
-      return data;
-    },
-    async mine() { return check(await sb.from("ask_log").select("id, thread_id, question, created_at").eq("user_id", uid).is("error", null).order("created_at", { ascending: false }).limit(150)); },
-    async all() { return check(await sb.from("ask_log").select("id, thread_id, user_id, question, answer, sources, quotes_total, quotes_ok, created_at").order("created_at", { ascending: false }).limit(500)); },
-    async thread(thread_id) { return check(await sb.from("ask_log").select("*").eq("thread_id", thread_id).order("created_at")); },
     async section(citation) {
       const rows = check(await sb.from("doc_sections").select("id, citation, title, body, page").like("citation", citation.replace(/[%_]/g, "") + "%").order("id").limit(40));
       return rows.filter(r => r.citation.replace(/ \(part \d+\/\d+\)$/, "") === citation);
@@ -338,7 +331,6 @@ export const api = {
 
   // Events, Resources, Reps & Peer Support: members read; board members and admins edit.
   events: listApi("events", q => q.order("starts_at")),
-  resources: listApi("resources", q => q.order("category").order("sort_order").order("name")),
   reps: {
     ...listApi("reps", q => q.order("on_call", { ascending: false }).order("sort_order").order("name")),
     async photoUrls(paths) {

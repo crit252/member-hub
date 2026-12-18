@@ -1,6 +1,6 @@
 // Service worker: offline support + push notifications.
-const CACHE = "union-app-v94";
-const SHELL = ["./", "index.html", "css/app.css", "js/app.js", "js/config.js", "js/api-supabase.js", "vendor/supabase.js", "vendor/qrcode.js", "icons/icon-192.png", "icons/logo.png", "manifest.webmanifest"];
+const CACHE = "union-app-v95";
+const SHELL = ["./", "index.html", "css/app.css", "js/app.js", "js/config.js", "js/api-supabase.js", "vendor/supabase.js", "icons/icon-192.png", "icons/logo.png", "manifest.webmanifest"];
 const SHELL_URLS = new Set(SHELL.map(p => new URL(p, self.registration.scope).href));
 
 // Each release gets a new cache name. Installing it downloads every app file fresh in the

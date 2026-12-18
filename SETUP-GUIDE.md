@@ -2,7 +2,7 @@
 
 This guide takes you from "folder of files" to "members using the app on their phones." You won't write any code. Each step is clicking, copying, and pasting.
 
-**Time needed:** about 1 to 2 hours, once. **Cost:** $0. The optional AI "Ask the Contract" feature (Step 10) costs a few cents per question, with a monthly cap you set.
+**Time needed:** about 1 to 2 hours, once. **Cost:** $0.
 
 | Part | What it does | Free service |
 |---|---|---|
@@ -142,48 +142,17 @@ Free Supabase projects **pause after about a week with no activity**. That could
 
 > GitHub turns off scheduled tasks in repositories with no changes for 60 days. If you get an email from GitHub saying so, click the link to re-enable it. If the database ever does pause, log in to Supabase and click **Restore project**. Nothing is lost.
 
-## Step 10 (optional): Turn on "Ask the Contract" · ~20 min
+## Step 10: Load the documents · ~5 min
 
-**Board members and admins only.** To keep costs down, regular members don't see this tool. Their Ask tab goes straight to **Message the board**, and a board member looks up the answer. Board members type a question, like "Can I have a rep at an IA interview?", and get a plain-English answer drawn **only** from the FOPLC contract, the Kent County HR Manual, KCSO Policy & Procedure, the union By-Laws, and the seniority lists (Road Patrol, Sergeant, and Dispatch), with the exact language quoted and the section numbers to tap and read. Every quote is checked word-for-word against the documents before the answer is shown.
+The contract, County HR Manual, KCSO policies, By-Laws and seniority lists live in your private database, so only signed-in members can read them (seniority lists: members read only; the board can edit).
 
-> **This is the one part that isn't free.** The answers are written by Claude, made by Anthropic, which charges a small amount per question. With the default model (Claude Sonnet 5.5), expect roughly **5 to 15 cents per question**; a couple of questions a week comes to about $1 a month. You set a hard monthly limit, so the bill can never surprise you. Everything else in the app stays free.
+1. In the app: **More → Admin panel → Documents**.
+2. Tap **Choose File** and pick **`FOPLC-documents-for-Ask-the-Contract.json`**, the separate file that came alongside the app folder. Tap **Load documents**. It takes about a minute.
+3. Open **Contract & documents** on Home to check they're there.
 
-**A. Create the Anthropic account (pays for the answers)**
-1. Go to **console.anthropic.com** and sign up with the **union email**.
-2. **Settings → Billing**: add a card (the union's) and buy a small amount of credit, e.g. $25.
-3. **Settings → Limits**: set a **monthly spend limit**, e.g. $25. When it's reached, Ask the Contract pauses until next month. Nothing else in the app is affected.
-4. **Settings → API Keys → Create Key**. Name it `member-hub`. **Copy it now**, because it's only shown once. Treat it like a password: never put it in GitHub or email it.
+> ⚠️ **Never upload the documents file to GitHub.** Your GitHub site is public. The documents file goes only into the app through this setup screen.
 
-**B. Give the key to your database (Supabase)**
-1. Supabase → **Edge Functions → Secrets** → add `ANTHROPIC_API_KEY` = the key you copied.
-2. **Edge Functions → Deploy a new function → Via Editor**. Name it exactly `ask`. Delete the sample code and paste everything from `supabase/functions/ask/index.ts`. Click **Deploy function**.
-3. **SQL Editor**: run `supabase/schema.sql` again, the same way as Step 3. This adds the document tables. It's safe, and nothing existing is touched.
-4. In GitHub, upload the updated app files (`js/`, `css/`, `sw.js`) the same way as Step 1. **Don't upload** `js/config.js` over the one you already filled in.
-
-**C. Load the documents (inside the app)**
-1. In the app: **More → Admin panel → Ask the Contract setup**.
-2. Tap **Choose File** and pick **`FOPLC-documents-for-Ask-the-Contract.json`**. It's the separate file that came alongside the app folder. Tap **Load documents**. It takes about a minute: 153 contract sections, 114 HR sections, 1,329 KCSO policy sections, 24 By-Laws sections, and 27 seniority-list sections.
-3. Open the **Ask** tab and try a question.
-
-> ⚠️ **Never upload the documents file to GitHub.** Your GitHub site is public. The documents file goes only into the app through this setup screen, which stores it in your private database where only signed-in members can read it.
-
-**Settings on that same screen:**
-- **On/off switch:** pause Ask the Contract at any time.
-- **Daily limit per board member:** default **20 questions a day**. This stops one person from running up the bill.
-- **Updating a document:** when the contract or a policy changes, send me the new version and I'll make a new documents file. Load it the same way, and it replaces the old one.
-
-**Seniority lists:** board members can ask things like "Where is Smith on the Road Patrol list?" or "Where am I on the seniority list?" For "I" and "me" the app tells the AI the board member's name as it appears in the app, so enter names the same way they appear on the lists (Admin panel → Members & roles). Only board members and admins can read the documents, including the seniority lists. **When a new seniority list comes out, send it to me and I'll make an updated documents file.** Each answer gives the list's "last updated" date.
-
-**Who sees what:** every question asked is visible to the whole board, with names, under **More → Questions asked in Ask the Contract**. The question screen says so. Regular members can't open the tool or read the documents. This is enforced by the database and the server, not just hidden in the app.
-
-**Changing the cost** (optional): in Supabase **Edge Functions → Secrets**, add `ANSWER_MODEL`:
-| Value | Cost per question (rough) | Quality |
-|---|---|---|
-| *(not set)*, which is `claude-sonnet-5-5` | 5 to 15¢ | Very good. The default |
-| `claude-opus-5-5` | 10 to 40¢ | Best on tricky contract language |
-| `claude-haiku-5-5` | under 1¢ | Fine for simple look-ups, weaker on tricky interpretation |
-
-Check actual cost in the Anthropic console (**Usage**) after the first week and adjust.
+**Updating a document:** when the contract or a policy changes, send me the new version and I'll make a new documents file. Load it the same way, and it replaces the old one.
 
 ---
 
@@ -227,9 +196,8 @@ Members are told in **More → How voting & privacy work** that sign-ins, device
 | Start a vote | Votes → **+ Create a new vote** (admins) |
 | Close a vote early / see who voted | Open the vote → Admin buttons |
 | Answer member questions | **Ask** tab → **Message the board** → "Needs reply" |
-| Look up a contract or policy answer (board only) | **Ask** tab → **Ask the contract** |
-| See what the board has asked Ask the Contract | More → **Questions asked in Ask the Contract** |
-| Pause Ask the Contract / change daily limit / load new documents | Admin panel → **Ask the Contract setup** |
+| Look up the contract, HR Manual, policies, By-Laws | Home → **Contract & documents** (search box at the top) |
+| Load new documents | Admin panel → **Documents** |
 | Approve community posts | More → Admin panel → **Approve posts** |
 | Add a member / lost code | Admin panel → **Invite codes** |
 | Someone leaves the unit | Admin panel → **Members & roles** → tap name → uncheck **Active** |
@@ -248,11 +216,10 @@ Admins: **Admin panel → Members & roles**. Board members: **More → Members &
 - **Delete member** (type DELETE to confirm) permanently removes their login, profile, private board messages and community posts. Ballots they cast stay counted; the voter list shows "Former member". Their email is freed for a future invite.
 - **Sign out everywhere** ends their sessions without blocking them, for example after a lost phone.
 
-### Home screen, Events, Resources, Reps & Peer Support
+### Home screen, Events & Peer Support
 
 - **Home** shows big buttons for every part of the app. Board members and admins also see a **Needs a response** box at the top, listing member messages waiting on the board, invite requests and (for admins) posts to approve. It says "All clear" when nothing is waiting.
 - **Events** (More → Events): board members and admins tap **+ Add an event**, with date, time, location and details. Leave **Send a notification to members** checked to alert everyone's phone. Members see the list and can tap **Add to my calendar**.
-- **Resources** (More → Resources): board members add phone numbers and links, grouped by category (for example EAP, peer support, critical incident line, FOP Legal Defense Plan, benefits, County HR). Members tap to call. Check every number before posting it.
 - **Peer Support** (More → Peer Support): board members tap **+ Add a peer support member** to add someone with photo, job title, assignment, phone, email, a "Get to know me" bio, outside interests and an **On call now** switch. Members tap a person to read their bio, then call, text or email; they can't change anything. Photos are stored privately and only signed-in members can see them. The 2027 CISM Peer Support Team (37 people) is already loaded; when the team changes, edit or delete a listing, or add a new one with **+ Add a rep or peer supporter**.
 
 ### Seniority dates
@@ -296,6 +263,10 @@ The free plan includes 1 GB of file storage for the whole app. Long audio or vid
 ### Birthday messages
 The same hourly job also sends each member a "🎂 Happy birthday" phone notification at about 8 AM (Michigan time) on their birthday. Dates of birth are kept in a private table that only the member and administrators can read; the board sees only the names of members whose birthday is today.
 
+### Monthly backup to Google Drive
+
+Only the security officer (Chris) can set this up: **More → Security monitor → Monthly Google Drive backup → Set up the backup**. The app shows a short script and the steps: paste it into a new project at script.google.com, run **setup** once and allow it. From then on, on the 1st of every month at about 6 AM, a new spreadsheet goes into the private Drive folder **FOPLC Member Hub backups**, with tabs for Members, IA cases (including executive-only), IA notes, IA history, Board votes, Board ballots and Member votes (totals only). Dates of birth and secret-ballot choices are never included. Google emails you if a backup fails. The Security monitor shows the date of the last backup. **Set up again** makes a new key and stops the old script; **Turn off backup** stops it entirely. When the app moves to the union's accounts, set it up again from the union's Google account and remove your copies.
+
 ### Event reminders
 About **one day before** each event, the app sends a phone reminder ("⏰ Tomorrow: …"). Board-only events remind only the board. Events posted less than a day ahead don't get a reminder, because the "new event" notification already went out. If you change an event's date or time, it gets reminded again.
 
@@ -326,7 +297,7 @@ Whoever holds the Supabase account login has deep technical access to the databa
 
 - **Supabase free:** up to 50,000 monthly users, 500 MB database (millions of messages), and 1 GB of documents. A union of a few hundred members will use a tiny fraction.
 - **GitHub Pages:** free for public repositories.
-- **Ask the Contract (optional, Step 10):** paid per question to Anthropic, about 5 to 15¢ each on the default model (Sonnet 5.5), capped by the monthly limit you set in the Anthropic console. The documents use about 3 MB of the 500 MB free database.
+- **Documents:** about 3 MB of the 500 MB free database.
 - **Optional:** a custom web address like `app.foplc-unit.org` costs about $12/year. Add it under GitHub Settings → Pages → Custom domain.
 - **If you ever want App Store / Google Play listings:** Apple charges $99/year and Google $25 one time. The same app can be wrapped for the stores later (for example with PWABuilder.com).
 
@@ -339,7 +310,4 @@ Whoever holds the Supabase account login has deep technical access to the databa
 | Member can't sign in at all | Admin panel → Members: make sure they're **Active**. Have them use "Forgot password?" (needs Step 8). |
 | Notifications don't arrive on iPhone | App must be opened from the **home screen icon**, and iOS must be 16.4 or newer. Then More → Notifications → Turn on. |
 | App looks out of date after a change | Close and reopen the app (it refreshes itself automatically). |
-| Ask the Contract says "Coming soon" | The documents aren't loaded yet. Admin panel → Ask the Contract setup → load the file (Step 10C). |
-| Ask the Contract says it "isn't available right now" | Check the `ask` function is deployed and `ANTHROPIC_API_KEY` is set. Check the Anthropic console for credit balance or the monthly limit. |
-| An answer looks wrong | Tap the cited section to read the actual text. The written answer can be wrong, but the quotes are checked word for word. Check the cited sections before passing an answer on to a member. |
 | Supabase says project is paused | Log in → **Restore project**. Then do Step 9. |

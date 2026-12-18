@@ -173,16 +173,12 @@ const UA = {
   windows: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36 Edg/131.0",
   mac: "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_5) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Safari/605.1.15"
 };
+const BOARD_GUIDE = "> Only board members and admins can see this guide. Everything below happens inside the app; nothing needs a computer.\n\n## 1. Start on Home\nYour **Board only** section sits under the member news on Home. Check it every time you open the app.\n- **Board chat** shows the newest board topics. Tap one to read and reply, or **+ New topic** to start one.\n- The **number strip** shows what needs a response, open IA cases, your next IA interview and open board votes. Tap any number to jump there.\n- **Needs a response** lists member messages waiting on the board, invite requests, IA interviews that need a Union Rep, bargaining suggestions to review and board votes you haven't voted on.\n\n## 2. Answer member messages\n1. Tap **Member messages** on Home.\n2. Open a message marked **Needs reply**, type your answer and tap **Send**. The member gets a notification.\n3. Messages sent to the **Executive board** only appear for the President, Vice President, Secretary and Treasurer, in purple.\n\n## 3. Talk with the board\n- **Board chat** is for the board only. Start a topic per subject (meeting agenda, an event, a grievance).\n- Pick **Executive board only** for topics the trustees shouldn't see. They show in purple.\n- Tap **Poll** instead of **Message** for a quick show of hands, such as picking a meeting date.\n\n## 4. Board votes (decisions between meetings)\n1. **Board votes \u2192 + New vote**. Write the question, a short description, the choices (Yes / No / Abstain to start) and a deadline.\n2. Everyone on the board gets a notification and votes in the app. Votes are recorded by name.\n3. The vote closes as soon as one choice has more than half the board, when everyone has voted, or at the deadline.\n4. The **Record** tab keeps every result for the minutes, with a spreadsheet download. **Share with members** posts the result under **More \u2192 Board decisions** (totals only).\n\n## 5. IA cases and Union Rep coverage\n1. **Discipline \u2192 + New IA case**. Enter the member, IA number, date and time of the interview and the nature.\n2. **Union Rep** starts as you. To get someone else to cover, use **Ask board members to cover** and pick specific board members or the whole board. The first one to tap **I can cover** becomes the Union Rep.\n3. Check **Executive board only** for cases the trustees shouldn't see.\n4. After the interview, open the case and add notes, the outcome and any files. Every change is kept in the case history.\n\n## 6. Invite new members\n1. **Invites & Requests \u2192 \ud83d\udcac Send invite link**. Enter their name, then tap **Create & send link**.\n2. Tap **\ud83d\udcac Text the invite**, **\u2709\ufe0f Email the invite** or **Show QR code**. Scanning the code opens **Join the FOPLC** on their phone; they tap **Confirm** and fill in their details. No code to type.\n3. **Invite requests** from coworkers who asked to join show up at the top of the same page. Approve or decline each one.\n\n## 7. Post news and events\n- **Announcements:** Home \u2192 **Announcements \u2192 + New**. Leave **Send a push notification** checked to alert everyone's phone.\n- **Events:** **Events \u2192 + Add an event**, then choose **Entire membership** or **Board only**. Members get a reminder the day before.\n\n## 8. Other board tools\n- **2027 Bargaining Priorities \u2192 Review suggestions:** approve or decline what members send in before it's posted.\n- **Peer Support:** add or update team members and their bios.\n- **What do I do now?:** any board member can edit a guide with **Edit this guide**.\n- **Board directory:** keep your own phone, email and note current in **My profile**.\n\n## Keep it confidential\n- Don't screenshot or forward IA cases, member messages or board chat.\n- If your phone is lost, tell an admin. They can sign you out of every device from **Members & roles**.\n- Questions about the app: message the Vice President.";
 const DEMO_LISTS = {
   events: () => { const at = (days, h) => { const d = new Date(); d.setDate(d.getDate() + days); d.setHours(h, 0, 0, 0); return d.toISOString(); };
     return [{ id: "e1", title: "General membership meeting", starts_at: at(9, 18), ends_at: at(9, 20), all_day: false, location: "Training room, Main", details: "Contract update and 2027 budget. Food provided." },
             { id: "e2", title: "Executive board meeting", starts_at: at(3, 17), ends_at: null, all_day: false, location: "Union office", details: "" },
             { id: "e3", title: "Family picnic", starts_at: at(40, 12), ends_at: null, all_day: true, location: "Millennium Park", details: "Bring a dish to pass." }]; },
-  resources: () => [
-    { id: 1, category: "Crisis & wellness", name: "988 Suicide & Crisis Lifeline", phone: "988", url: null, note: "Call or text, 24/7.", sort_order: 1 },
-    { id: 2, category: "Crisis & wellness", name: "Employee Assistance Program (EAP)", phone: "(555) 010-2000", url: null, note: "DEMO number. Free, confidential counseling.", sort_order: 2 },
-    { id: 3, category: "Legal", name: "FOP Legal Defense Plan", phone: "(555) 010-3000", url: "https://example.org", note: "DEMO. Call before giving any statement after a critical incident.", sort_order: 1 },
-    { id: 4, category: "Benefits", name: "County HR / benefits", phone: "(555) 010-4000", url: null, note: "DEMO number.", sort_order: 1 }],
   reps: () => [
     { id: 1, name: "Pat Quinn", role: "Peer support", title: "Enforcement Deputy", phone: "(555) 010-1001", email: "", area: "Road patrol, days", note: "", on_call: true, sort_order: 1 },
     { id: 2, name: "Morgan Hayes", role: "Peer support", title: "Corrections Deputy", phone: "(555) 010-1005", email: "", area: "B Letter | Corrections", note: "", on_call: false, sort_order: 2,
@@ -382,11 +378,11 @@ export const api = {
   },
 
   guides: {
-    async list() { db.guides ||= structuredClone(DEMO_GUIDES); return wait([...db.guides].sort((a, b) => a.sort_order - b.sort_order || a.title.localeCompare(b.title))); },
+    async list() { db.guides ||= structuredClone(DEMO_GUIDES); if (!db.guides.some(g => g.slug === "board-quick-start")) db.guides.push({ id: uuid(), slug: "board-quick-start", title: "Board quick start", summary: "How to use the board tools in this app.", icon: "🧭", body: BOARD_GUIDE, sort_order: 1, audience: "board", updated_at: now() }); return wait([...db.guides].filter(g => g.audience !== "board" || isBoard()).sort((a, b) => a.sort_order - b.sort_order || a.title.localeCompare(b.title))); },
     async get(id) { db.guides ||= structuredClone(DEMO_GUIDES); return wait(db.guides.find(g => g.id === id)); },
     async save(g) {
       need(isBoard(), "Only board members can edit guides."); db.guides ||= structuredClone(DEMO_GUIDES);
-      const row = { title: g.title, summary: g.summary || null, icon: g.icon || null, body: g.body || "", sort_order: Number(g.sort_order) || 100, updated_at: now() };
+      const row = { title: g.title, summary: g.summary || null, icon: g.icon || null, body: g.body || "", sort_order: Number(g.sort_order) || 100, audience: g.audience === "board" ? "board" : "all", updated_at: now() };
       if (g.id) Object.assign(db.guides.find(x => x.id === g.id), row); else db.guides.push({ id: g.id = uuid(), slug: null, ...row });
       save(); return g.id;
     },
@@ -537,21 +533,12 @@ export const api = {
     async audit() { return wait(db.audit); }
   },
 
+  backup: {
+    async status() { return wait(db.backup || { on: false }); },
+    async newKey() { need(isAdmin(), "Only the security officer can set up backups."); db.backup = { on: true, created_at: now(), last_used_at: null, last_rows: null }; save(); return wait("demo" + "0".repeat(60)); },
+    async turnOff() { db.backup = { on: false }; save(); }
+  },
   ask: {
-    async ask(question, thread_id) {
-      await new Promise(r => setTimeout(r, 1600));
-      db.asks = db.asks || [];
-      const used = db.asks.filter(a => a.user_id === db.me && Date.now() - new Date(a.created_at) < 864e5).length;
-      if (used >= (db.settings?.ask_daily_limit ?? 20)) { const e = new Error("You've reached today's question limit. Try again tomorrow, or message the board."); e.limit_reached = true; throw e; }
-      const answer = `## Short answer\nThis is a **demo answer**. In the live app, Claude reads your actual contract, the County HR Manual, KCSO policy, the union By-Laws and seniority lists and answers from them, for example citing CBA §2.4 for representation at an investigatory interview.\n\n## What the documents say\n- **CBA §2.4** (demo): "The real contract language appears here, quoted word for word and checked automatically."\n- **HR Manual §7(d)** (demo): related County policy is cited the same way.\n\n## What this means for you\nYou get a plain-language explanation, with deadlines and exceptions pointed out.\n\n## Next steps\n- If this involves discipline, an IA interview or a grievance deadline, contact a steward or board member right away.`;
-      const row = { id: uuid(), thread_id: thread_id || uuid(), user_id: db.me, question, answer, created_at: now(),
-        sources: [{ citation: "CBA Art. II, §2.4", title: "Investigatory Interview (demo)", source: "CBA" }, { citation: "HR Manual §7(d)", title: "Miscellaneous Leaves (demo)", source: "HR" }], quotes_total: 1, quotes_ok: 1 };
-      db.asks.push(row); save();
-      return { ...row, quotes: { total: 1, ok: 1, bad: [] }, remaining: 19 - used };
-    },
-    async mine() { return wait((db.asks || []).filter(a => a.user_id === db.me).sort((a, b) => b.created_at.localeCompare(a.created_at))); },
-    async all() { return wait([...(db.asks || []), { id: "x1", thread_id: "x1", user_id: "u4", question: "How many vacation days can I carry over into next year?", answer: "## Short answer\nDemo answer.", sources: [], quotes_total: 0, quotes_ok: 0, created_at: hrs(-6) }].sort((a, b) => b.created_at.localeCompare(a.created_at))); },
-    async thread(t) { return wait([...(db.asks || []), ...(await this.all())].filter((a, i, arr) => a.thread_id === t && arr.findIndex(b => b.id === a.id) === i)); },
     async section(citation) { return wait([{ id: 1, citation, title: "Demo section", body: "DEMO MODE: the full text of " + citation + " appears here in the live app, loaded from your own documents. The text is stored privately in your database, never on the public website." }]); },
     async search(q) { return wait([{ id: 1, citation: "CBA Art. II, §2.4", title: "Demo result for: " + q, snippet: "Matching sections appear here in the live app." }]); },
     async counts() { return wait({ CBA: 153, HR: 114, KCSO: 1329, Bylaws: 24, Seniority: 27 }); },
@@ -561,7 +548,6 @@ export const api = {
   },
 
   events: demoList("events", (a, b) => a.starts_at.localeCompare(b.starts_at)),
-  resources: demoList("resources", (a, b) => a.category.localeCompare(b.category) || a.sort_order - b.sort_order || a.name.localeCompare(b.name)),
   reps: { ...demoList("reps", (a, b) => (b.on_call - a.on_call) || a.sort_order - b.sort_order || a.name.localeCompare(b.name)),
     async photoUrls() { return {}; }, async uploadPhoto() { return null; }, async removePhoto() {} },
   inviteRequests: {
