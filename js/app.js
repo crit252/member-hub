@@ -3369,7 +3369,8 @@ async function viewAdminMembers() {
         const m = members.find(x => x.id === b.dataset.id);
         if (isAdmin()) api.birthDateOf(m.id).then(d => { const el = $("#mdob"); if (el) el.textContent = d ? fmtDate0(d) : "not entered"; }).catch(() => {});
         modal(html`<h2>${m.full_name}</h2>${m.preferred_name ? html`<p class="small" style="margin:-6px 0 6px">Goes by <b>${m.preferred_name}</b></p>` : ""}<p class="small muted">${m.email || ""}${m.phone ? " · " + m.phone : ""}${m.badge_number ? " · #" + m.badge_number : ""}<br>Joined ${fmtDay(m.created_at)}<br>Seniority date: <b>${m.seniority_date ? fmtDate0(m.seniority_date) : "not entered"}</b>${isAdmin() ? html`<br>Date of birth: <b id="mdob">…</b> <span class="muted">(admins only)</span>` : ""}${m.seniority_check === "matched" ? html` <span class="badge b-open">Matches ${m.seniority_list_name || "list"}</span>` : m.seniority_check === "differs" ? html` <span class="badge b-pending">${m.seniority_list_name || "List"} says ${fmtDate0(m.seniority_list_date)}</span>` : m.seniority_date ? html` <span class="badge b-closed">Not found on lists</span>` : ""}</p>
-          ${isAdmin() ? html`<form id="f"><label for="r">Account type</label><select id="r">${["member", "board", "exec", "admin"].map(t => html`<option value="${t}" ${typeOf(m) === t ? "selected" : ""}>${TYPE_LABEL[t]}</option>`)}</select>
+          ${isAdmin() ? html`<form id="f"><label for="mpn">What they like to be called <span class="muted">(optional)</span></label><input id="mpn" maxlength="60" value="${m.preferred_name || ""}" placeholder="e.g. Bob">
+          <label for="r">Account type</label><select id="r">${["member", "board", "exec", "admin"].map(t => html`<option value="${t}" ${typeOf(m) === t ? "selected" : ""}>${TYPE_LABEL[t]}</option>`)}</select>
           <div id="tw"><label for="t">Title</label><select id="t"></select></div>
           <div class="hint" id="th"></div>
           <label class="check"><input type="checkbox" id="a" ${m.active ? "checked" : ""}> Active member (can sign in and vote)</label>
@@ -3401,7 +3402,7 @@ async function viewAdminMembers() {
             try { await api.admin.sendReset(m.email); close(); toast("Password reset email sent"); } catch (e) { toast(e.message); }
           });
           $("#mdel", md)?.addEventListener("click", () => { close(); deleteMemberDialog(m); });
-          if ($("#f", md)) $("#f", md).onsubmit = async e => { e.preventDefault(); if ($("#r", md).value === "exec" && !$("#t", md).value) return toast("Pick an executive board title."); await busy(e.submitter, () => api.admin.updateMember(m.id, $("#r", md).value === "exec" ? "board" : $("#r", md).value, $("#a", md).checked, $("#r", md).value === "member" ? "" : $("#t", md).value.trim())); close(); toast("Saved"); (await api.directoryNames()).forEach(n => S.names.set(n.id, n)); render(); };
+          if ($("#f", md)) $("#f", md).onsubmit = async e => { e.preventDefault(); if ($("#r", md).value === "exec" && !$("#t", md).value) return toast("Pick an executive board title."); const pn = $("#mpn", md).value.trim(); await busy(e.submitter, async () => { if (pn !== (m.preferred_name || "").trim()) await api.admin.setPreferredName(m.id, pn); return api.admin.updateMember(m.id, $("#r", md).value === "exec" ? "board" : $("#r", md).value, $("#a", md).checked, $("#r", md).value === "member" ? "" : $("#t", md).value.trim()); }); close(); toast("Saved"); (await api.directoryNames()).forEach(n => S.names.set(n.id, n)); render(); };
           });
       });
     }

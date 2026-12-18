@@ -232,6 +232,7 @@ export const api = {
 
   admin: {
     async members() { return check(await sb.from("profiles").select("*").order("full_name")); },
+    async setPreferredName(id, name) { check(await sb.rpc("admin_set_preferred_name", { p_id: id, p_name: name || null })); },
     async updateMember(id, role, active, title) { check(await sb.rpc("update_member", { p_id: id, p_role: role, p_active: active, p_title: title || null })); },
     async deleteMember(id) { check(await sb.rpc("delete_member", { p_id: id })); },
     async record(id) { return check(await sb.rpc("member_record", { p_id: id })); },

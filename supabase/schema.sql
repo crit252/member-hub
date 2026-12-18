@@ -2797,6 +2797,25 @@ do $$ declare f text; begin
   end loop;
 end $$;
 
+-- ============================================================================
+-- 26. ADMIN: EDIT WHAT A MEMBER LIKES TO BE CALLED
+-- ============================================================================
+create or replace function public.admin_set_preferred_name(p_id uuid, p_name text)
+returns void language plpgsql security definer set search_path = public as $$
+declare v_old text; v_full text; v_new text := nullif(trim(coalesce(p_name, '')), '');
+begin
+  if not public.is_admin() then raise exception 'Only an administrator can change this.'; end if;
+  if v_new is not null and length(v_new) > 60 then raise exception 'Keep it to 60 characters or fewer.'; end if;
+  select preferred_name, full_name into v_old, v_full from public.profiles where id = p_id;
+  if not found then raise exception 'Member not found.'; end if;
+  if v_old is not distinct from v_new then return; end if;
+  update public.profiles set preferred_name = v_new where id = p_id;
+  perform public.log_action('member.preferred_name', jsonb_build_object(
+    'member', v_full, 'preferred_name', coalesce(v_old, 'none') || ' → ' || coalesce(v_new, 'none')));
+end $$;
+revoke all on function public.admin_set_preferred_name(uuid, text) from public, anon;
+grant execute on function public.admin_set_preferred_name(uuid, text) to authenticated;
+
 -- Give every current board member/admin a directory listing they can edit.
 do $$ begin perform public.ensure_board_listing(id) from public.profiles where active and role in ('board','admin'); end $$;
 

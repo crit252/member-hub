@@ -508,6 +508,10 @@ export const api = {
         suggestions: db.ia.filter(like).map(pick), unlinked: db.ia.filter(c => !c.member_id).map(pick) });
     },
     async linkCase(caseId, memberId) { need(isAdmin(), "Not allowed"); db.ia ||= demoCases(); db.ia.find(c => c.id === caseId).member_id = memberId; save(); },
+    async setPreferredName(id, name) {
+      need(isAdmin(), "Only an administrator can change this."); await wait(); const u = db.profiles.find(x => x.id === id); if (!u) throw new Error("Member not found.");
+      u.preferred_name = (name || "").trim() || null; save();
+    },
     async updateMember(id, role, active, title) {
       const p = db.profiles.find(x => x.id === id);
       need(!(p.role === "admin" && (role !== "admin" || !active) && db.profiles.filter(x => x.role === "admin" && x.active).length <= 1), "You cannot remove the last administrator.");
