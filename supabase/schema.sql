@@ -2574,6 +2574,28 @@ drop trigger if exists store_signup_birth_date on public.profiles;
 create trigger store_signup_birth_date after insert on public.profiles
   for each row execute function public.store_signup_birth_date();
 
+-- ---------------------------------------------------------------------
+-- 24. NOT GETTING ALERTS (board only)
+--   For each active member: is the app on their home screen, are notifications
+--   on, and when did they last open it. Yes/no and a date only: no IP
+--   addresses, devices or sign-in history (that stays in the Security monitor).
+-- ---------------------------------------------------------------------
+create or replace function public.alert_status() returns table(
+  id uuid, name text, phone text, role text, title text,
+  notifications boolean, installed boolean, last_open timestamptz)
+language sql stable security definer set search_path = public as $$
+  select p.id, public.display_name(p.full_name, p.preferred_name), p.phone, p.role, p.title,
+         exists (select 1 from public.push_subscriptions s where s.user_id = p.id),
+         coalesce((select (e.detail->>'app')::boolean from public.security_events e
+                    where e.user_id = p.id and e.kind = 'app_open' order by e.at desc limit 1), false),
+         (select max(e.at) from public.security_events e where e.user_id = p.id and e.kind = 'app_open')
+    from public.profiles p
+   where public.is_board() and p.active
+   order by 2
+$$;
+revoke all on function public.alert_status() from public, anon;
+grant execute on function public.alert_status() to authenticated;
+
 -- Give every current board member/admin a directory listing they can edit.
 do $$ begin perform public.ensure_board_listing(id) from public.profiles where active and role in ('board','admin'); end $$;
 

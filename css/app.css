@@ -530,3 +530,19 @@ input[type="date"]::-webkit-date-and-time-value, input[type="datetime-local"]::-
 .type-exec { color: #6b4fbb; }
 .type-admin { color: var(--gold); }
 @media (prefers-color-scheme: dark) { .type-exec { color: #b8a4f5; } }
+
+.su-group { border: 1px solid var(--line); border-radius: 14px; padding: 4px 14px 14px; margin: 14px 0 0; min-width: 0; }
+.su-group legend { font-weight: 800; font-size: .8rem; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); padding: 0 6px; }
+.su-dates { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
+.su-dates input { min-width: 0; width: 100%; }
+
+.al-sum { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; text-align: center; }
+.al-sum b { display: block; font-size: 1.6rem; }
+.al-sum b.warn { color: var(--danger, #b42318); }
+.al-sum span { font-size: .75rem; color: var(--muted); }
+.al-row { align-items: center; gap: 10px; flex-wrap: wrap; }
+.al-chips { display: flex; gap: 6px; flex-wrap: wrap; margin: 4px 0; }
+.al-chip { font-size: .75rem; padding: 2px 8px; border-radius: 999px; font-weight: 600; }
+.al-chip.ok { background: rgba(34,160,90,.12); color: #18794e; }
+.al-chip.no { background: rgba(180,35,24,.1); color: #b42318; }
+@media (prefers-color-scheme: dark) { .al-chip.ok { color: #6fdca0; } .al-chip.no { color: #ff9a8f; } }

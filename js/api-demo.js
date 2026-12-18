@@ -261,6 +261,11 @@ export const api = {
 
   async me() { return wait(me()); },
   async setBirthDate(d) { const a = new Date(d), cut = new Date(); cut.setFullYear(cut.getFullYear() - 16); if (!d || a > cut || a < new Date("1920-01-01")) throw new Error("Please enter a valid date of birth."); me().birth_date = d; save(); },
+  async alertStatus() {
+    if (!isBoard()) return [];
+    return wait(db.profiles.filter(p => p.active).map((p, i) => ({ id: p.id, name: p.preferred_name ? p.preferred_name + " " + p.full_name.split(" ").slice(-1)[0] : p.full_name, phone: p.phone || "616-555-01" + String(10 + i), role: p.role, title: p.title,
+      notifications: i % 3 === 0, installed: i % 2 === 0, last_open: i % 4 === 3 ? null : new Date(Date.now() - i * 9 * 864e5).toISOString() })).sort((a, b) => a.name.localeCompare(b.name)));
+  },
   async birthdaysToday() { const t = new Date(), md = `${String(t.getMonth() + 1).padStart(2, "0")}-${String(t.getDate()).padStart(2, "0")}`; return wait(isBoard() ? db.profiles.filter(p => p.active && p.birth_date && p.birth_date.slice(5) === md).map(p => ({ id: p.id, name: p.preferred_name ? p.preferred_name + " " + p.full_name.split(" ").slice(-1)[0] : p.full_name })) : []); },
   async birthDateOf(id) { return wait(db.profiles.find(p => p.id === id)?.birth_date || null); },
   async updateMe(f) { Object.assign(me(), { full_name: f.full_name, preferred_name: f.preferred_name || null, phone: f.phone }); save(); },

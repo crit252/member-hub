@@ -79,6 +79,7 @@ export const api = {
     return p;
   },
   async setBirthDate(d) { check(await sb.rpc("set_birth_date", { p_date: d })); },
+  async alertStatus() { return check(await sb.rpc("alert_status")) || []; },
   async birthdaysToday() { return check(await sb.rpc("birthdays_today")) || []; },
   async birthDateOf(id) { const { data } = await sb.from("member_private").select("birth_date").eq("user_id", id).maybeSingle(); return data?.birth_date || null; },
   async updateMe(fields) {

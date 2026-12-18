@@ -257,7 +257,7 @@ const ROUTES = [
   [/^#\/community$/, () => viewCommunity()], [/^#\/community\/(.+)$/, m => viewPost(m[1])],
   [/^#\/more$/, () => viewMore()], [/^#\/card$/, () => viewCard()], [/^#\/docs$/, () => viewDocs()], [/^#\/directory$/, () => viewDirectory()],
   [/^#\/notifications$/, () => viewNotifications()], [/^#\/about$/, () => viewAbout()], [/^#\/profile$/, () => viewProfile()], [/^#\/install$/, () => viewInstall()],
-  [/^#\/admin$/, () => viewAdmin()], [/^#\/admin\/members$/, () => viewAdminMembers()], [/^#\/admin\/invites$/, () => viewAdminInvites()],
+  [/^#\/admin$/, () => viewAdmin()], [/^#\/admin\/members$/, () => viewAdminMembers()], [/^#\/admin\/alerts$/, () => viewAlerts()], [/^#\/admin\/invites$/, () => viewAdminInvites()],
   [/^#\/admin\/moderation$/, () => viewModeration()], [/^#\/admin\/audit$/, () => viewAudit()], [/^#\/admin\/push$/, () => viewPushSetup()],
   [/^#\/security$/, () => viewSecurity()], [/^#\/boardchat$/, () => viewBoardChat()], [/^#\/boardchat\/new$/, () => viewBoardChat(true)], [/^#\/boardchat\/([0-9a-z-]+)$/, m => viewBoardTopic(m[1])],
   [/^#\/events$/, () => viewEvents()], [/^#\/resources$/, () => viewResources()], [/^#\/guides$/, () => viewGuides()], [/^#\/guides\/([^/]+)$/, m => viewGuide(m[1])], [/^#\/library\/(CBA|HR|Bylaws|Seniority|KCSO)$/, m => viewLibrary(m[1])], [/^#\/library\/(CBA|HR|Bylaws|KCSO)\/g\/(.+)$/, m => viewLibGroup(m[1], decodeURIComponent(m[2]))], [/^#\/reps$/, () => viewReps()], [/^#\/admin\/requests$/, () => viewInviteRequests()],
@@ -409,21 +409,28 @@ function showJoin(panel, prefill = "") {
 function showJoinDetails(panel, code, inv) {
   panel.innerHTML = rend(html`<h2>Create your account</h2><div class="ok">${I.check} Invite code accepted</div>
     <form id="f">
-      <label for="nm">Legal name</label><input id="nm" autocomplete="name" value="${inv.full_name || ""}" ${inv.full_name ? "readonly" : ""} required placeholder="e.g. Robert Smith">
-      <label for="pn">What do you like to be called? <span class="muted">(optional)</span></label><input id="pn" maxlength="60" autocomplete="nickname" placeholder="e.g. Bob">
-      <div class="hint">Shown to other members in place of your legal first name. Your legal name stays on your member card and the seniority check.</div>
-      <label for="bd">Badge / employee # <span class="muted">(optional)</span></label><input id="bd" value="${inv.badge_number || ""}" ${inv.badge_number ? "readonly" : ""}>
-      <label for="sd">Seniority date</label><input id="sd" type="date" required max="${new Date().toISOString().slice(0, 10)}">
-      <div class="hint">${SEN_HINT}</div>
-      <label for="dob">Date of birth</label><input id="dob" type="date" required max="${dobMax()}" min="1920-01-01">
-      <div class="hint">${DOB_HINT}</div>
-      <label for="mph">Mobile phone</label><input id="mph" type="tel" autocomplete="tel" required pattern="[^0-9]*([0-9][^0-9]*){10,15}" title="Enter a 10-digit phone number" placeholder="616-555-0100">
-      <div class="hint">Only the board can see your phone number. It's how they reach you about IAs and union business.</div>
-      <label for="em">Email</label><input id="em" type="email" autocomplete="email" required>
-      <div class="hint">Use a personal email, not a work email.</div>
-      <label for="p1">Create password</label><input id="p1" type="password" minlength="8" autocomplete="new-password" required>
-      <div class="hint">At least 8 characters.</div>
-      <label for="p2">Confirm password</label><input id="p2" type="password" minlength="8" autocomplete="new-password" required>
+      <fieldset class="su-group"><legend>About you</legend>
+        <label for="nm">Legal name</label><input id="nm" autocomplete="name" value="${inv.full_name || ""}" ${inv.full_name ? "readonly" : ""} required placeholder="e.g. Robert Smith">
+        <label for="pn">What do you like to be called? <span class="muted">(optional)</span></label><input id="pn" maxlength="60" autocomplete="nickname" placeholder="e.g. Bob">
+        <div class="hint">Shown to other members in place of your legal first name.</div>
+        <div class="su-dates">
+          <div><label for="dob">Date of birth</label><input id="dob" type="date" required max="${dobMax()}" min="1920-01-01"></div>
+          <div><label for="sd">Seniority date</label><input id="sd" type="date" required max="${new Date().toISOString().slice(0, 10)}"></div>
+        </div>
+        <div class="hint">Date of birth is private: only you and the union's administrators see it. ${SEN_HINT}</div>
+        <label for="bd">Badge / employee # <span class="muted">(optional)</span></label><input id="bd" value="${inv.badge_number || ""}" ${inv.badge_number ? "readonly" : ""}>
+      </fieldset>
+      <fieldset class="su-group"><legend>Contact</legend>
+        <label for="mph">Mobile phone</label><input id="mph" type="tel" autocomplete="tel" required pattern="[^0-9]*([0-9][^0-9]*){10,15}" title="Enter a 10-digit phone number" placeholder="616-555-0100">
+        <div class="hint">Only the board can see your phone number.</div>
+        <label for="em">Email</label><input id="em" type="email" autocomplete="email" required>
+        <div class="hint">Use a personal email, not a work email.</div>
+      </fieldset>
+      <fieldset class="su-group"><legend>Password</legend>
+        <label for="p1">Create password</label><input id="p1" type="password" minlength="8" autocomplete="new-password" required>
+        <div class="hint">At least 8 characters.</div>
+        <label for="p2">Confirm password</label><input id="p2" type="password" minlength="8" autocomplete="new-password" required>
+      </fieldset>
       <label class="check"><input type="checkbox" id="ag" required> I am a member of ${C.shortName} and will keep union business in this app confidential.</label>
       <div id="msg"></div><button class="btn btn-primary btn-block" style="margin-top:8px">Create account</button>
     </form><p class="center small" style="margin-top:14px"><a href="#" id="bk">Use a different code</a></p>`);
@@ -1459,6 +1466,7 @@ function viewMore() {
         ${item("#/events", I.cal, "Events")}
         ${item("#/reps", I.reps, "Peer Support")}
         ${item("#/bargain", I.survey, "2027 Bargaining Priorities")}
+        ${isBoard() ? item("#/admin/alerts", I.bell, html`Not getting alerts<div class="small muted">Members without the app or notifications</div>`) : ""}
         ${isBoard() ? item("#/surveys", I.survey, html`Surveys<div class="small muted">Anonymous member surveys</div>`) : ""}
         ${item("#/directory", I.people, "Board directory")}
         ${item("#/notifications", I.bell, "Notifications")}
@@ -3126,6 +3134,31 @@ async function viewModeration() {
   };
 }
 
+// Board: members who won't get vote alerts, with a ready-to-send setup text.
+let alertsAll = false;
+const alertProblem = m => !m.notifications || !m.installed || !m.last_open || Date.now() - new Date(m.last_open) > 30 * 864e5;
+const alertText = m => `Hi ${(m.name || "").split(" ")[0]}, it's the ${C.shortName} board. So you don't miss votes and union news, please set up the member app: open ${appUrl()} on your phone. iPhone: tap Share, then Add to Home Screen, then open it from your home screen. Android: tap the ⋮ menu, then Install app or Add to Home screen. Then open the app and allow notifications when it asks (or tap More, then Notifications).`;
+async function viewAlerts() {
+  if (!isBoard()) return { title: "Not getting alerts", back: true, body: html`<div class="err">Board members only.</div>` };
+  const all = await api.alertStatus();
+  const bad = all.filter(alertProblem), shown = alertsAll ? all : bad;
+  const yes = (ok, label) => html`<span class="al-chip ${ok ? "ok" : "no"}">${ok ? "✓" : "✕"} ${label}</span>`;
+  const opened = m => !m.last_open ? "Never opened the app" : "Last opened " + ago(m.last_open) + (Date.now() - new Date(m.last_open) > 30 * 864e5 ? " (over 30 days)" : "");
+  return {
+    title: "Not getting alerts", back: true,
+    body: html`<div class="al-sum card"><div><b>${all.filter(m => m.notifications).length}</b><span>notifications on</span></div><div><b>${all.filter(m => m.installed).length}</b><span>app on home screen</span></div><div><b class="${bad.length ? "warn" : ""}">${bad.length}</b><span>may miss alerts</span></div></div>
+      <p class="small muted" style="margin:4px 2px 10px">A member is listed if notifications are off, the app isn't on their home screen, or they haven't opened it in 30 days. Tap <b>Text setup steps</b> to send them a ready-made text from your phone.</p>
+      <div class="seg" style="margin-bottom:10px"><button class="${alertsAll ? "" : "on"}" data-al="0">Needs setup (${bad.length})</button><button class="${alertsAll ? "on" : ""}" data-al="1">Everyone (${all.length})</button></div>
+      ${shown.length ? html`<div class="card list">${shown.map(m => html`<div class="item al-row"><div class="grow"><b>${m.name}</b>${m.title ? html` <span class="muted small">· ${m.title}</span>` : ""}
+          <div class="al-chips">${yes(m.notifications, "Notifications")}${yes(m.installed, "On home screen")}</div>
+          <div class="small muted">${opened(m)}</div></div>
+          ${alertProblem(m) && m.phone && m.id !== S.me.id ? html`<a class="btn btn-sm btn-primary" href="sms:${String(m.phone).replace(/[^\d+]/g, "")}?&body=${encodeURIComponent(alertText(m))}">💬 Text setup steps</a>` : ""}</div>`)}</div>`
+        : html`<div class="empty">🎉 Everyone is set up to get alerts.</div>`}
+      <p class="small muted center" style="margin-top:10px">"On home screen" is based on how they last opened the app. Notifications turned off in phone settings show up after the next alert fails to arrive.</p>`,
+    mount(root) { $$("[data-al]", root).forEach(b => b.onclick = () => { alertsAll = b.dataset.al === "1"; render(); }); }
+  };
+}
+
 let memberQuery = "";
 async function viewAdminMembers() {
   if (!isBoard()) return { title: "Members", back: true, body: html`<div class="err">Board members only.</div>` };
@@ -3137,7 +3170,7 @@ async function viewAdminMembers() {
   return {
     title: isAdmin() ? "Members & roles" : "Members", back: true,
     body: html`<input id="q" type="search" placeholder="Search name, email, badge…" value="${memberQuery}">
-      <div class="btn-row" style="margin-top:10px"><a class="btn btn-primary" href="#/admin/invites">${I.key} Invite a member</a><a class="btn btn-ghost" href="#/admin/requests">Invite requests</a></div>
+      <div class="btn-row" style="margin-top:10px"><a class="btn btn-primary" href="#/admin/invites">${I.key} Invite a member</a><a class="btn btn-ghost" href="#/admin/requests">Invite requests</a><a class="btn btn-ghost" href="#/admin/alerts">🔕 Not getting alerts</a></div>
       <p class="small muted" style="margin:10px 2px"><b>Member</b>: reads, votes and posts. <b>Board</b>: trustees; board tools, IA cases and Board chat. <b>Executive board</b>: President, Vice President, Secretary and Treasurer; also sees executive-only IA cases and messages. <b>Admin</b>: everything, including votes, invites and approvals. An admin who holds a board seat also gets that seat's access.</p>
       <div class="card list">${list.map(m => html`<button class="item" data-id="${m.id}"><div class="grow"><b>${m.full_name}</b>${m.preferred_name ? html` <span class="muted">(${m.preferred_name})</span>` : ""}
         <div class="small muted"><b class="type-${typeOf(m)}">${typeLabel(m)}</b>${m.title && m.role !== "admin" ? " · " + m.title : ""} · ${m.email || ""}${m.badge_number ? " · #" + m.badge_number : ""}</div>${m.seniority_check === "differs" ? html`<span class="badge b-pending">Seniority date differs from list</span>` : ""}</div><div class="badge-stack"><span class="badge ${m.active ? "b-open" : "b-rejected"}">${m.active ? "Active" : "Disabled"}</span><span class="badge ${m.role === "member" ? "b-closed" : "b-gold"}">${roleLabel(m.role)}</span></div></button>`)}
