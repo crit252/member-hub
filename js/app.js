@@ -21,7 +21,6 @@ const I = {
   survey: raw(`<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 3v2h6V3M9 10h6M9 14h6M9 18h3"/></svg>`),
   logo: raw(`<img class="logo" src="icons/logo.png" alt="" width="64" height="64">`),
   home: raw(`<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>`),
-  castVote: raw(`<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 11v6"/><path d="M9 14h6"/><path d="M5 7V4a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3"/><rect x="3" y="7" width="18" height="14" rx="2"/></svg>`),
   vote: raw(`<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 12 2 2 4-4"/><path d="M5 7V4a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3"/><rect x="3" y="7" width="18" height="14" rx="2"/></svg>`),
   board: raw(`<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 9h8M8 13h5"/></svg>`),
   community: raw(`<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.5 3.4-5.5 6.5-5.5s5.7 2 6.5 5.5"/><circle cx="17" cy="9" r="2.5"/><path d="M16 14.6c2.6-.3 4.8 1.4 5.5 4.4"/></svg>`),
@@ -552,13 +551,12 @@ async function viewHome() {
           : ""}
         ${myIA.length ? html`<div class="card"><div class="row" style="justify-content:space-between"><h2 style="margin:0">My IA interviews</h2><span class="badge b-gold">${myIA.length}</span></div>
           <div class="list needs-list">${myIA.map(c => html`<a class="item" href="#/discipline/${c.id}"><div class="icon-bubble">${I.lock}</div><div class="grow"><b>${iaWhen(c.interview_at)}</b><div class="small muted">${c.member_name || "Member"}${c.nature ? " · " + c.nature : ""}${c.interview_location ? " · " + c.interview_location : ""}</div></div>${I.chev}</a>`)}</div></div>` : ""}
-        <div class="tiles bz-tiles three">
+        <div class="tiles bz-tiles ${isAdmin() ? "three" : "four"}">
           ${tileBtn(needs.length === 1 ? "#/board/" + needs[0].id : "#/board", I.board, "Member messages", needs.length)}
           ${tileBtn("#/bvotes", I.vote, "Board votes", bvToVote.length)}
           ${tileBtn("#/discipline", I.lock, "Discipline")}
           ${tileBtn("#/admin/invites", I.key, "Invites & Requests", reqWaiting.length)}
           ${isAdmin() ? tileBtn("#/admin", I.gear, "Admin", pending.length) : ""}
-          ${tileBtn("#/bvotes/new", I.castVote, "Cast a vote to the board")}
         </div>
       </section>` : ""}
       <a class="card tap row bg-cta" href="#/bargain"><div class="bg-cta-ico">🤝</div><div class="grow"><b>2027 Bargaining Priorities</b><div class="small">Read members' suggestions and add your own</div></div>${I.chev}</a>
@@ -3207,7 +3205,7 @@ async function viewBoardVotes() {
   const list = bvTab === "open" ? open : closed;
   return {
     title: "Board votes", back: true,
-    body: html`<a class="btn btn-primary btn-block" href="#/bvotes/new">🗳️ Cast a vote to the board</a>
+    body: html`<a class="btn btn-primary btn-block" href="#/bvotes/new">+ New vote</a>
       <div class="seg" style="margin:12px 0 10px"><button class="${bvTab === "open" ? "on" : ""}" data-t="open">Open (${open.length})</button><button class="${bvTab === "closed" ? "on" : ""}" data-t="closed">Record (${closed.length})</button></div>
       ${bvTab === "closed" && closed.length ? html`<div class="row" style="justify-content:flex-end;margin-bottom:8px"><button class="btn btn-sm btn-ghost" id="bvCsv">${I.download} Spreadsheet</button></div>` : ""}
       ${list.length ? html`<div class="card list">${list.map(v => { const voted = mine.find(b => b.vote_id === v.id); return html`<a class="item" href="#/bvotes/${v.id}"><div class="icon-bubble">🗳️</div><div class="grow">
@@ -3234,7 +3232,7 @@ function viewBoardVoteNew() {
   if (!isBoard()) return { title: "Board vote", back: true, body: html`<div class="err">Board members only.</div>` };
   const d = new Date(Date.now() + 7 * 864e5); d.setMinutes(0, 0, 0);
   return {
-    title: "Cast a vote to the board", back: true,
+    title: "New board vote", back: true,
     body: html`<form class="card" id="f">
       <label for="bt">Question</label><input id="bt" required maxlength="200" placeholder="e.g. Fund the Christmas party, up to $500">
       <label for="bd">Description</label><textarea id="bd" rows="5" maxlength="4000" placeholder="Who asked, what it's for, the cost, and anything the board should know before voting."></textarea>
