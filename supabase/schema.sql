@@ -2596,6 +2596,207 @@ $$;
 revoke all on function public.alert_status() from public, anon;
 grant execute on function public.alert_status() to authenticated;
 
+-- ---------------------------------------------------------------------
+-- 25. BOARD VOTES (votes of the board between meetings)
+--   Any board member puts a question to the whole board, or the executive
+--   board only. Recorded votes: the board sees who voted how. A vote closes
+--   as soon as one choice has more than half of the eligible board, when
+--   everyone has voted, at its deadline, or when its creator closes it.
+--   Closed votes stay as the board's record; the board can share a result
+--   with members (totals only, never who voted how).
+-- ---------------------------------------------------------------------
+create table if not exists public.board_votes (
+  id           uuid primary key default gen_random_uuid(),
+  title        text not null check (length(trim(title)) between 3 and 200),
+  description  text not null default '' check (length(description) <= 4000),
+  options      text[] not null check (cardinality(options) between 2 and 6),
+  audience     text not null default 'board' check (audience in ('board', 'exec')),
+  created_by   uuid references public.profiles(id) on delete set null default auth.uid(),
+  created_at   timestamptz not null default now(),
+  closes_at    timestamptz not null,
+  status       text not null default 'open' check (status in ('open', 'closed')),
+  closed_at    timestamptz,
+  close_reason text,
+  result       text,
+  eligible     int,
+  shared_at    timestamptz,
+  shared_by    uuid references public.profiles(id) on delete set null
+);
+create index if not exists board_votes_created_idx on public.board_votes (created_at desc);
+create table if not exists public.board_vote_ballots (
+  vote_id  uuid not null references public.board_votes(id) on delete cascade,
+  user_id  uuid not null references public.profiles(id) on delete cascade default auth.uid(),
+  choice   int not null,
+  cast_at  timestamptz not null default now(),
+  primary key (vote_id, user_id)
+);
+alter table public.board_votes enable row level security;
+alter table public.board_vote_ballots enable row level security;
+
+-- Who may see / vote on a board vote of this audience.
+create or replace function public.board_vote_visible(p_audience text) returns boolean
+language sql stable security definer set search_path = public as $$
+  select public.is_board() and (p_audience = 'board' or public.is_exec()
+    or not exists (select 1 from public.profiles p where p.active and p.role in ('board','admin') and public.exec_title(p.title)))
+$$;
+-- Everyone who gets a vote: active board members (executive titles only for executive votes).
+create or replace function public.board_vote_voters(p_audience text) returns setof uuid
+language sql stable security definer set search_path = public as $$
+  select p.id from public.profiles p
+   where p.active and p.role in ('board','admin')
+     and (p_audience = 'board' or public.exec_title(p.title)
+          or not exists (select 1 from public.profiles q where q.active and q.role in ('board','admin') and public.exec_title(q.title)))
+$$;
+revoke all on function public.board_vote_voters(text) from public, anon, authenticated;
+
+drop policy if exists "board votes read" on public.board_votes;
+create policy "board votes read" on public.board_votes for select using (public.board_vote_visible(audience));
+drop policy if exists "board ballots read" on public.board_vote_ballots;
+create policy "board ballots read" on public.board_vote_ballots for select
+  using (exists (select 1 from public.board_votes v where v.id = vote_id and public.board_vote_visible(v.audience)));
+-- No direct writes: everything goes through the functions below.
+
+-- Close a vote if it is decided. p_force: the creator or an admin closes it now.
+create or replace function public.board_vote_settle(p_id uuid, p_force boolean default false) returns boolean
+language plpgsql security definer set search_path = public as $$
+declare v public.board_votes; n int; cast_n int; top_i int; top_c int; second_c int; maj_i int; res text; reason text;
+begin
+  select * into v from public.board_votes where id = p_id for update;
+  if v.id is null or v.status <> 'open' then return false; end if;
+  select count(*) into n from public.board_vote_voters(v.audience);
+  select count(*) into cast_n from public.board_vote_ballots b where b.vote_id = p_id and b.user_id in (select public.board_vote_voters(v.audience));
+  -- A choice (other than Abstain) with more than half of the eligible board decides it.
+  select i into maj_i from (
+    select b.choice i, count(*) c from public.board_vote_ballots b
+     where b.vote_id = p_id and b.user_id in (select public.board_vote_voters(v.audience))
+     group by b.choice) t
+   where c * 2 > n and lower(coalesce(v.options[i + 1], '')) <> 'abstain'
+   limit 1;
+  if maj_i is not null then res := v.options[maj_i + 1]; reason := 'majority';
+  elsif cast_n >= n or now() >= v.closes_at or p_force then
+    reason := case when cast_n >= n then 'everyone voted' when p_force then 'closed early' else 'deadline' end;
+    -- Otherwise the choice with the most votes wins (Abstain doesn't count); a tie decides nothing.
+    select i, c into top_i, top_c from (
+      select b.choice i, count(*) c from public.board_vote_ballots b
+       where b.vote_id = p_id and b.user_id in (select public.board_vote_voters(v.audience))
+         and lower(coalesce(v.options[b.choice + 1], '')) <> 'abstain'
+       group by b.choice) t order by c desc limit 1;
+    select coalesce(max(c), 0) into second_c from (
+      select b.choice i, count(*) c from public.board_vote_ballots b
+       where b.vote_id = p_id and b.user_id in (select public.board_vote_voters(v.audience))
+         and lower(coalesce(v.options[b.choice + 1], '')) <> 'abstain' and b.choice <> top_i
+       group by b.choice) t;
+    res := case when top_i is null then 'No decision (no votes)' when top_c = second_c then 'No decision (tie)' else v.options[top_i + 1] end;
+  else
+    return false;
+  end if;
+  update public.board_votes set status = 'closed', closed_at = now(), close_reason = reason, result = res, eligible = n where id = p_id;
+  insert into public.audit_log(actor_id, action, details)
+  values (auth.uid(), 'board_vote.closed', jsonb_build_object('title', v.title, 'result', res, 'reason', reason));
+  return true;
+end $$;
+revoke all on function public.board_vote_settle(uuid, boolean) from public, anon, authenticated;
+
+create or replace function public.board_vote_create(p_title text, p_description text, p_options text[], p_audience text, p_closes_at timestamptz)
+returns uuid language plpgsql security definer set search_path = public as $$
+declare v_id uuid; v_opts text[];
+begin
+  if not public.is_board() then raise exception 'Only board members can start a board vote.'; end if;
+  if p_audience not in ('board','exec') then raise exception 'Choose who votes.'; end if;
+  if p_audience = 'exec' and not public.is_exec() then raise exception 'Only the executive board can start an executive board vote.'; end if;
+  select array_agg(left(trim(o), 120)) into v_opts from unnest(p_options) o where trim(o) <> '';
+  if cardinality(v_opts) < 2 or cardinality(v_opts) > 6 then raise exception 'Give 2 to 6 choices.'; end if;
+  if (select count(distinct lower(o)) from unnest(v_opts) o) <> cardinality(v_opts) then raise exception 'Each choice must be different.'; end if;
+  if p_closes_at < now() + interval '1 hour' or p_closes_at > now() + interval '30 days' then
+    raise exception 'The deadline must be between 1 hour and 30 days from now.';
+  end if;
+  insert into public.board_votes(title, description, options, audience, closes_at)
+  values (trim(p_title), coalesce(trim(p_description), ''), v_opts, p_audience, p_closes_at) returning id into v_id;
+  insert into public.audit_log(actor_id, action, details)
+  values (auth.uid(), 'board_vote.created', jsonb_build_object('title', trim(p_title), 'audience', p_audience));
+  return v_id;
+end $$;
+
+-- Cast or change my vote. Returns whether the vote just closed.
+create or replace function public.board_vote_cast(p_id uuid, p_choice int) returns boolean
+language plpgsql security definer set search_path = public as $$
+declare v public.board_votes;
+begin
+  select * into v from public.board_votes where id = p_id;
+  if v.id is null or not public.board_vote_visible(v.audience) then raise exception 'Vote not found.'; end if;
+  if not exists (select 1 from public.board_vote_voters(v.audience) x where x = auth.uid()) then raise exception 'You are not a voter on this question.'; end if;
+  if v.status <> 'open' then raise exception 'This vote is closed.'; end if;
+  if now() >= v.closes_at then perform public.board_vote_settle(p_id); raise exception 'This vote is closed.'; end if;
+  if p_choice < 0 or p_choice >= cardinality(v.options) then raise exception 'Pick one of the choices.'; end if;
+  insert into public.board_vote_ballots(vote_id, user_id, choice) values (p_id, auth.uid(), p_choice)
+  on conflict (vote_id, user_id) do update set choice = excluded.choice, cast_at = now();
+  return public.board_vote_settle(p_id);
+end $$;
+
+create or replace function public.board_vote_close(p_id uuid) returns boolean
+language plpgsql security definer set search_path = public as $$
+declare v public.board_votes;
+begin
+  select * into v from public.board_votes where id = p_id;
+  if v.id is null or not public.board_vote_visible(v.audience) then raise exception 'Vote not found.'; end if;
+  if v.created_by is distinct from auth.uid() and not public.is_admin() then raise exception 'Only the person who started this vote or an administrator can close it.'; end if;
+  return public.board_vote_settle(p_id, true);
+end $$;
+
+-- Share a closed result with members (totals only).
+create or replace function public.board_vote_share(p_id uuid, p_share boolean default true) returns void
+language plpgsql security definer set search_path = public as $$
+declare v public.board_votes;
+begin
+  select * into v from public.board_votes where id = p_id;
+  if v.id is null or not public.board_vote_visible(v.audience) then raise exception 'Vote not found.'; end if;
+  if v.status <> 'closed' then raise exception 'Share a vote after it closes.'; end if;
+  update public.board_votes set shared_at = case when p_share then coalesce(shared_at, now()) end,
+         shared_by = case when p_share then coalesce(shared_by, auth.uid()) end where id = p_id;
+  insert into public.audit_log(actor_id, action, details)
+  values (auth.uid(), case when p_share then 'board_vote.shared' else 'board_vote.unshared' end, jsonb_build_object('title', v.title));
+end $$;
+
+-- Board list: closes any vote past its deadline first.
+create or replace function public.board_votes_list() returns setof public.board_votes
+language plpgsql volatile security definer set search_path = public as $$
+declare r record;
+begin
+  if not public.is_board() then return; end if;
+  for r in select id from public.board_votes where status = 'open' and closes_at <= now() loop perform public.board_vote_settle(r.id); end loop;
+  return query select * from public.board_votes v where public.board_vote_visible(v.audience) order by (v.status = 'open') desc, v.created_at desc;
+end $$;
+
+-- Members: board decisions the board chose to share. Totals per choice, no names.
+create or replace function public.board_decisions() returns table(id uuid, title text, description text, result text, closed_at timestamptz, options text[], counts int[], audience text)
+language sql stable security definer set search_path = public as $$
+  select v.id, v.title, v.description, v.result, v.closed_at, v.options,
+         array(select (select count(*)::int from public.board_vote_ballots b where b.vote_id = v.id and b.choice = g.i) from generate_series(0, cardinality(v.options) - 1) g(i)),
+         v.audience
+    from public.board_votes v
+   where public.is_member() and v.status = 'closed' and v.shared_at is not null
+   order by v.closed_at desc
+$$;
+
+-- For the hourly server job: close votes whose deadline passed; returns the ones it closed.
+create or replace function public.board_votes_close_expired() returns setof uuid
+language plpgsql security definer set search_path = public as $$
+declare r record;
+begin
+  for r in select id from public.board_votes where status = 'open' and closes_at <= now() loop
+    if public.board_vote_settle(r.id) then return next r.id; end if;
+  end loop;
+end $$;
+revoke all on function public.board_votes_close_expired() from public, anon, authenticated;
+grant execute on function public.board_votes_close_expired() to service_role;
+
+do $$ declare f text; begin
+  foreach f in array array['board_vote_create(text,text,text[],text,timestamptz)','board_vote_cast(uuid,int)','board_vote_close(uuid)','board_vote_share(uuid,boolean)','board_votes_list()','board_decisions()'] loop
+    execute format('revoke all on function public.%s from public, anon', f);
+    execute format('grant execute on function public.%s to authenticated', f);
+  end loop;
+end $$;
+
 -- Give every current board member/admin a directory listing they can edit.
 do $$ begin perform public.ensure_board_listing(id) from public.profiles where active and role in ('board','admin'); end $$;
 

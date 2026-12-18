@@ -561,3 +561,15 @@ input[type="date"]::-webkit-date-and-time-value, input[type="datetime-local"]::-
 .su-ico { display: inline-block; border: 1px solid var(--line); border-radius: 6px; padding: 0 5px; font-size: .85em; }
 
 .notif-off { border: 2px solid var(--gold); }
+
+.bv-cta { margin: 10px 0 4px; }
+.bv-row { display: grid; grid-template-columns: minmax(0, 9rem) 1fr auto; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); }
+.bv-row:first-of-type { border-top: 0; }
+.bv-pick { width: 100%; justify-content: flex-start; }
+.bv-lbl { overflow: hidden; text-overflow: ellipsis; }
+.bv-bar { height: 10px; background: var(--bg); border-radius: 99px; overflow: hidden; }
+.bv-bar > span { display: block; height: 100%; background: var(--gold); border-radius: 99px; }
+.bv-n { min-width: 1.5em; text-align: right; }
+.bv-names { grid-column: 1 / -1; margin-top: -4px; }
+.bv-result { text-align: center; }
+.bv-result-big { font-size: 1.8rem; font-weight: 800; margin: 4px 0; }

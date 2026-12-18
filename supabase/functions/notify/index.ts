@@ -117,6 +117,28 @@ Deno.serve(async (req) => {
       audience = "users"; targets = (board ?? []).map((b: { id: string }) => b.id).filter((x: string) => !skip.has(x));
       if (!targets.length) return json({ sent: 0 });
       msg = { title: `${isExecTopic ? "Executive board" : "Board chat"}: ${short(topic?.title ?? "", 60)}`, body: `${me.full_name}: ${post.poll_options ? "📊 Poll: " : ""}${short(post.body, 120)}`, url: "#/boardchat/" + post.topic_id, tag: "bchat-" + post.topic_id };
+    } else if (type === "board_vote" || type === "board_vote_result") {
+      // A board vote was started, or just closed. Goes to everyone who votes on it.
+      if (!isBoard) return json({ error: "Not allowed" }, 403);
+      const { data: v } = await db.from("board_votes").select("title, audience, created_by, created_at, status, closed_at, result, options").eq("id", id).single();
+      if (!v) return json({ error: "Not found" }, 404);
+      const { data: everyone } = await db.from("profiles").select("id, title").eq("active", true).in("role", ["board", "admin"]);
+      const execTitle = (t: string | null) => ["president", "vice president", "secretary", "treasurer", "secretary treasurer"].includes((t ?? "").trim().replace(/[^A-Za-z]+/g, " ").trim().toLowerCase());
+      const anyExec = (everyone ?? []).some((b: { title: string | null }) => execTitle(b.title));
+      const voters = (everyone ?? []).filter((b: { title: string | null }) => v.audience !== "exec" || !anyExec || execTitle(b.title)).map((b: { id: string }) => b.id);
+      if (!voters.includes(me.id)) return json({ error: "Not allowed" }, 403);
+      const ex = v.audience === "exec" ? "Executive board vote" : "Board vote";
+      if (type === "board_vote") {
+        if (v.created_by !== me.id || !recent(v.created_at)) return json({ error: "Not allowed" }, 403);
+        msg = { title: `🗳️ ${ex}: please vote`, body: `${short(v.title, 100)} · from ${me.full_name}`, url: "#/bvotes/" + id, tag: "bvote-" + id };
+      } else {
+        if (v.status !== "closed" || !v.closed_at || !recent(v.closed_at)) return json({ error: "Not allowed" }, 403);
+        const { data: ballots } = await db.from("board_vote_ballots").select("choice").eq("vote_id", id);
+        const tally = (v.options as string[]).map((o, i) => `${(ballots ?? []).filter((b: { choice: number }) => b.choice === i).length} ${o}`).join(", ");
+        msg = { title: `🗳️ ${ex} closed: ${short(v.result ?? "", 40)}`, body: `${short(v.title, 90)} · ${tally}`, url: "#/bvotes/" + id, tag: "bvote-" + id };
+      }
+      audience = "users"; targets = voters.filter((x: string) => x !== me.id || type === "board_vote_result");
+      if (!targets.length) return json({ sent: 0 });
     } else if (type === "board_reply") {
       if (!isBoard) return json({ error: "Not allowed" }, 403);
       const { data: t } = await db.from("threads").select("member_id, subject").eq("id", id).single();

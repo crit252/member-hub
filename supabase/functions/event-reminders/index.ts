@@ -4,7 +4,8 @@
 // Board-only events remind the board only. Each event is reminded once;
 // changing an event's date or time lets it be reminded again.
 //
-// Also sends each member a "happy birthday" notification at about 8 AM Michigan time.
+// Also closes board votes whose deadline passed (and tells the board the result),
+// and sends each member a "happy birthday" notification at about 8 AM Michigan time.
 //
 // Called only by the database scheduler with the x-cron-secret header,
 // which must match the CRON_SECRET function secret. Deploy with verify_jwt = false.
@@ -57,7 +58,8 @@ Deno.serve(async (req) => {
       }));
     }
     const birthdays = await sendBirthdays(now);
-    return json({ checked: events?.length ?? 0, reminded, sent, removed, birthdays });
+    const boardVotes = await closeBoardVotes();
+    return json({ checked: events?.length ?? 0, reminded, sent, removed, birthdays, boardVotes });
   } catch (e) {
     console.error(e);
     return json({ error: String((e as Error).message ?? e) }, 500);
@@ -95,4 +97,28 @@ async function sendBirthdays(now: Date) {
     n++;
   }
   return n;
+}
+
+// Board votes past their deadline: close them and send the result to everyone who voted on it.
+async function closeBoardVotes() {
+  const { data: ids, error } = await db.rpc("board_votes_close_expired");
+  if (error) throw error;
+  const execTitle = (t: string | null) => ["president", "vice president", "secretary", "treasurer", "secretary treasurer"].includes((t ?? "").trim().replace(/[^A-Za-z]+/g, " ").trim().toLowerCase());
+  for (const id of (ids ?? []) as string[]) {
+    const { data: v } = await db.from("board_votes").select("title, audience, result, options").eq("id", id).single();
+    if (!v) continue;
+    const { data: ballots } = await db.from("board_vote_ballots").select("choice").eq("vote_id", id);
+    const { data: everyone } = await db.from("profiles").select("id, title").eq("active", true).in("role", ["board", "admin"]);
+    const anyExec = (everyone ?? []).some((b: { title: string | null }) => execTitle(b.title));
+    const voters = (everyone ?? []).filter((b: { title: string | null }) => v.audience !== "exec" || !anyExec || execTitle(b.title)).map((b: { id: string }) => b.id);
+    const tally = (v.options as string[]).map((o, i) => `${(ballots ?? []).filter((b: { choice: number }) => b.choice === i).length} ${o}`).join(", ");
+    const msg = { title: `🗳️ ${v.audience === "exec" ? "Executive board vote" : "Board vote"} closed: ${v.result}`, body: `${String(v.title).slice(0, 90)} · ${tally}`, url: "#/bvotes/" + id, tag: "bvote-" + id };
+    if (!voters.length) continue;
+    const { data: subs } = await db.from("push_subscriptions").select("id, endpoint, p256dh, auth").in("user_id", voters);
+    await Promise.allSettled((subs ?? []).map(async (s) => {
+      try { await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, JSON.stringify(msg), { TTL: 60 * 60 * 12 }); }
+      catch (err) { const code = (err as { statusCode?: number }).statusCode; if (code === 404 || code === 410) await db.from("push_subscriptions").delete().eq("id", s.id); }
+    }));
+  }
+  return (ids ?? []).length;
 }

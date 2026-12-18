@@ -257,7 +257,7 @@ const ROUTES = [
   [/^#\/community$/, () => viewCommunity()], [/^#\/community\/(.+)$/, m => viewPost(m[1])],
   [/^#\/more$/, () => viewMore()], [/^#\/card$/, () => viewCard()], [/^#\/docs$/, () => viewDocs()], [/^#\/directory$/, () => viewDirectory()],
   [/^#\/notifications$/, () => viewNotifications()], [/^#\/about$/, () => viewAbout()], [/^#\/profile$/, () => viewProfile()], [/^#\/install$/, () => viewInstall()],
-  [/^#\/admin$/, () => viewAdmin()], [/^#\/admin\/members$/, () => viewAdminMembers()], [/^#\/admin\/alerts$/, () => viewAlerts()], [/^#\/setup$/, () => viewSetup()], [/^#\/admin\/invites$/, () => viewAdminInvites()],
+  [/^#\/admin$/, () => viewAdmin()], [/^#\/admin\/members$/, () => viewAdminMembers()], [/^#\/admin\/alerts$/, () => viewAlerts()], [/^#\/setup$/, () => viewSetup()], [/^#\/bvotes$/, () => viewBoardVotes()], [/^#\/bvotes\/new$/, () => viewBoardVoteNew()], [/^#\/bvotes\/([\w-]+)$/, m => viewBoardVote(m[1])], [/^#\/decisions$/, () => viewDecisions()], [/^#\/admin\/invites$/, () => viewAdminInvites()],
   [/^#\/admin\/moderation$/, () => viewModeration()], [/^#\/admin\/audit$/, () => viewAudit()], [/^#\/admin\/push$/, () => viewPushSetup()],
   [/^#\/security$/, () => viewSecurity()], [/^#\/boardchat$/, () => viewBoardChat()], [/^#\/boardchat\/new$/, () => viewBoardChat(true)], [/^#\/boardchat\/([0-9a-z-]+)$/, m => viewBoardTopic(m[1])],
   [/^#\/events$/, () => viewEvents()], [/^#\/resources$/, () => viewResources()], [/^#\/guides$/, () => viewGuides()], [/^#\/guides\/([^/]+)$/, m => viewGuide(m[1])], [/^#\/library\/(CBA|HR|Bylaws|Seniority|KCSO)$/, m => viewLibrary(m[1])], [/^#\/library\/(CBA|HR|Bylaws|KCSO)\/g\/(.+)$/, m => viewLibGroup(m[1], decodeURIComponent(m[2]))], [/^#\/reps$/, () => viewReps()], [/^#\/admin\/requests$/, () => viewInviteRequests()],
@@ -498,7 +498,9 @@ async function viewHome() {
   const reqWaiting = reqs.filter(r => r.status === "pending");
   const bargainWaiting = isBoard() ? await api.bargain.pendingCount().catch(() => 0) : 0;
   const bdays = isBoard() ? (await api.birthdaysToday().catch(() => [])).filter(b => b.id !== S.me.id) : [];
-  const needCount = needs.length + reqWaiting.length + pending.length + iaAsks.length + iaNobody.length + bargainWaiting;
+  const [bvAll, bvMine] = isBoard() ? await Promise.all([api.bvotes.list().catch(() => []), api.bvotes.myBallots().catch(() => [])]) : [[], []];
+  const bvToVote = bvAll.filter(v => v.status === "open" && !bvMine.some(b => b.vote_id === v.id));
+  const needCount = needs.length + reqWaiting.length + pending.length + iaAsks.length + iaNobody.length + bargainWaiting + bvToVote.length;
   const waiting = polls.filter(p => p.status === "open" && !p.my_receipt);
   const hour = new Date().getHours();
   const greet = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
@@ -537,6 +539,7 @@ async function viewHome() {
         ${needCount || joined.length ? html`<div class="card needs" id="bz-needs"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Needs a response</h2><span class="badge ${needCount ? "b-rejected" : "b-open"}">${needCount || "All clear"}</span></div>
         <div class="list needs-list">${iaAsks.map(r => html`<div class="item" style="flex-wrap:wrap"><div class="icon-bubble">${I.lock}</div><a class="grow" href="#/discipline/${r.case_id}" style="color:inherit;text-decoration:none"><b>IA needs a rep. Can you cover?</b><div class="small muted">${iaWhen(r.ia_cases?.interview_at)}${r.ia_cases?.nature ? " · " + r.ia_cases.nature : ""}</div></a>
             <div class="btn-row" style="width:100%;justify-content:flex-end"><button class="btn btn-sm btn-ghost" data-cant="${r.case_id}">Can't make it</button><button class="btn btn-sm btn-primary" data-can="${r.case_id}">${I.check} I can cover</button></div></div>`)}
+          ${bvToVote.map(v => html`<a class="item" href="#/bvotes/${v.id}"><div class="icon-bubble">🗳️</div><div class="grow"><b>Your vote is needed${v.audience === "exec" ? html` ${execBadge("🔒 Executive board", "exec-tag")}` : ""}</b><div class="small muted">${v.title} · closes ${fmtDate(v.closes_at)}</div></div>${I.chev}</a>`)}
           ${iaNobody.map(c => html`<a class="item" href="#/discipline/${c.id}"><div class="icon-bubble">${I.lock}</div><div class="grow"><b>No one asked can cover an IA</b><div class="small muted">${iaWhen(c.interview_at)} · Tap to ask more board members</div></div>${I.chev}</a>`)}
           ${needs.length ? html`${needs.slice(0, 5).map(t => html`<a class="item" href="#/board/${t.id}"><div class="icon-bubble">${I.board}</div><div class="grow"><b>${nameOf(t.member_id)}</b><div class="small muted">${t.subject} · ${ago(t.last_activity_at)}</div></div>${I.chev}</a>`)}
           ${needs.length > 5 ? html`<a class="item" href="#/board"><div class="grow small">See all ${needs.length} messages</div>${I.chev}</a>` : ""}` : ""}
@@ -548,8 +551,10 @@ async function viewHome() {
           : ""}
         ${myIA.length ? html`<div class="card"><div class="row" style="justify-content:space-between"><h2 style="margin:0">My IA interviews</h2><span class="badge b-gold">${myIA.length}</span></div>
           <div class="list needs-list">${myIA.map(c => html`<a class="item" href="#/discipline/${c.id}"><div class="icon-bubble">${I.lock}</div><div class="grow"><b>${iaWhen(c.interview_at)}</b><div class="small muted">${c.member_name || "Member"}${c.nature ? " · " + c.nature : ""}${c.interview_location ? " · " + c.interview_location : ""}</div></div>${I.chev}</a>`)}</div></div>` : ""}
-        <div class="tiles bz-tiles ${isAdmin() ? "four" : "three"}">
+        <a class="btn btn-primary btn-block bv-cta" href="#/bvotes/new">🗳️ Cast a vote to the board</a>
+        <div class="tiles bz-tiles ${isAdmin() ? "three" : "four"}">
           ${tileBtn(needs.length === 1 ? "#/board/" + needs[0].id : "#/board", I.board, "Member messages", needs.length)}
+          ${tileBtn("#/bvotes", I.vote, "Board votes", bvToVote.length)}
           ${tileBtn("#/discipline", I.lock, "Discipline")}
           ${tileBtn("#/admin/invites", I.key, "Invites & Requests", reqWaiting.length)}
           ${isAdmin() ? tileBtn("#/admin", I.gear, "Admin", pending.length) : ""}
@@ -1470,6 +1475,7 @@ function viewMore() {
         ${item("#/events", I.cal, "Events")}
         ${item("#/reps", I.reps, "Peer Support")}
         ${item("#/bargain", I.survey, "2027 Bargaining Priorities")}
+        ${item("#/decisions", I.vote, html`Board decisions<div class="small muted">What the board voted on between meetings</div>`)}
         ${isAdmin() ? item("#/admin/alerts", I.bell, html`Not getting alerts<div class="small muted">Members without the app or notifications</div>`) : ""}
         ${isBoard() ? item("#/surveys", I.survey, html`Surveys<div class="small muted">Anonymous member surveys</div>`) : ""}
         ${item("#/directory", I.people, "Board directory")}
@@ -3184,6 +3190,133 @@ async function viewModeration() {
           <div class="btn-row" style="margin-top:12px"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-danger">Reject</button></div></form>`,
         (m, close) => $("#f", m).onsubmit = async e => { e.preventDefault(); await busy(e.submitter, () => api.posts.moderate(b.dataset.rej, false, $("#r", m).value.trim())); close(); render(); }));
     }
+  };
+}
+
+// =====================================================================
+//  BOARD VOTES: the board votes on a question between meetings
+// =====================================================================
+const BV_REASON = { majority: "a majority of the board agreed", "everyone voted": "everyone voted", deadline: "the deadline passed", "closed early": "closed early by its creator or an admin" };
+const bvTally = v => v.options.map((o, i) => ({ o, i, who: (v.ballots || []).filter(b => b.choice === i) }));
+let bvTab = "open";
+async function viewBoardVotes() {
+  if (!isBoard()) return { title: "Board votes", back: true, body: html`<div class="err">Board members only.</div>` };
+  const [all, mine] = await Promise.all([api.bvotes.list(), api.bvotes.myBallots()]);
+  const open = all.filter(v => v.status === "open"), closed = all.filter(v => v.status === "closed");
+  const list = bvTab === "open" ? open : closed;
+  return {
+    title: "Board votes", back: true,
+    body: html`<a class="btn btn-primary btn-block" href="#/bvotes/new">🗳️ Cast a vote to the board</a>
+      <div class="seg" style="margin:12px 0 10px"><button class="${bvTab === "open" ? "on" : ""}" data-t="open">Open (${open.length})</button><button class="${bvTab === "closed" ? "on" : ""}" data-t="closed">Record (${closed.length})</button></div>
+      ${bvTab === "closed" && closed.length ? html`<div class="row" style="justify-content:flex-end;margin-bottom:8px"><button class="btn btn-sm btn-ghost" id="bvCsv">${I.download} Spreadsheet</button></div>` : ""}
+      ${list.length ? html`<div class="card list">${list.map(v => { const voted = mine.find(b => b.vote_id === v.id); return html`<a class="item" href="#/bvotes/${v.id}"><div class="icon-bubble">🗳️</div><div class="grow">
+          <b>${v.title}</b>${v.audience === "exec" ? html` ${execBadge("🔒 Executive board", "exec-tag")}` : ""}
+          <div class="small muted">${v.status === "open" ? html`${voted ? "✓ You voted" : html`<b style="color:var(--danger,#b42318)">Your vote needed</b>`} · closes ${fmtDate(v.closes_at)}` : html`<b>${v.result}</b> · ${fmtDay(v.closed_at)}${v.shared_at ? " · shared with members" : ""}`}</div></div>${I.chev}</a>`; })}</div>`
+        : html`<div class="empty">${bvTab === "open" ? "No open board votes." : "No closed board votes yet."}</div>`}
+      <p class="small muted" style="margin-top:10px">Board votes are recorded: everyone on the board sees how each member voted. A vote closes as soon as one choice has more than half of the board, when everyone has voted, or at its deadline.</p>`,
+    mount(root) {
+      $$("[data-t]", root).forEach(b => b.onclick = () => { bvTab = b.dataset.t; render(); });
+      $("#bvCsv", root)?.addEventListener("click", async () => {
+        const rows = [["Question", "Details", "Who voted", "Started", "Started by", "Closed", "Result", "Why it closed", "Votes", "How each member voted", "Shared with members"]];
+        for (const v0 of closed) {
+          const v = await api.bvotes.get(v0.id); if (!v) continue;
+          const t = bvTally(v);
+          rows.push([v.title, v.description, v.audience === "exec" ? "Executive board" : "Whole board", fmtDay(v.created_at), nameOf(v.created_by), fmtDay(v.closed_at), v.result, BV_REASON[v.close_reason] || v.close_reason || "",
+            t.map(x => `${x.o}: ${x.who.length}`).join("; "), t.flatMap(x => x.who.map(b => `${nameOf(b.user_id)}: ${x.o}`)).join("; "), v.shared_at ? fmtDay(v.shared_at) : "No"]);
+        }
+        const q = x => `"${String(x ?? "").replace(/"/g, '""')}"`; const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob(["\ufeff" + rows.map(r => r.map(q).join(",")).join("\r\n")], { type: "text/csv" })); a.download = "board-votes.csv"; a.click();
+      });
+    }
+  };
+}
+function viewBoardVoteNew() {
+  if (!isBoard()) return { title: "Board vote", back: true, body: html`<div class="err">Board members only.</div>` };
+  const d = new Date(Date.now() + 7 * 864e5); d.setMinutes(0, 0, 0);
+  return {
+    title: "Cast a vote to the board", back: true,
+    body: html`<form class="card" id="f">
+      <label for="bt">Question</label><input id="bt" required maxlength="200" placeholder="e.g. Fund the Christmas party, up to $500">
+      <label for="bd">Description</label><textarea id="bd" rows="5" maxlength="4000" placeholder="Who asked, what it's for, the cost, and anything the board should know before voting."></textarea>
+      <label>Choices</label><div id="opts"></div>
+      <button type="button" class="btn btn-sm btn-ghost" id="addOpt" style="margin-top:6px">+ Add a choice</button>
+      <div class="hint">"Abstain" never counts toward a majority.</div>
+      ${isExec() ? html`<label>Who votes?</label><div class="seg" id="aud"><button type="button" class="on" data-a="board">👥 Whole board</button><button type="button" class="aud-exec" data-a="exec">🔒 Executive board only</button></div>` : ""}
+      <label for="bc">Deadline</label><input id="bc" type="datetime-local" required value="${localInput(d.toISOString())}">
+      <div class="hint">It closes sooner if one choice gets more than half of the board, or everyone votes.</div>
+      <div id="msg"></div>
+      <button class="btn btn-primary btn-block" style="margin-top:14px">Send to the board</button></form>`,
+    mount(root) {
+      let aud = "board", opts = ["Yes", "No", "Abstain"];
+      const draw = () => { $("#opts", root).innerHTML = rend(html`${opts.map((o, i) => html`<div class="row bv-opt" style="gap:6px;margin-top:6px"><input data-o="${i}" value="${o}" maxlength="120" placeholder="Choice ${i + 1}">${opts.length > 2 ? html`<button type="button" class="btn btn-sm btn-ghost" data-x="${i}" aria-label="Remove">✕</button>` : ""}</div>`)}`);
+        $$("[data-o]", root).forEach(x => x.oninput = () => { opts[+x.dataset.o] = x.value; });
+        $$("[data-x]", root).forEach(x => x.onclick = () => { opts.splice(+x.dataset.x, 1); draw(); });
+        $("#addOpt", root).hidden = opts.length >= 6; };
+      draw();
+      $("#addOpt", root).onclick = () => { opts.push(""); draw(); $$("[data-o]", root).at(-1).focus(); };
+      $$("#aud button", root).forEach(b => b.onclick = () => { aud = b.dataset.a; $$("#aud button", root).forEach(x => x.classList.toggle("on", x === b));  });
+      $("#f", root).onsubmit = async e => {
+        e.preventDefault();
+        try {
+          const id = await busy(e.submitter, () => api.bvotes.create({ title: $("#bt", root).value, description: $("#bd", root).value, options: opts.map(o => o.trim()).filter(Boolean), audience: aud, closes_at: new Date($("#bc", root).value).toISOString() }));
+          api.push.notify("board_vote", id).catch(() => {});
+          toast("Sent to the board"); location.hash = "#/bvotes/" + id;
+        } catch (err) { $("#msg", root).innerHTML = rend(html`<div class="err">${err.message}</div>`); }
+      };
+    }
+  };
+}
+async function viewBoardVote(id) {
+  if (!isBoard()) return { title: "Board vote", back: true, body: html`<div class="err">Board members only.</div>` };
+  await api.bvotes.list().catch(() => []);   // closes it first if its deadline passed
+  const v = await api.bvotes.get(id);
+  if (!v) return { title: "Board vote", back: true, body: html`<div class="empty">This vote wasn't found.</div>` };
+  const t = bvTally(v), mine = (v.ballots || []).find(b => b.user_id === S.me.id), total = (v.ballots || []).length;
+  const open = v.status === "open", canClose = open && (v.created_by === S.me.id || isAdmin());
+  return {
+    title: "Board vote", back: true,
+    body: html`<div class="card">
+        ${v.audience === "exec" ? html`<div style="margin-bottom:6px">${execBadge("🔒 Executive board only", "exec-tag")}</div>` : ""}
+        <h2 style="margin-top:0">${v.title}</h2>
+        ${v.description ? html`<p style="white-space:pre-wrap">${v.description}</p>` : ""}
+        <p class="small muted" style="margin:0">Started by ${nameOf(v.created_by)} · ${fmtDate(v.created_at)}<br>${open ? html`Closes ${fmtDate(v.closes_at)}, or sooner if one choice gets a majority` : html`Closed ${fmtDate(v.closed_at)}: ${BV_REASON[v.close_reason] || v.close_reason}`}</p></div>
+      ${open ? "" : html`<div class="card bv-result"><div class="small muted">RESULT</div><div class="bv-result-big">${v.result}</div><div class="small muted">${t.map(x => `${x.who.length} ${x.o}`).join(" · ")}${v.eligible ? ` · ${v.eligible} on the board` : ""}</div></div>`}
+      <div class="card"><h2 style="margin-top:0">${open ? "Your vote" : "How the board voted"}</h2>
+        ${t.map(x => html`<div class="bv-row ${mine?.choice === x.i ? "mine" : ""}">
+          ${open ? html`<button class="btn ${mine?.choice === x.i ? "btn-primary" : "btn-ghost"} bv-pick" data-c="${x.i}">${mine?.choice === x.i ? "✓ " : ""}${x.o}</button>` : html`<b class="bv-lbl">${x.o}</b>`}
+          <div class="bv-bar"><span style="width:${total ? Math.round(x.who.length / total * 100) : 0}%"></span></div><b class="bv-n">${x.who.length}</b>
+          ${x.who.length ? html`<div class="bv-names small muted">${x.who.map(b => nameOf(b.user_id)).join(", ")}</div>` : ""}</div>`)}
+        ${open ? html`<p class="small muted" style="margin:8px 0 0">${mine ? "You can change your vote until it closes." : "Tap a choice to vote."} Recorded vote: the board sees how each member voted.</p>` : ""}</div>
+      ${canClose ? html`<button class="btn btn-ghost btn-block" id="bvClose">Close this vote now</button>` : ""}
+      ${!open ? html`<div class="card"><h2 style="margin-top:0">Members</h2>
+        ${v.shared_at ? html`<p class="small">${I.check} Shared with members on ${fmtDay(v.shared_at)}. They see the question, result and totals under <b>More → Board decisions</b>, never who voted how.</p>
+          <div class="btn-row"><button class="btn btn-sm btn-ghost" id="bvAnn">Also post an announcement</button><button class="btn btn-sm btn-ghost" id="bvUnshare">Stop sharing</button></div>`
+        : html`<p class="small muted">Share the result so members can see what the board decided between meetings. They see the question, result and totals, not who voted how.</p><button class="btn btn-primary btn-block" id="bvShare">Share with members</button>`}</div>` : ""}`,
+    mount(root) {
+      $$("[data-c]", root).forEach(b => b.onclick = () => busy(b, async () => {
+        const closed = await api.bvotes.cast(id, +b.dataset.c);
+        if (closed) { api.push.notify("board_vote_result", id).catch(() => {}); toast("Vote recorded. That decided it, so the vote is closed."); } else toast("Vote recorded");
+        render();
+      }).catch(err => toast(err.message)));
+      $("#bvClose", root)?.addEventListener("click", async () => {
+        if (!await confirmBox("Close this vote now?", "The choice with the most votes wins (Abstain doesn't count). A tie decides nothing.", "Close vote")) return;
+        await api.bvotes.close(id); api.push.notify("board_vote_result", id).catch(() => {}); render();
+      });
+      $("#bvShare", root)?.addEventListener("click", async e => { await busy(e.currentTarget, () => api.bvotes.share(id, true)); toast("Shared with members"); render(); });
+      $("#bvUnshare", root)?.addEventListener("click", async () => { if (await confirmBox("Stop sharing?", "Members will no longer see this decision.", "Stop sharing", true)) { await api.bvotes.share(id, false); render(); } });
+      $("#bvAnn", root)?.addEventListener("click", () => newAnnouncement({ heading: "Post the board's decision", title: `Board decision: ${v.title}`,
+        body: `Between meetings, the board voted on: ${v.title}.\n\nResult: ${v.result} (${t.filter(x => x.who.length).map(x => `${x.who.length} ${x.o}`).join(", ")}).${v.description ? "\n\n" + v.description : ""}` }));
+    }
+  };
+}
+async function viewDecisions() {
+  const list = await api.bvotes.decisions();
+  return {
+    title: "Board decisions", back: true,
+    body: html`<p class="small muted" style="margin:0 2px 10px">Questions the board voted on between membership meetings, with the result and vote totals.</p>
+      ${list.length ? list.map(v => html`<div class="card"><div class="row" style="justify-content:space-between;gap:8px"><b>${v.title}</b><span class="badge b-gold">${v.result}</span></div>
+        ${v.description ? html`<p class="small" style="white-space:pre-wrap;margin:8px 0">${v.description}</p>` : ""}
+        <div class="small muted">${fmtDay(v.closed_at)} · ${v.options.map((o, i) => `${v.counts[i]} ${o}`).join(" · ")}${v.audience === "exec" ? " · Executive board" : ""}</div></div>`)
+        : html`<div class="empty">No board decisions have been shared yet.</div>`}`
   };
 }
 

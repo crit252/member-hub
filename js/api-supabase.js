@@ -79,6 +79,21 @@ export const api = {
     return p;
   },
   async setBirthDate(d) { check(await sb.rpc("set_birth_date", { p_date: d })); },
+  bvotes: {
+    async list() { return check(await sb.rpc("board_votes_list")) || []; },
+    async get(id) {
+      const v = check(await sb.from("board_votes").select("*").eq("id", id).maybeSingle());
+      if (!v) return null;
+      v.ballots = check(await sb.from("board_vote_ballots").select("user_id, choice, cast_at").eq("vote_id", id));
+      return v;
+    },
+    async myBallots() { return check(await sb.from("board_vote_ballots").select("vote_id, choice").eq("user_id", uid)); },
+    async create(f) { return check(await sb.rpc("board_vote_create", { p_title: f.title, p_description: f.description, p_options: f.options, p_audience: f.audience, p_closes_at: f.closes_at })); },
+    async cast(id, choice) { return check(await sb.rpc("board_vote_cast", { p_id: id, p_choice: choice })); },
+    async close(id) { return check(await sb.rpc("board_vote_close", { p_id: id })); },
+    async share(id, on) { check(await sb.rpc("board_vote_share", { p_id: id, p_share: on })); },
+    async decisions() { return check(await sb.rpc("board_decisions")) || []; },
+  },
   async alertStatus() { return check(await sb.rpc("alert_status")) || []; },
   async birthdaysToday() { return check(await sb.rpc("birthdays_today")) || []; },
   async birthDateOf(id) { const { data } = await sb.from("member_private").select("birth_date").eq("user_id", id).maybeSingle(); return data?.birth_date || null; },

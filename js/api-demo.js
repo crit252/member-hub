@@ -261,6 +261,32 @@ export const api = {
 
   async me() { return wait(me()); },
   async setBirthDate(d) { const a = new Date(d), cut = new Date(); cut.setFullYear(cut.getFullYear() - 16); if (!d || a > cut || a < new Date("1920-01-01")) throw new Error("Please enter a valid date of birth."); me().birth_date = d; save(); },
+  bvotes: {
+    _voters(aud) { const ex = t => ["president", "vice president", "secretary", "treasurer"].includes(String(t || "").toLowerCase()); const b = db.profiles.filter(p => p.active && (p.role === "board" || p.role === "admin")); const anyEx = b.some(p => ex(p.title)); return b.filter(p => aud !== "exec" || !anyEx || ex(p.title)).map(p => p.id); },
+    _all() { return db.bvotes ||= []; },
+    _settle(v, force) {
+      if (v.status !== "open") return false;
+      const voters = this._voters(v.audience), n = voters.length, bal = v.ballots.filter(b => voters.includes(b.user_id));
+      const cnt = v.options.map((_, i) => bal.filter(b => b.choice === i).length), abst = i => v.options[i].toLowerCase() === "abstain";
+      const maj = cnt.findIndex((c, i) => c * 2 > n && !abst(i));
+      let res, reason;
+      if (maj >= 0) { res = v.options[maj]; reason = "majority"; }
+      else if (bal.length >= n || new Date() >= new Date(v.closes_at) || force) {
+        reason = bal.length >= n ? "everyone voted" : force ? "closed early" : "deadline";
+        const real = cnt.map((c, i) => abst(i) ? -1 : c), top = Math.max(...real), tops = real.filter(c => c === top).length;
+        res = top <= 0 ? "No decision (no votes)" : tops > 1 ? "No decision (tie)" : v.options[real.indexOf(top)];
+      } else return false;
+      Object.assign(v, { status: "closed", closed_at: now(), close_reason: reason, result: res, eligible: n }); return true;
+    },
+    async list() { if (!isBoard()) return []; const l = this._all(); l.forEach(v => this._settle(v)); save(); return wait(l.filter(v => v.audience === "board" || this._voters("exec").includes(db.me)).slice().sort((a, b) => (b.status === "open") - (a.status === "open") || b.created_at.localeCompare(a.created_at)).map(v => ({ ...v, ballots: undefined }))); },
+    async get(id) { const v = this._all().find(x => x.id === id); if (!v || (v.audience === "exec" && !this._voters("exec").includes(db.me))) return null; return wait(JSON.parse(JSON.stringify(v))); },
+    async myBallots() { return wait(this._all().flatMap(v => v.ballots.filter(b => b.user_id === db.me).map(b => ({ vote_id: v.id, choice: b.choice })))); },
+    async create(f) { if (!isBoard()) throw new Error("Only board members can start a board vote."); const opts = f.options.map(o => o.trim()).filter(Boolean); if (opts.length < 2) throw new Error("Give 2 to 6 choices."); const v = { id: uuid(), title: f.title.trim(), description: f.description || "", options: opts, audience: f.audience, created_by: db.me, created_at: now(), closes_at: f.closes_at, status: "open", ballots: [] }; this._all().unshift(v); save(); return wait(v.id); },
+    async cast(id, choice) { const v = this._all().find(x => x.id === id); if (!v || v.status !== "open") throw new Error("This vote is closed."); v.ballots = v.ballots.filter(b => b.user_id !== db.me); v.ballots.push({ user_id: db.me, choice, cast_at: now() }); const c = this._settle(v); save(); return wait(c); },
+    async close(id) { const v = this._all().find(x => x.id === id); const c = this._settle(v, true); save(); return wait(c); },
+    async share(id, on) { const v = this._all().find(x => x.id === id); v.shared_at = on ? now() : null; save(); await wait(); },
+    async decisions() { return wait(this._all().filter(v => v.status === "closed" && v.shared_at).map(v => ({ ...v, counts: v.options.map((_, i) => v.ballots.filter(b => b.choice === i).length), ballots: undefined }))); },
+  },
   async alertStatus() {
     if (me().role !== "admin") return [];
     return wait(db.profiles.filter(p => p.active).map((p, i) => ({ id: p.id, name: p.preferred_name ? p.preferred_name + " " + p.full_name.split(" ").slice(-1)[0] : p.full_name, phone: p.phone || "616-555-01" + String(10 + i), role: p.role, title: p.title,
