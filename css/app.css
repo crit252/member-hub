@@ -610,3 +610,11 @@ input[type="date"]::-webkit-date-and-time-value, input[type="datetime-local"]::-
 .meter { height: 8px; border-radius: 999px; background: var(--bg, #eef1f6); overflow: hidden; }
 .meter > span { display: block; height: 100%; background: var(--gold, #c9a227); border-radius: 999px; }
 .ok-text { color: #1f8a4c; font-weight: 600; }
+
+.dm-res { margin-top: 6px; }
+.dm-hit { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--line, #d7dce5); border-radius: 12px; margin-top: 6px; }
+.dm-add { min-width: 44px; font-size: 1.2rem; line-height: 1; padding: 6px 0; }
+.dm-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.dm-chip { display: inline-flex; align-items: center; gap: 4px; background: var(--navy, #0b2545); color: #fff; border-radius: 999px; padding: 4px 4px 4px 12px; font-size: .85rem; font-weight: 600; }
+.dm-chip button { background: rgba(255,255,255,.18); color: #fff; border: 0; width: 24px; height: 24px; border-radius: 50%; font-size: 1rem; line-height: 1; cursor: pointer; }
+.dm-hit .grow { flex: 1; min-width: 0; }

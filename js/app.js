@@ -1280,9 +1280,10 @@ async function viewDmNew() {
       <label for="dmt" style="margin-top:10px">Message</label><textarea id="dmt" required maxlength="5000" rows="5" placeholder="Write your message…"></textarea>
       <label style="margin-top:14px">To</label>
       <div class="dm-groups">${groups.map(([k, l]) => html`<button type="button" class="chip" data-g="${k}">+ ${l}</button>`)}<button type="button" class="chip" data-g="none">Clear</button></div>
-      <input id="dmq" type="search" placeholder="Search members by name" style="margin-top:8px">
-      <div class="dm-pick" id="dmlist">${people.map(m => html`<label class="dm-row" data-name="${(m.name + " " + m.full_name).toLowerCase()}"><input type="checkbox" value="${m.id}"><span class="grow">${m.name}${m.name !== m.full_name ? html` <span class="muted small">(${m.full_name})</span>` : ""}</span>${m.unit ? html`<span class="small muted">${m.unit}</span>` : ""}</label>`)}</div>
-      <div class="small" id="dmcount" style="margin-top:6px">No one picked yet.</div>
+      <input id="dmq" type="search" placeholder="Type a name to add someone" autocomplete="off" style="margin-top:8px">
+      <div id="dmres" class="dm-res"></div>
+      <div class="small" id="dmcount" style="margin-top:8px">No one picked yet.</div>
+      <div id="dmchips" class="dm-chips"></div>
       <div id="dmmode" hidden style="margin-top:12px">
         <label>How should it be sent?</label>
         <label class="dm-mode"><input type="radio" name="dmm" value="private" checked><span><b>Private to each person</b><br><span class="small muted">Each person gets their own conversation with you. They don't see who else got it, and their reply comes only to you.</span></span></label>
@@ -1292,21 +1293,36 @@ async function viewDmNew() {
       <div class="small muted" style="margin-top:8px">Members get a phone notification that says "New message from the board". The message itself doesn't show on their lock screen.</div>
     </form>`,
     mount(root) {
-      const boxes = $$("#dmlist input", root);
+      const byId = new Map(people.map(m => [m.id, m]));
+      const esc2 = t => String(t).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+      const q = $("#dmq", root);
+      const results = () => {
+        const t = q.value.trim().toLowerCase(), box = $("#dmres", root);
+        if (!t) { box.innerHTML = ""; return; }
+        const hits = people.filter(m => (m.name + " " + m.full_name).toLowerCase().includes(t)).slice(0, 8);
+        box.innerHTML = hits.length ? hits.map(m => `<div class="dm-hit"><span class="grow"><b>${esc2(m.name)}</b>${m.unit ? ` <span class="small muted">${esc2(m.unit)}</span>` : ""}</span>${picked.has(m.id)
+          ? `<span class="small muted">Added ✓</span>` : `<button type="button" class="btn btn-sm btn-primary dm-add" data-add="${m.id}" aria-label="Add ${esc2(m.name)}">+</button>`}</div>`).join("")
+          : `<div class="small muted" style="padding:8px 4px">No member matches "${esc2(q.value.trim())}".</div>`;
+        $$("[data-add]", box).forEach(b => b.onclick = () => { picked.add(b.dataset.add); q.value = ""; results(); sync(); q.focus(); });
+      };
       const sync = () => {
-        boxes.forEach(b => { b.checked = picked.has(b.value); });
         const n = picked.size;
-        $("#dmcount", root).textContent = n ? `${n} ${n === 1 ? "person" : "people"} picked` : "No one picked yet.";
+        $("#dmcount", root).textContent = n ? `${n} ${n === 1 ? "person" : "people"} added` : "No one picked yet.";
+        const chips = [...picked].map(id => byId.get(id)).filter(Boolean);
+        $("#dmchips", root).innerHTML = chips.length > 40
+          ? `<span class="small muted">${chips.length} people. Tap Clear to start over.</span>`
+          : chips.map(m => `<span class="dm-chip">${esc2(m.name)}<button type="button" data-rm="${m.id}" aria-label="Remove ${esc2(m.name)}">×</button></span>`).join("");
+        $$("[data-rm]", root).forEach(b => b.onclick = () => { picked.delete(b.dataset.rm); sync(); results(); });
         $("#dmmode", root).hidden = n < 2;
       };
-      boxes.forEach(b => b.onchange = () => { b.checked ? picked.add(b.value) : picked.delete(b.value); sync(); });
+      q.oninput = results;
+      q.onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); $("#dmres [data-add]", root)?.click(); } };
       $$("[data-g]", root).forEach(b => b.onclick = () => {
         const g = b.dataset.g;
         if (g === "none") picked.clear();
         else people.filter(m => g === "all" || m.unit === g).forEach(m => picked.add(m.id));
-        sync();
+        sync(); results();
       });
-      $("#dmq", root).oninput = e => { const q = e.target.value.trim().toLowerCase(); $$(".dm-row", root).forEach(r => { r.hidden = q && !r.dataset.name.includes(q); }); };
       $("#dmn", root).onsubmit = async e => {
         e.preventDefault();
         const subject = $("#dms", root).value.trim(), body = $("#dmt", root).value.trim();
