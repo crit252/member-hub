@@ -268,6 +268,10 @@ export const api = {
       sb.from("dm_messages").select("thread_id").ilike("body", like).limit(200)]);
     return { board: [...new Set(check(a).map(x => x.thread_id))], dm: [...new Set(check(b).map(x => x.thread_id))] };
   },
+  roster: {
+    async list() { return check(await sb.rpc("roster_list")); },
+    async invite(id) { return check(await sb.rpc("roster_invite", { p_id: id })); }
+  },
   async markHandled(id) { check(await sb.from("threads").update({ awaiting_board: false }).eq("id", id)); },
   // Board → member messages. All writes go through server functions that check who may send and see.
   dm: {

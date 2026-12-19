@@ -2963,6 +2963,69 @@ revoke all on function public.dm_list() from public, anon;
 grant execute on function public.dm_list() to authenticated;
 
 
+
+-- =====================================================================
+-- 29. MEMBER ROSTER (administrators only)
+-- The union's member list with contact emails. Used to see who hasn't
+-- joined the app yet and to send them a personal invite. An invite code
+-- is only made when an admin taps Invite.
+-- =====================================================================
+create table if not exists public.member_roster (
+  id           bigint generated always as identity primary key,
+  full_name    text not null check (length(trim(full_name)) between 1 and 120),
+  email        text,
+  phone        text,
+  unit         text,
+  invite_code  text,
+  invited_at   timestamptz,
+  created_at   timestamptz not null default now()
+);
+create unique index if not exists member_roster_email on public.member_roster(lower(email)) where email is not null;
+alter table public.member_roster enable row level security;
+drop policy if exists "roster admin" on public.member_roster;
+create policy "roster admin" on public.member_roster for all using (public.is_admin()) with check (public.is_admin());
+
+-- Roster with who has joined (by their invite, or by the same email or name on a member account).
+create or replace function public.roster_list() returns table (id bigint, full_name text, email text, phone text, unit text,
+  invite_code text, invited_at timestamptz, joined_id uuid, joined_at timestamptz)
+language plpgsql stable security definer set search_path = public as $$
+begin
+  if not public.is_admin() then raise exception 'Administrators only.'; end if;
+  return query
+    select r.id, r.full_name, r.email, r.phone, r.unit, r.invite_code, r.invited_at, j.id, j.created_at
+      from public.member_roster r
+      left join lateral (
+        select p.id, p.created_at from public.profiles p
+         where p.id = (select ic.used_by from public.invite_codes ic where ic.code = r.invite_code)
+            or (r.email is not null and lower(p.email) = lower(r.email))
+            or public.norm_name(p.full_name) = public.norm_name(r.full_name)
+         order by p.created_at limit 1) j on true
+     order by r.full_name;
+end $$;
+revoke all on function public.roster_list() from public, anon;
+grant execute on function public.roster_list() to authenticated;
+
+-- Make (or reuse) a personal member invite for one person on the roster.
+create or replace function public.roster_invite(p_id bigint) returns text
+language plpgsql security definer set search_path = public as $$
+declare r record; v_code text;
+begin
+  if not public.is_admin() then raise exception 'Administrators only.'; end if;
+  select * into r from public.member_roster where id = p_id for update;
+  if not found then raise exception 'Not on the roster.'; end if;
+  if r.invite_code is not null and exists (select 1 from public.invite_codes where code = r.invite_code and used_by is null and not revoked) then
+    update public.member_roster set invited_at = now() where id = p_id;
+    return r.invite_code;
+  end if;
+  v_code := public.random_code();
+  insert into public.invite_codes(code, full_name, role, created_by, email) values (v_code, r.full_name, 'member', auth.uid(), r.email);
+  update public.member_roster set invite_code = v_code, invited_at = now() where id = p_id;
+  perform public.log_action('roster.invited', jsonb_build_object('name', r.full_name));
+  return v_code;
+end $$;
+revoke all on function public.roster_invite(bigint) from public, anon;
+grant execute on function public.roster_invite(bigint) to authenticated;
+
 -- ============================================================================
 -- 27. MONTHLY BACKUP TO GOOGLE DRIVE
 -- A Google Apps Script in the security officer's Google Drive calls backup_export()

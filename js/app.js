@@ -270,7 +270,7 @@ const ROUTES = [
   [/^#\/community$/, () => viewCommunity()], [/^#\/community\/(.+)$/, m => viewPost(m[1])],
   [/^#\/more$/, () => viewMore()], [/^#\/card$/, () => viewCard()], [/^#\/docs$/, () => viewDocs()], [/^#\/directory$/, () => viewDirectory()],
   [/^#\/notifications$/, () => viewNotifications()], [/^#\/about$/, () => viewAbout()], [/^#\/profile$/, () => viewProfile()], [/^#\/install$/, () => viewInstall()],
-  [/^#\/admin$/, () => viewAdmin()], [/^#\/admin\/members$/, () => viewAdminMembers()], [/^#\/admin\/alerts$/, () => viewAlerts()], [/^#\/setup$/, () => viewSetup()], [/^#\/bvotes$/, () => viewBoardVotes()], [/^#\/bvotes\/new$/, () => viewBoardVoteNew()], [/^#\/bvotes\/([\w-]+)$/, m => viewBoardVote(m[1])], [/^#\/decisions$/, () => viewDecisions()], [/^#\/admin\/invites$/, () => viewAdminInvites()],
+  [/^#\/admin$/, () => viewAdmin()], [/^#\/admin\/members$/, () => viewAdminMembers()], [/^#\/admin\/alerts$/, () => viewAlerts()], [/^#\/admin\/roster$/, () => viewRoster()], [/^#\/setup$/, () => viewSetup()], [/^#\/bvotes$/, () => viewBoardVotes()], [/^#\/bvotes\/new$/, () => viewBoardVoteNew()], [/^#\/bvotes\/([\w-]+)$/, m => viewBoardVote(m[1])], [/^#\/decisions$/, () => viewDecisions()], [/^#\/admin\/invites$/, () => viewAdminInvites()],
   [/^#\/admin\/moderation$/, () => viewModeration()], [/^#\/admin\/audit$/, () => viewAudit()], [/^#\/admin\/push$/, () => viewPushSetup()],
   [/^#\/security$/, () => viewSecurity()], [/^#\/messages$/, () => viewMessages()], [/^#\/inbox$/, () => viewMessages()], [/^#\/inbox\/new$/, () => viewDmNew()], [/^#\/inbox\/([0-9a-z-]+)$/, m => viewDm(m[1])], [/^#\/boardchat$/, () => viewBoardChat()], [/^#\/boardchat\/new$/, () => viewBoardChat(true)], [/^#\/boardchat\/([0-9a-z-]+)$/, m => viewBoardTopic(m[1])],
   [/^#\/events$/, () => viewEvents()], [/^#\/guides$/, () => viewGuides()], [/^#\/guides\/([^/]+)$/, m => viewGuide(m[1])], [/^#\/library\/(CBA|HR|Bylaws|Seniority|KCSO)$/, m => viewLibrary(m[1])], [/^#\/library\/(CBA|HR|Bylaws|KCSO)\/g\/(.+)$/, m => viewLibGroup(m[1], decodeURIComponent(m[2]))], [/^#\/reps$/, () => viewReps()], [/^#\/admin\/requests$/, () => viewInviteRequests()],
@@ -1694,7 +1694,7 @@ function boardInviteMessage(name, code) {
   const body = `Hi ${first},\n\nYou've been added as a board member on the ${C.appName}, our union's member app.\n\n` +
     `1. Tap this link to accept: ${inviteLink(code)}\n2. Create your password.\n` +
     `   (If the link doesn't open, go to ${appUrl()}, tap "Join with invite code" and enter: ${code})\n` +
-    `3. Go to More → My profile and fill in your Board directory listing: your title, phone, contact email and a short note.\n\n` +
+    `3. Your board title is already set. Go to More → My profile and add your phone, contact email and a short note for the Board directory.\n\n` +
     `Tip: add the app to your phone's home screen so you get vote alerts and member messages.\n\n` +
     `This code works once and is just for you.\n\n${S.me.full_name || ""}`;
   return { subject, body };
@@ -3272,6 +3272,7 @@ async function viewAdmin() {
     body: html`<div class="card list">
         ${tile("#/admin/moderation", I.community, "Approve posts", pending.length ? `${pending.length} waiting for review` : "Nothing waiting")}
         ${tile("#/admin/invites", I.key, "Invite a member", `${invites.filter(i => !i.used_by && !i.revoked).length} unused · ${invites.filter(i => i.used_by).length} used`)}
+        ${tile("#/admin/roster", I.people, "Not joined yet", "Union members who haven't joined the app")}
         ${tile("#/admin/members", I.people, "Members & roles", `${members.filter(m => m.active).length} active members`)}
         ${tile("#/votes/new", I.vote, "Create a vote", "Motions, bylaw changes, surveys")}
         ${tile("#/directory", I.user, "Board directory", "Who's on the board and how to reach them")}
@@ -3467,6 +3468,55 @@ function textMember(m) {
     $("#tx", w).onclick = close;
   });
 }
+// ---- Member roster: who hasn't joined the app yet (administrators only) ----
+let rosterFilter = "not", rosterQuery = "";
+function sendRosterInvite(r, code) {
+  const first = (r.full_name || "").split(" ")[0] || "there";
+  const subject = `Your invite to the ${C.appName}`;
+  const body = `Hi ${first},\n\nThe ${C.shortName} board has a new member app for votes, union news and messages with the board.\n\nTap this link to join: ${inviteLink(code)}\n\nIf the link doesn't open, go to ${appUrl()}, tap "Join with invite code" and enter: ${code}\n\nThe code is just for you and works once.`;
+  const num = String(r.phone || "").replace(/[^\d+]/g, "");
+  modal(html`<h2>Invite ${r.full_name}</h2>
+    <p class="small muted">Personal code <b>${code}</b>. It works once and signs them up as a member.</p>
+    ${r.email ? html`<a class="btn btn-primary btn-block" href="mailto:${r.email}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}">${I.mail} Email ${r.email}</a>` : ""}
+    <a class="btn ${r.email ? "btn-ghost" : "btn-primary"} btn-block" style="margin-top:8px" href="sms:${num}?&body=${encodeURIComponent(body)}">💬 Text it${r.phone ? ` to ${r.phone}` : ""}</a>
+    <div class="btn-row" style="margin-top:8px"><button class="btn btn-ghost grow" id="rcm">Copy message</button>${r.email ? html`<button class="btn btn-ghost grow" id="rce">Copy email</button>` : ""}</div>
+    <button class="btn btn-ghost btn-block" data-close style="margin-top:8px">Done</button>`, m => {
+    const copy = async (t, w) => { try { await navigator.clipboard.writeText(t); toast(w + " copied"); } catch { toast("Couldn't copy."); } };
+    $("#rcm", m).onclick = () => copy(`${subject}\n\n${body}`, "Message");
+    $("#rce", m)?.addEventListener("click", () => copy(r.email, "Email"));
+  });
+}
+async function viewRoster() {
+  if (!isAdmin()) return { title: "Not joined yet", back: true, body: html`<div class="err">Administrators only.</div>` };
+  const all = await api.roster.list();
+  const joined = all.filter(r => r.joined_id).length;
+  const q = rosterQuery.trim().toLowerCase();
+  const list = all.filter(r => (rosterFilter === "all" || (rosterFilter === "not" ? !r.joined_id : r.joined_id))
+    && (!q || [r.full_name, r.email, r.unit].join(" ").toLowerCase().includes(q)));
+  const pct = all.length ? Math.round(joined / all.length * 100) : 0;
+  return {
+    title: "Not joined yet", back: true,
+    body: html`<div class="card"><div class="row" style="justify-content:space-between"><b>${joined} of ${all.length} members have joined</b><span class="muted">${pct}%</span></div>
+        <div class="meter" style="margin-top:8px"><span style="width:${pct}%"></span></div>
+        <p class="small muted" style="margin:8px 0 0">From the union's member list. Only administrators can see this page. Tap <b>Invite</b> to send someone their personal invite by email or text.</p></div>
+      <input id="rq" type="search" placeholder="Search name, email or Dispatch" value="${rosterQuery}">
+      <div class="seg" style="margin-top:10px">${[["not", `Not joined (${all.length - joined})`], ["joined", `Joined (${joined})`], ["all", "All"]].map(([k, l]) => html`<button data-rf="${k}" class="${rosterFilter === k ? "on" : ""}">${l}</button>`)}</div>
+      ${list.length ? html`<div class="card list">${list.map(r => html`<div class="item">
+          <div class="grow"><b>${r.full_name}</b>${r.unit ? html` <span class="badge">${r.unit}</span>` : ""}
+            <div class="small muted">${r.email || "No email"}${r.joined_id ? html` · <span class="ok-text">✓ Joined ${fmtDay(r.joined_at)}</span>` : r.invited_at ? ` · Invited ${ago(r.invited_at)}` : ""}</div></div>
+          ${r.joined_id ? "" : html`<button class="btn btn-sm ${r.invited_at ? "btn-ghost" : "btn-primary"}" data-rinv="${r.id}">${r.invited_at ? "Resend" : "Invite"}</button>`}</div>`)}</div>`
+        : html`<div class="empty">${rosterFilter === "not" && !q ? "Everyone on the list has joined. 🎉" : "No one matches."}</div>`}`,
+    mount(root) {
+      $$("[data-rf]", root).forEach(b => b.onclick = () => { rosterFilter = b.dataset.rf; render(); });
+      let t; $("#rq", root).oninput = e => { clearTimeout(t); t = setTimeout(async () => { rosterQuery = e.target.value; await render(); const n = $("#rq"); n?.focus(); n?.setSelectionRange(n.value.length, n.value.length); }, 300); };
+      $$("[data-rinv]", root).forEach(b => b.onclick = async () => {
+        const r = all.find(x => String(x.id) === b.dataset.rinv);
+        const code = await busy(b, () => api.roster.invite(r.id)); sendRosterInvite(r, code);
+        b.textContent = "Resend"; b.classList.replace("btn-primary", "btn-ghost");
+      });
+    }
+  };
+}
 async function viewAlerts() {
   if (!isAdmin()) return { title: "Not getting alerts", back: true, body: html`<div class="err">Administrators only.</div>` };
   const all = await api.alertStatus();
@@ -3502,7 +3552,7 @@ async function viewAdminMembers() {
   return {
     title: isAdmin() ? "Members & roles" : "Members", back: true,
     body: html`<input id="q" type="search" placeholder="Search name, email, badge…" value="${memberQuery}">
-      <div class="btn-row" style="margin-top:10px"><a class="btn btn-primary" href="#/admin/invites">${I.key} Invite a member</a><a class="btn btn-ghost" href="#/admin/requests">Invite requests</a>${isAdmin() ? html`<a class="btn btn-ghost" href="#/admin/alerts">🔕 Not getting alerts</a>` : ""}</div>
+      <div class="btn-row" style="margin-top:10px"><a class="btn btn-primary" href="#/admin/invites">${I.key} Invite a member</a><a class="btn btn-ghost" href="#/admin/requests">Invite requests</a>${isAdmin() ? html`<a class="btn btn-ghost" href="#/admin/alerts">🔕 Not getting alerts</a><a class="btn btn-ghost" href="#/admin/roster">📋 Not joined yet</a>` : ""}</div>
       <p class="small muted" style="margin:10px 2px"><b>Member</b>: reads, votes and posts. <b>Board</b>: trustees; board tools, IA cases and Board chat. <b>Executive board</b>: President, Vice President, Secretary and Treasurer; also sees executive-only IA cases and messages. <b>Admin</b>: everything, including votes, invites and approvals. An admin who holds a board seat also gets that seat's access.</p>
       <div class="card list">${list.map(m => html`<button class="item" data-id="${m.id}"><div class="grow"><b>${m.full_name}</b>${m.preferred_name ? html` <span class="muted">(${m.preferred_name})</span>` : ""}
         <div class="small muted"><b class="type-${typeOf(m)}">${typeLabel(m)}</b>${m.title && m.role !== "admin" ? " · " + m.title : ""} · ${m.email || ""}${m.badge_number ? " · #" + m.badge_number : ""}</div>${m.seniority_check === "differs" ? html`<span class="badge b-pending">Seniority date differs from list</span>` : ""}</div><div class="badge-stack"><span class="badge ${m.active ? "b-open" : "b-rejected"}">${m.active ? "Active" : "Disabled"}</span><span class="badge ${m.role === "member" ? "b-closed" : "b-gold"}">${roleLabel(m.role)}</span></div></button>`)}

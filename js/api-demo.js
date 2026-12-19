@@ -419,6 +419,18 @@ export const api = {
     return wait({ board: [...new Set((db.messages || []).filter(m => (m.body || "").toLowerCase().includes(q)).map(m => m.thread_id))],
       dm: [...new Set(d.messages.filter(m => m.body.toLowerCase().includes(q) && d.members.some(x => x.thread_id === m.thread_id && x.user_id === db.me)).map(m => m.thread_id))] });
   },
+  roster: {
+    _d() { db.roster ||= [
+      { id: 1, full_name: "Sam Taylor", email: "sam@example.com", phone: null, unit: null, invite_code: null, invited_at: null },
+      { id: 2, full_name: "Morgan Hayes", email: "morgan.hayes@example.com", phone: "(616) 555-0141", unit: "Dispatch", invite_code: null, invited_at: null },
+      { id: 3, full_name: "Riley Brooks", email: "riley.b@example.com", phone: null, unit: null, invite_code: null, invited_at: null },
+      { id: 4, full_name: "Jesse Kline", email: "jkline@example.com", phone: null, unit: "Dispatch", invite_code: "DEMO-ROST-0004", invited_at: hrs(-30) }]; return db.roster; },
+    async list() {
+      need(isAdmin(), "Administrators only.");
+      return wait(this._d().map(r => { const p = db.profiles.find(x => x.email === r.email || x.full_name === r.full_name); return { ...r, joined_id: p?.id || null, joined_at: p?.created_at || null }; }));
+    },
+    async invite(id) { const r = this._d().find(x => x.id === id); r.invite_code ||= "DEMO-" + String(1000 + id); r.invited_at = now(); save(); return wait(r.invite_code); }
+  },
   async markHandled(id) { const t = (db.threads || []).find(x => x.id === id); if (t) { t.awaiting_board = false; save(); } },
   dm: {
     _d() {
