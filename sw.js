@@ -1,5 +1,5 @@
 // Service worker: offline support + push notifications.
-const CACHE = "union-app-v109";
+const CACHE = "union-app-v110";
 const SHELL = ["./", "index.html", "css/app.css", "js/app.js", "js/config.js", "js/api-supabase.js", "vendor/supabase.js", "icons/icon-192.png", "icons/logo.png", "manifest.webmanifest"];
 const SHELL_URLS = new Set(SHELL.map(p => new URL(p, self.registration.scope).href));
 
@@ -16,6 +16,7 @@ self.addEventListener("activate", e => { e.waitUntil(caches.keys().then(ks => Pr
 self.addEventListener("fetch", e => {
   const url = new URL(e.request.url);
   if (e.request.method !== "GET" || url.origin !== location.origin) return;
+  if (url.pathname.includes("/videos/")) return; // videos stream straight from the network, never cached
   const key = e.request.mode === "navigate" ? new URL("index.html", self.registration.scope).href : url.origin + url.pathname;
   if (e.request.mode === "navigate" || SHELL_URLS.has(key)) {
     e.respondWith(caches.open(CACHE).then(c => c.match(key).then(hit => hit || fetch(e.request).then(r => { if (r.ok) c.put(key, r.clone()); return r; }))));

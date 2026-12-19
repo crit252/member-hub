@@ -1930,8 +1930,8 @@ function viewInstall() {
       <div class="card"><h2>Android</h2><ol style="padding-left:20px;margin:0">
         <li>Open this page in <b>Chrome</b>.</li><li>Tap the <b>⋮</b> menu (top right).</li>
         <li>Tap <b>Install app</b> or <b>Add to Home screen</b>.</li></ol></div>
-      <div class="note small">After installing, open the app from your home screen and go to <b>More → Notifications</b> to get vote alerts.</div>`,
-    mount(root) { $("#inst", root)?.addEventListener("click", async () => { deferredInstall.prompt(); await deferredInstall.userChoice; deferredInstall = null; render(); }); }
+      <div class="note small">After installing, open the app from your home screen and go to <b>More → Notifications</b> to get vote alerts.</div><div style="margin-top:12px">${videoList(false)}</div>`,
+    mount(root) { wireVideos(root); $("#inst", root)?.addEventListener("click", async () => { deferredInstall.prompt(); await deferredInstall.userChoice; deferredInstall = null; render(); }); }
   };
 }
 
@@ -2162,14 +2162,25 @@ async function newBoardMessage(subject = "", toId = "") {
         });
 }
 const canSeeGuide = g => g.audience === "exec" ? isExec() : g.audience !== "board" || isBoard();
+// How-to videos, recorded from the app's demo mode (sample data only). Served with the app files.
+function videoList(boardToo = true) {
+  const v = (src, t, sub) => html`<button type="button" class="item vid-item" data-vid="${src}" data-vt="${t}"><div class="icon-bubble vid-ico">▶</div><div class="grow"><b>${t}</b><div class="small muted">${sub}</div></div></button>`;
+  return html`<div class="card list">${v("videos/member-guide", "Watch: How to use the app", "2-minute video tour")}${boardToo && isBoard() ? v("videos/board-guide", "Watch: Board tools", "Board only · 2-minute video") : ""}</div>`;
+}
+function wireVideos(root) {
+  $$("[data-vid]", root).forEach(b => b.onclick = () => modal(html`<h2>${b.dataset.vt}</h2>
+    <video class="guide-video" controls playsinline autoplay preload="metadata" poster="${b.dataset.vid}.jpg" src="${b.dataset.vid}.mp4"></video>
+    <div class="small muted center" style="margin-top:6px">Shown with sample data.</div>
+    <div class="btn-row" style="margin-top:10px"><button type="button" class="btn btn-ghost" data-close>Close</button></div>`, () => {}));
+}
 async function viewGuides() {
   const list = (await api.guides.list()).filter(canSeeGuide);
   return {
     title: "What do I do now?", back: true,
-    body: html`${list.length ? html`<div class="card list">${list.map(g => html`<a class="item" href="#/guides/${g.id}"><div class="icon-bubble" style="font-size:20px">${g.icon || "📘"}</div><div class="grow"><b>${g.title}</b>${g.audience === "exec" ? html` <span class="badge b-exec exec-tag">🔒 Executive board only</span>` : g.audience === "board" ? html` <span class="badge b-closed">🔒 Board only</span>` : ""}</div>${I.chev}</a>`)}</div>`
+    body: html`${videoList()}${list.length ? html`<div class="card list">${list.map(g => html`<a class="item" href="#/guides/${g.id}"><div class="icon-bubble" style="font-size:20px">${g.icon || "📘"}</div><div class="grow"><b>${g.title}</b>${g.audience === "exec" ? html` <span class="badge b-exec exec-tag">🔒 Executive board only</span>` : g.audience === "board" ? html` <span class="badge b-closed">🔒 Board only</span>` : ""}</div>${I.chev}</a>`)}</div>`
         : html`<div class="empty">No guides yet.</div>`}
       ${isBoard() ? html`<button class="btn btn-primary btn-block" id="addG" style="margin-top:12px">+ Add a guide</button>` : ""}`,
-    mount(root) { $("#addG", root)?.addEventListener("click", () => guideForm({})); }
+    mount(root) { wireVideos(root); $("#addG", root)?.addEventListener("click", () => guideForm({})); }
   };
 }
 async function viewGuide(id) {

@@ -621,3 +621,7 @@ input[type="date"]::-webkit-date-and-time-value, input[type="datetime-local"]::-
 
 .annual-due { border: 2px solid #3b2a6b; background: linear-gradient(180deg, rgba(59,42,107,.08), transparent); }
 .annual-ico { font-size: 1.6rem; line-height: 1; }
+
+.vid-item { width: 100%; text-align: left; background: none; border: 0; font: inherit; color: inherit; cursor: pointer; }
+.vid-ico { background: var(--navy, #0b2545) !important; color: #c9a227 !important; font-size: 18px; }
+.guide-video { display: block; width: auto; max-width: 100%; max-height: 68vh; margin: 0 auto; border-radius: 14px; background: #0b2545; }
