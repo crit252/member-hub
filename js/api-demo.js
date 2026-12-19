@@ -414,6 +414,51 @@ export const api = {
       log(action === "remove" ? "seniority.removed" : "seniority.added", { list: title }); return wait(rows.length);
     }
   },
+  dm: {
+    _d() {
+      if (!db.dm) {
+        const t = "dm-1";
+        db.dm = { threads: [{ id: t, subject: "Your grievance paperwork", sender_id: USERS.board, mode: "private", batch_id: "b-1", created_at: hrs(-5), last_activity_at: hrs(-5), last_message_by: USERS.board, message_count: 1 }],
+          members: [{ thread_id: t, user_id: USERS.board, read_at: hrs(-5) }, { thread_id: t, user_id: USERS.member, read_at: null }],
+          messages: [{ id: uuid(), thread_id: t, author_id: USERS.board, body: "Hi, I have your grievance form ready. Can you stop by the union office this week to sign it?", created_at: hrs(-5) }] };
+      }
+      return db.dm;
+    },
+    async recipients() {
+      need(isBoard(), "Board members only.");
+      const units = ["Road Patrol", "Dispatch", "Sergeant"];
+      return wait(db.profiles.filter(p => p.active !== false && p.id !== db.me).map((p, i) => ({ id: p.id, name: p.preferred_name ? p.preferred_name + " " + p.full_name.split(" ").pop() : p.full_name, full_name: p.full_name, unit: units[i % 3] })));
+    },
+    async send(subject, body, ids, mode) {
+      need(isBoard(), "Board members only."); need(subject.trim() && body.trim(), "Add a subject and a message."); need(ids.length, "Pick at least one member.");
+      const d = this._d(), batch = uuid(), t0 = now(); if (ids.length === 1) mode = "private";
+      const make = people => { const id = uuid();
+        d.threads.push({ id, subject, sender_id: db.me, mode, batch_id: batch, created_at: t0, last_activity_at: t0, last_message_by: db.me, message_count: 1 });
+        d.members.push({ thread_id: id, user_id: db.me, read_at: t0 }, ...people.map(u => ({ thread_id: id, user_id: u, read_at: null })));
+        d.messages.push({ id: uuid(), thread_id: id, author_id: db.me, body, created_at: t0 }); };
+      if (mode === "group") make(ids); else ids.forEach(u => make([u]));
+      save(); return wait(batch);
+    },
+    async list() {
+      const d = this._d();
+      return wait(d.members.filter(m => m.user_id === db.me).map(m => { const t = d.threads.find(x => x.id === m.thread_id);
+        return { ...t, unread: t.last_message_by !== db.me && (!m.read_at || t.last_activity_at > m.read_at), people: d.members.filter(x => x.thread_id === t.id && x.user_id !== db.me).map(x => x.user_id) }; })
+        .sort((a, b) => b.last_activity_at.localeCompare(a.last_activity_at)));
+    },
+    async get(id) {
+      const d = this._d(); if (!d.members.some(m => m.thread_id === id && m.user_id === db.me)) return wait(null);
+      const t = d.threads.find(x => x.id === id);
+      return wait({ ...t, messages: d.messages.filter(m => m.thread_id === id).sort((a, b) => a.created_at.localeCompare(b.created_at)), people: d.members.filter(m => m.thread_id === id) });
+    },
+    async reply(id, body) {
+      const d = this._d(); need(d.members.some(m => m.thread_id === id && m.user_id === db.me), "Conversation not found."); need(body.trim(), "Write a message.");
+      const mid = uuid(), t = d.threads.find(x => x.id === id);
+      d.messages.push({ id: mid, thread_id: id, author_id: db.me, body, created_at: now() });
+      Object.assign(t, { last_activity_at: now(), last_message_by: db.me, message_count: t.message_count + 1 });
+      d.members.find(m => m.thread_id === id && m.user_id === db.me).read_at = now(); save(); return wait(mid);
+    },
+    async markRead(id) { const m = this._d().members.find(x => x.thread_id === id && x.user_id === db.me); if (m) { m.read_at = now(); save(); } }
+  },
   boardChat: {
     _d() { db.bchat ||= { topics: [{ id: "bt-x", title: "Dues budget review", audience: "exec", created_by: USERS.board, created_at: hrs(-20), last_activity_at: hrs(-20), last_message_by: USERS.board, message_count: 1 }, { id: "bt-1", title: "January membership meeting agenda", created_by: USERS.board, created_at: hrs(-30), last_activity_at: hrs(-3), last_message_by: "u6", message_count: 2 }],
       posts: [{ id: uuid(), topic_id: "bt-x", author_id: USERS.board, body: "Executive board only: let's review the dues budget before the general meeting.", created_at: hrs(-20) },

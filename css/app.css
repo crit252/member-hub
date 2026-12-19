@@ -584,3 +584,17 @@ input[type="date"]::-webkit-date-and-time-value, input[type="datetime-local"]::-
 .pop-ico { font-size: 20px; line-height: 1.2; }
 @keyframes popRing { 0%,100% { transform: rotate(0); } 15% { transform: rotate(14deg); } 30% { transform: rotate(-12deg); } 45% { transform: rotate(8deg); } 60% { transform: rotate(-6deg); } }
 @media (prefers-reduced-motion: reduce) { .pop-bell { animation: none; } }
+
+/* Board → member messages */
+.dm-groups { display: flex; flex-wrap: wrap; gap: 6px; }
+.dm-groups .chip { border: 1px solid var(--line, #d7dce5); background: var(--bg, #f3f5f9); color: inherit; border-radius: 999px; padding: 6px 12px; font-weight: 600; font-size: .85rem; }
+.dm-pick { max-height: 300px; overflow-y: auto; border: 1px solid var(--line, #d7dce5); border-radius: 12px; margin-top: 8px; }
+.dm-row { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-bottom: 1px solid var(--line, #e6e9ef); margin: 0; font-weight: 500; }
+.dm-row:last-child { border-bottom: 0; }
+.dm-row[hidden] { display: none; }
+.dm-row input { width: 20px; height: 20px; flex: none; }
+.dm-mode { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--line, #d7dce5); border-radius: 12px; margin-top: 8px; font-weight: 400; }
+.dm-mode input { margin: 4px 0 0; flex: none; width: 20px !important; height: 20px; padding: 0; }
+.dm-mode > span { flex: 1; min-width: 0; }
+.dot-new { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--gold, #c9a227); vertical-align: middle; }
+.dm-card { gap: 10px; border: 2px solid var(--gold, #c9a227); }

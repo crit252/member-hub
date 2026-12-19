@@ -46,7 +46,7 @@ Deno.serve(async (req) => {
     const isAdmin = me.role === "admin";
 
     const { type, id } = await req.json();
-    let audience: "all" | "board" | "admins" | "user" | "users" = "all";
+    let audience: "all" | "board" | "admins" | "user" | "users" | "people" = "all";
     let target: string | null = null;
     let targets: string[] = [];
     let msg: { title: string; body: string; url: string; tag?: string };
@@ -139,6 +139,22 @@ Deno.serve(async (req) => {
       }
       audience = "users"; targets = voters.filter((x: string) => x !== me.id || type === "board_vote_result");
       if (!targets.length) return json({ sent: 0 });
+    } else if (type === "dm_new") {
+      // A board member's new message to one or more members (id = the send's batch id).
+      if (!isBoard) return json({ error: "Not allowed" }, 403);
+      const { data: ts } = await db.from("dm_threads").select("id, created_at").eq("batch_id", id).eq("sender_id", me.id);
+      if (!ts?.length || !recent(ts[0].created_at)) return json({ error: "Not found" }, 404);
+      const { data: mem } = await db.from("dm_members").select("thread_id, user_id").in("thread_id", ts.map((t: { id: string }) => t.id));
+      audience = "people"; targets = [...new Set((mem ?? []).map((m: { user_id: string }) => m.user_id).filter((u: string) => u !== me.id))];
+      // The message text stays off the lock screen.
+      msg = { title: "✉️ New message from the board", body: "Open the app to read it.", url: ts.length === 1 ? "#/inbox/" + ts[0].id : "#/inbox", tag: "dm-" + id };
+    } else if (type === "dm_reply") {
+      const { data: m } = await db.from("dm_messages").select("thread_id, author_id, created_at").eq("id", id).single();
+      if (!m || m.author_id !== me.id || !recent(m.created_at)) return json({ error: "Not allowed" }, 403);
+      const { data: t } = await db.from("dm_threads").select("subject").eq("id", m.thread_id).single();
+      const { data: mem } = await db.from("dm_members").select("user_id").eq("thread_id", m.thread_id);
+      audience = "people"; targets = (mem ?? []).map((x: { user_id: string }) => x.user_id).filter((u: string) => u !== me.id);
+      msg = { title: "✉️ New reply", body: short(t?.subject ?? ""), url: "#/inbox/" + m.thread_id, tag: "dm-" + m.thread_id };
     } else if (type === "board_reply") {
       if (!isBoard) return json({ error: "Not allowed" }, 403);
       const { data: t } = await db.from("threads").select("member_id, subject").eq("id", id).single();
@@ -195,6 +211,8 @@ Deno.serve(async (req) => {
     if (audience === "admins") q = q.eq("profiles.role", "admin");
     if (audience === "user") q = q.eq("user_id", target!);
     if (audience === "users") q = q.in("user_id", targets).in("profiles.role", ["board", "admin"]);
+    // Specific people of any role (board-to-member messages).
+    if (audience === "people") { if (!targets.length) return json({ sent: 0 }); q = q.in("user_id", targets); }
     const { data: subs, error } = await q;
     if (error) throw error;
 

@@ -261,6 +261,19 @@ export const api = {
   seniority: {
     async edit(title, action, rank, entry) { return check(await sb.rpc("seniority_edit", { p_title: title, p_action: action, p_rank: rank ?? null, p_entry: entry || null })); }
   },
+  // Board → member messages. All writes go through server functions that check who may send and see.
+  dm: {
+    async recipients() { return check(await sb.rpc("dm_recipients")); },
+    async send(subject, body, ids, mode) { return check(await sb.rpc("dm_send", { p_subject: subject, p_body: body, p_ids: ids, p_mode: mode })); },
+    async list() { return check(await sb.rpc("dm_list")); },
+    async get(id) {
+      const [t, m, p] = await Promise.all([sb.from("dm_threads").select("*").eq("id", id).maybeSingle(),
+        sb.from("dm_messages").select("*").eq("thread_id", id).order("created_at"), sb.from("dm_members").select("user_id, read_at").eq("thread_id", id)]);
+      const thread = check(t); return thread ? { ...thread, messages: check(m), people: check(p) } : null;
+    },
+    async reply(id, body) { return check(await sb.rpc("dm_reply", { p_thread: id, p_body: body })); },
+    async markRead(id) { check(await sb.rpc("dm_mark_read", { p_thread: id })); }
+  },
   boardChat: {
     async topics() {
       const [t, r] = await Promise.all([sb.from("board_topics").select("*").order("last_activity_at", { ascending: false }), sb.from("board_reads").select("topic_id, read_at, muted").eq("user_id", uid)]);

@@ -2819,6 +2819,143 @@ end $$;
 revoke all on function public.admin_set_preferred_name(uuid, text) from public, anon;
 grant execute on function public.admin_set_preferred_name(uuid, text) to authenticated;
 
+
+-- =====================================================================
+-- 28. BOARD → MEMBER MESSAGES
+-- A board member writes to one member or a group. Private: each member gets
+-- their own conversation with the sender. Group: one shared conversation.
+-- Only the people in a conversation can see it; replies go only to them.
+-- =====================================================================
+create table if not exists public.dm_threads (
+  id               uuid primary key default gen_random_uuid(),
+  subject          text not null check (length(trim(subject)) between 1 and 200),
+  sender_id        uuid references public.profiles(id) on delete set null,
+  mode             text not null default 'private' check (mode in ('private', 'group')),
+  batch_id         uuid not null default gen_random_uuid(),
+  created_at       timestamptz not null default now(),
+  last_activity_at timestamptz not null default now(),
+  last_message_by  uuid references public.profiles(id) on delete set null,
+  message_count    int not null default 0
+);
+create index if not exists dm_threads_batch on public.dm_threads(batch_id);
+create table if not exists public.dm_members (
+  thread_id uuid not null references public.dm_threads(id) on delete cascade,
+  user_id   uuid not null references public.profiles(id) on delete cascade,
+  read_at   timestamptz,
+  primary key (thread_id, user_id)
+);
+create index if not exists dm_members_user on public.dm_members(user_id);
+create table if not exists public.dm_messages (
+  id         uuid primary key default gen_random_uuid(),
+  thread_id  uuid not null references public.dm_threads(id) on delete cascade,
+  author_id  uuid references public.profiles(id) on delete set null,
+  body       text not null check (length(trim(body)) between 1 and 5000),
+  created_at timestamptz not null default now()
+);
+create index if not exists dm_messages_thread on public.dm_messages(thread_id, created_at);
+alter table public.dm_threads  enable row level security;
+alter table public.dm_members  enable row level security;
+alter table public.dm_messages enable row level security;
+
+create or replace function public.dm_in(p_thread uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select public.is_member() and exists (select 1 from public.dm_members where thread_id = p_thread and user_id = auth.uid())
+$$;
+
+drop policy if exists "dm threads read" on public.dm_threads;
+drop policy if exists "dm members read" on public.dm_members;
+drop policy if exists "dm messages read" on public.dm_messages;
+create policy "dm threads read"  on public.dm_threads  for select using (public.dm_in(id));
+create policy "dm members read"  on public.dm_members  for select using (public.dm_in(thread_id));
+create policy "dm messages read" on public.dm_messages for select using (public.dm_in(thread_id));
+-- All writes go through the functions below.
+
+-- Members a board member can pick, with their unit from the seniority list.
+create or replace function public.dm_recipients() returns table (id uuid, name text, full_name text, unit text)
+language plpgsql stable security definer set search_path = public as $$
+begin
+  if not public.is_board() then raise exception 'Board members only.'; end if;
+  return query
+    select p.id, coalesce(nullif(trim(p.preferred_name), '') || ' ' || split_part(p.full_name, ' ', array_length(regexp_split_to_array(trim(p.full_name), '\s+'), 1)), p.full_name),
+           p.full_name,
+           case when p.seniority_date is null then null else public.seniority_lookup(p.full_name, p.seniority_date)->>'list' end
+      from public.profiles p
+     where p.active and p.id <> auth.uid()
+     order by p.full_name;
+end $$;
+revoke all on function public.dm_recipients() from public, anon;
+grant execute on function public.dm_recipients() to authenticated;
+
+create or replace function public.dm_send(p_subject text, p_body text, p_ids uuid[], p_mode text) returns uuid
+language plpgsql security definer set search_path = public as $$
+declare v_batch uuid := gen_random_uuid(); v_ids uuid[]; v_t uuid; r uuid;
+begin
+  if not public.is_board() then raise exception 'Board members only.'; end if;
+  if coalesce(length(trim(p_subject)), 0) = 0 then raise exception 'Add a subject.'; end if;
+  if coalesce(length(trim(p_body)), 0) = 0 then raise exception 'Write a message.'; end if;
+  if p_mode not in ('private', 'group') then raise exception 'Unknown delivery.'; end if;
+  select array_agg(distinct p.id) into v_ids from public.profiles p where p.id = any(p_ids) and p.active and p.id <> auth.uid();
+  if coalesce(array_length(v_ids, 1), 0) = 0 then raise exception 'Pick at least one member.'; end if;
+  if array_length(v_ids, 1) > 500 then raise exception 'Too many people at once.'; end if;
+  if array_length(v_ids, 1) = 1 then p_mode := 'private'; end if;
+  if p_mode = 'group' then
+    insert into public.dm_threads (subject, sender_id, mode, batch_id, last_message_by, message_count)
+      values (trim(p_subject), auth.uid(), 'group', v_batch, auth.uid(), 1) returning id into v_t;
+    insert into public.dm_members (thread_id, user_id, read_at) values (v_t, auth.uid(), now());
+    insert into public.dm_members (thread_id, user_id) select v_t, unnest(v_ids);
+    insert into public.dm_messages (thread_id, author_id, body) values (v_t, auth.uid(), trim(p_body));
+  else
+    foreach r in array v_ids loop
+      insert into public.dm_threads (subject, sender_id, mode, batch_id, last_message_by, message_count)
+        values (trim(p_subject), auth.uid(), 'private', v_batch, auth.uid(), 1) returning id into v_t;
+      insert into public.dm_members (thread_id, user_id, read_at) values (v_t, auth.uid(), now()), (v_t, r, null);
+      insert into public.dm_messages (thread_id, author_id, body) values (v_t, auth.uid(), trim(p_body));
+    end loop;
+  end if;
+  insert into public.audit_log(actor_id, action, details) values (auth.uid(), 'dm.sent',
+    jsonb_build_object('batch', v_batch, 'subject', trim(p_subject), 'mode', p_mode, 'recipients', array_length(v_ids, 1)));
+  return v_batch;
+end $$;
+revoke all on function public.dm_send(text, text, uuid[], text) from public, anon;
+grant execute on function public.dm_send(text, text, uuid[], text) to authenticated;
+
+create or replace function public.dm_reply(p_thread uuid, p_body text) returns uuid
+language plpgsql security definer set search_path = public as $$
+declare v_id uuid;
+begin
+  if not public.dm_in(p_thread) then raise exception 'Conversation not found.'; end if;
+  if coalesce(length(trim(p_body)), 0) = 0 then raise exception 'Write a message.'; end if;
+  insert into public.dm_messages (thread_id, author_id, body) values (p_thread, auth.uid(), trim(p_body)) returning id into v_id;
+  update public.dm_threads set last_activity_at = now(), last_message_by = auth.uid(), message_count = message_count + 1 where id = p_thread;
+  update public.dm_members set read_at = now() where thread_id = p_thread and user_id = auth.uid();
+  return v_id;
+end $$;
+revoke all on function public.dm_reply(uuid, text) from public, anon;
+grant execute on function public.dm_reply(uuid, text) to authenticated;
+
+create or replace function public.dm_mark_read(p_thread uuid) returns void
+language sql security definer set search_path = public as $$
+  update public.dm_members set read_at = now() where thread_id = p_thread and user_id = auth.uid()
+$$;
+revoke all on function public.dm_mark_read(uuid) from public, anon;
+grant execute on function public.dm_mark_read(uuid) to authenticated;
+
+-- My conversations, newest first, with unread flag and who else is in them.
+create or replace function public.dm_list() returns table (id uuid, subject text, mode text, sender_id uuid, last_activity_at timestamptz,
+  last_message_by uuid, message_count int, unread boolean, people uuid[])
+language sql stable security definer set search_path = public as $$
+  select t.id, t.subject, t.mode, t.sender_id, t.last_activity_at, t.last_message_by, t.message_count,
+         (t.last_message_by is distinct from auth.uid() and (m.read_at is null or t.last_activity_at > m.read_at)),
+         (select array_agg(x.user_id) from public.dm_members x where x.thread_id = t.id and x.user_id <> auth.uid())
+    from public.dm_threads t join public.dm_members m on m.thread_id = t.id and m.user_id = auth.uid()
+   where public.is_member()
+   order by t.last_activity_at desc
+   limit 200
+$$;
+revoke all on function public.dm_list() from public, anon;
+grant execute on function public.dm_list() to authenticated;
+
+
 -- ============================================================================
 -- 27. MONTHLY BACKUP TO GOOGLE DRIVE
 -- A Google Apps Script in the security officer's Google Drive calls backup_export()
