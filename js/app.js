@@ -271,7 +271,7 @@ const ROUTES = [
   [/^#\/notifications$/, () => viewNotifications()], [/^#\/about$/, () => viewAbout()], [/^#\/profile$/, () => viewProfile()], [/^#\/install$/, () => viewInstall()],
   [/^#\/admin$/, () => viewAdmin()], [/^#\/admin\/members$/, () => viewAdminMembers()], [/^#\/admin\/alerts$/, () => viewAlerts()], [/^#\/setup$/, () => viewSetup()], [/^#\/bvotes$/, () => viewBoardVotes()], [/^#\/bvotes\/new$/, () => viewBoardVoteNew()], [/^#\/bvotes\/([\w-]+)$/, m => viewBoardVote(m[1])], [/^#\/decisions$/, () => viewDecisions()], [/^#\/admin\/invites$/, () => viewAdminInvites()],
   [/^#\/admin\/moderation$/, () => viewModeration()], [/^#\/admin\/audit$/, () => viewAudit()], [/^#\/admin\/push$/, () => viewPushSetup()],
-  [/^#\/security$/, () => viewSecurity()], [/^#\/inbox$/, () => viewInbox()], [/^#\/inbox\/new$/, () => viewDmNew()], [/^#\/inbox\/([0-9a-z-]+)$/, m => viewDm(m[1])], [/^#\/boardchat$/, () => viewBoardChat()], [/^#\/boardchat\/new$/, () => viewBoardChat(true)], [/^#\/boardchat\/([0-9a-z-]+)$/, m => viewBoardTopic(m[1])],
+  [/^#\/security$/, () => viewSecurity()], [/^#\/messages$/, () => viewMessages()], [/^#\/inbox$/, () => viewMessages()], [/^#\/inbox\/new$/, () => viewDmNew()], [/^#\/inbox\/([0-9a-z-]+)$/, m => viewDm(m[1])], [/^#\/boardchat$/, () => viewBoardChat()], [/^#\/boardchat\/new$/, () => viewBoardChat(true)], [/^#\/boardchat\/([0-9a-z-]+)$/, m => viewBoardTopic(m[1])],
   [/^#\/events$/, () => viewEvents()], [/^#\/guides$/, () => viewGuides()], [/^#\/guides\/([^/]+)$/, m => viewGuide(m[1])], [/^#\/library\/(CBA|HR|Bylaws|Seniority|KCSO)$/, m => viewLibrary(m[1])], [/^#\/library\/(CBA|HR|Bylaws|KCSO)\/g\/(.+)$/, m => viewLibGroup(m[1], decodeURIComponent(m[2]))], [/^#\/reps$/, () => viewReps()], [/^#\/admin\/requests$/, () => viewInviteRequests()],
   [/^#\/discipline$/, () => viewDiscipline()], [/^#\/discipline\/new$/, () => viewCaseForm(null)],
   [/^#\/discipline\/([^/]+)\/edit$/, m => viewCaseForm(m[1])], [/^#\/discipline\/([^/]+)$/, m => viewCase(m[1])]
@@ -508,9 +508,9 @@ function startupPopup(d) {
   const ia = d.B ? d.iaAsks : [];
   const inv = d.B ? d.reqs.filter(r => r.status === "pending") : [];
   const groups = [
-    [d.dmNew, x => x.last_activity_at, n => d.B ? `${n} new direct message${n === 1 ? "" : "s"}` : `${n === 1 ? "A new message" : n + " new messages"} from the board`, "✉️", d.dmNew.length === 1 ? "#/inbox/" + d.dmNew[0].id : "#/inbox"],
-    [replies, x => x.last_activity_at, n => `The board replied to ${n === 1 ? "your message" : n + " of your messages"}`, "💬", "#/board"],
-    [waiting, x => x.last_activity_at, n => `${n} member message${n === 1 ? "" : "s"} waiting for a reply`, "📨", "#/board"],
+    [d.dmNew, x => x.last_activity_at, n => d.B ? `${n} new direct message${n === 1 ? "" : "s"}` : `${n === 1 ? "A new message" : n + " new messages"} from the board`, "✉️", d.dmNew.length === 1 ? "#/inbox/" + d.dmNew[0].id : "#/messages"],
+    [replies, x => x.last_activity_at, n => `The board replied to ${n === 1 ? "your message" : n + " of your messages"}`, "💬", replies.length === 1 ? "#/board/" + replies[0].id : "#/messages"],
+    [waiting, x => x.last_activity_at, n => `${n} member message${n === 1 ? "" : "s"} waiting for a reply`, "📨", "#/messages"],
     [chat, x => x.last_activity_at, n => `New messages in Board chat (${n} topic${n === 1 ? "" : "s"})`, "💬", "#/boardchat"],
     [votes, x => x.opens_at || x.created_at, n => n === 1 ? `A vote is open: ${votes[0].title}` : `${n} votes are open`, "🗳️", "#/votes"],
     [bv, x => x.created_at, n => `${n} board vote${n === 1 ? "" : "s"} waiting on you`, "🗳️", "#/bvotes"],
@@ -518,7 +518,7 @@ function startupPopup(d) {
     [inv, x => x.created_at, n => `${n} invite request${n === 1 ? "" : "s"} to review`, "🔑", "#/admin/requests"]
   ].filter(g => g[0].length);
   if (!groups.length) return;
-  const first = groups[0], isMsg = first[4] === "#/board" || first[4] === "#/boardchat" || first[4].startsWith("#/inbox");
+  const first = groups[0], isMsg = /^#\/(board|boardchat|inbox|messages)/.test(first[4]);
   const done = () => {};
   modal(html`<div class="pop-alert"><div class="pop-bell">${I.bell}</div>
       <h2>${groups.length === 1 && isMsg ? "You have a new message" : "Waiting for you"}</h2>
@@ -572,7 +572,7 @@ async function viewHome() {
       ${isBoard() && !S.me.title ? html`<a class="card install tap" href="#/profile"><div class="row"><div class="icon-bubble">${I.user}</div><div class="grow"><b>Finish your Board directory listing</b><div class="small muted">Add your title, phone and contact info so members know how to reach you.</div></div></div></a>` : ""}
       ${pushOff ? html`<div class="card notif-off"><div class="row"><div class="icon-bubble">${I.bell}</div><div class="grow"><b>Notifications are off</b><div class="small muted">${pst === "install-first" ? "On iPhone, add the app to your home screen first, then turn them on." : pst === "blocked" ? "They're blocked in your phone settings. Tap to see how to allow them." : "You won't get an alert when a vote opens or the board replies."}</div></div></div>
         ${pst === "off" ? html`<button class="btn btn-primary btn-block" id="homePush" style="margin-top:10px">${I.bell} Turn on notifications</button>` : html`<a class="btn btn-primary btn-block" href="#/setup" style="margin-top:10px">Show me how</a>`}</div>` : ""}
-      ${!B && dmNew.length ? html`<a class="card tap row dm-card" href="${dmNew.length === 1 ? "#/inbox/" + dmNew[0].id : "#/inbox"}"><div class="icon-bubble">✉️</div><div class="grow"><b>${dmNew.length === 1 ? "New message from the board" : dmNew.length + " new messages from the board"}</b><div class="small muted">${dmNew.length === 1 ? dmNew[0].subject : "Tap to read them"}</div></div>${I.chev}</a>` : ""}
+      ${!B && dmNew.length ? html`<a class="card tap row dm-card" href="${dmNew.length === 1 ? "#/inbox/" + dmNew[0].id : "#/messages"}"><div class="icon-bubble">✉️</div><div class="grow"><b>${dmNew.length === 1 ? "New message from the board" : dmNew.length + " new messages from the board"}</b><div class="small muted">${dmNew.length === 1 ? dmNew[0].subject : "Tap to read them"}</div></div>${I.chev}</a>` : ""}
       ${waiting.map(p => html`<div class="card callout"><div class="small" style="opacity:.8">VOTE OPEN · closes in ${until(p.closes_at)}</div><h2 style="margin:6px 0 12px">${p.title}</h2><a class="btn btn-sm" href="#/votes/${p.id}">Cast your secret ballot</a></div>`)}
       ${isBoard() ? html`<section class="board-zone" aria-label="Board only">
         <div class="board-zone-head">${I.lock}<b>Board only</b><span class="grow">Visible to board members and administrators</span></div>
@@ -607,12 +607,11 @@ async function viewHome() {
           : ""}
         ${myIA.length ? html`<div class="card"><div class="row" style="justify-content:space-between"><h2 style="margin:0">My IA interviews</h2><span class="badge b-gold">${myIA.length}</span></div>
           <div class="list needs-list">${myIA.map(c => html`<a class="item" href="#/discipline/${c.id}"><div class="icon-bubble">${I.lock}</div><div class="grow"><b>${iaWhen(c.interview_at)}</b><div class="small muted">${c.member_name || "Member"}${c.nature ? " · " + c.nature : ""}${c.interview_location ? " · " + c.interview_location : ""}</div></div>${I.chev}</a>`)}</div></div>` : ""}
-        <div class="tiles bz-tiles three">
-          ${tileBtn(needs.length === 1 ? "#/board/" + needs[0].id : "#/board", I.board, "Member messages", needs.length)}
+        <div class="tiles bz-tiles ${isAdmin() ? "three" : "four"}">
+          ${tileBtn("#/messages", I.board, "Messages", needs.length + dmNew.length)}
           ${tileBtn("#/bvotes", I.vote, "Board votes", bvToVote.length)}
           ${tileBtn("#/discipline", I.lock, "Discipline")}
           ${tileBtn("#/admin/invites", I.key, "Invites & Requests", reqWaiting.length)}
-          ${tileBtn("#/inbox", I.mail, "Send a message to a Member", dmNew.length)}
           ${isAdmin() ? tileBtn("#/admin", I.gear, "Admin", pending.length) : ""}
         </div>
       </section>` : ""}
@@ -625,7 +624,7 @@ async function viewHome() {
         ${tileBtn("#/docs", I.doc, "Contract & documents")}
         ${tileBtn("#/events", I.cal, "Events")}
         ${tileBtn("#/card", I.card, "Member card")}
-        ${isBoard() ? "" : tileBtn("#/board", I.board, "Message the board")}
+        ${isBoard() ? "" : tileBtn("#/messages", I.board, "Messages", dmNew.length)}
         ${tileBtn("#/reps", I.reps, "Peer Support")}
         ${tileBtn("#/votes", I.vote, "Votes", S.counts.votes || waiting.length)}
         ${tileBtn("#/guides", I.life, "What do I do now?")}
@@ -1270,7 +1269,7 @@ async function viewDm(id) {
 async function viewDmNew() {
   if (!isBoard()) return { title: "Send a message", back: true, body: html`<div class="empty">Board members only.</div>` };
   const people = await api.dm.recipients();
-  const picked = new Set();
+  const picked = new Set(dmPrefill.filter(id => people.some(m => m.id === id))); dmPrefill = [];
   const groups = [["all", "All members"], ["Road Patrol", "Road Patrol"], ["Dispatch", "Dispatch"], ["Sergeant", "Sergeants"]];
   return {
     title: "Send a message to a Member", back: true,
@@ -1319,6 +1318,70 @@ async function viewDmNew() {
     }
   };
 }
+// ---- One Messages page: member questions to the board + direct messages ----
+let msgFilter = "", msgQuery = "", msgHits = null;
+let dmPrefill = [];
+document.addEventListener("click", e => {
+  const a = e.target.closest("[data-dmto]"); if (a) { dmPrefill = [a.dataset.dmto]; document.querySelectorAll(".modal-wrap").forEach(w => w.remove()); }
+  const b = e.target.closest("[data-msgboard]"); if (b) { e.preventDefault(); newBoardMessage("", b.dataset.msgboard); }
+});
+// Message / Call / Text / Email buttons for a person.
+const contactBtns = (p, msg) => html`<div class="contact-row">${msg || ""}
+  ${p.phone ? html`<a class="btn btn-sm btn-ghost" href="tel:${String(p.phone).replace(/[^\d+]/g, "")}">${I.phone} Call</a><a class="btn btn-sm btn-ghost" href="sms:${String(p.phone).replace(/[^\d+]/g, "")}">💬 Text</a>` : ""}
+  ${p.email ? html`<a class="btn btn-sm btn-ghost" href="mailto:${p.email}">${I.mail} Email</a>` : ""}</div>`;
+async function viewMessages() {
+  const B = isBoard();
+  const [threads, dms] = await Promise.all([api.threads.list(), api.dm.list().catch(() => [])]);
+  const seenAt = id => +localStorage.getItem("thrSeen:" + id) || 0;
+  const items = [
+    ...threads.map(t => {
+      const needs = B && t.awaiting_board && t.status === "open" && t.member_id !== S.me.id;
+      const replied = !B || t.member_id === S.me.id ? !t.awaiting_board && t.status === "open" && new Date(t.last_activity_at) > seenAt(t.id) && new Date(t.last_activity_at) - new Date(t.created_at) > 1000 : false;
+      const to = t.to_exec ? execBadge("🔒 Executive board") : t.to_user ? html`<span class="msg-tag">To ${nameOf(t.to_user)}</span>` : html`<span class="msg-tag">📨 To the board</span>`;
+      return { kind: "board", id: t.id, href: "#/board/" + t.id, subject: t.subject, at: t.last_activity_at, needs, unread: replied, closed: t.status === "closed",
+        mine: t.member_id === S.me.id || t.to_user === S.me.id,
+        tag: to, who: B && t.member_id !== S.me.id ? html`From <b>${nameOf(t.member_id)}</b>` : html`You wrote`, search: [t.subject, nameOf(t.member_id)].join(" ") };
+    }),
+    ...dms.map(t => ({ kind: "dm", id: t.id, href: "#/inbox/" + t.id, subject: t.subject, at: t.last_activity_at, needs: t.unread, unread: t.unread, closed: false,
+      mine: true, tag: html`<span class="msg-tag dm">✉️ ${t.mode === "group" ? "Group" : "Direct"}</span>`, who: dmPeople(t),
+      search: [t.subject, nameOf(t.sender_id), ...(t.people || []).map(nameOf)].join(" ") }))
+  ].sort((a, b) => b.at.localeCompare(a.at));
+  if (!msgFilter) msgFilter = B && items.some(x => x.needs) ? "needs" : "all";
+  const filters = B ? [["needs", "Needs reply"], ["unread", "Unread"], ["all", "All"], ["mine", "Mine"]] : [["all", "All"], ["unread", "Unread"]];
+  const count = k => items.filter(x => k === "needs" ? x.needs : k === "unread" ? x.unread : k === "mine" ? x.mine : true).length;
+  const q = msgQuery.trim().toLowerCase();
+  let list = items.filter(x => msgFilter === "needs" ? x.needs : msgFilter === "unread" ? x.unread : msgFilter === "mine" ? x.mine : true);
+  if (q) list = items.filter(x => x.search.toLowerCase().includes(q) || (msgHits && (x.kind === "dm" ? msgHits.dm : msgHits.board).includes(x.id)));
+  return {
+    title: "Messages", back: true,
+    body: html`<button class="btn btn-primary btn-block" id="newMsg">${I.mail} New message</button>
+      <input id="mq" type="search" placeholder="Search old messages, subjects or names" value="${msgQuery}" style="margin-top:12px">
+      ${q ? html`<div class="small muted" style="margin:6px 2px">${list.length} result${list.length === 1 ? "" : "s"} for "${msgQuery}"</div>`
+          : html`<div class="seg" style="margin-top:10px">${filters.map(([k, l]) => html`<button data-mf="${k}" class="${msgFilter === k ? "on" : ""}">${l}${k !== "all" && count(k) ? ` (${count(k)})` : ""}</button>`)}</div>`}
+      ${list.length ? html`<div class="card list">${list.map(x => html`<div class="item msg-item">
+          <a class="grow" href="${x.href}" style="color:inherit;text-decoration:none"><div style="font-weight:700">${x.unread || x.needs ? html`<span class="dot-new"></span> ` : ""}${x.subject}</div>
+          <div class="small muted">${x.tag} · ${x.who} · ${ago(x.at)}</div></a>
+          ${x.needs && x.kind === "board" ? html`<button class="btn btn-sm btn-ghost" data-handled="${x.id}" title="No reply needed">✓ Handled</button>`
+            : x.closed ? html`<span class="badge b-closed">Closed</span>` : x.unread ? html`<span class="badge b-gold">New</span>` : ""}</div>`)}</div>`
+        : html`<div class="empty">${q ? "Nothing found." : msgFilter === "needs" ? "All caught up. Nothing needs a reply." : msgFilter === "unread" ? "No unread messages." : "No messages yet."}</div>`}
+      ${B ? html`<p class="small muted center" style="margin-top:10px">📨 Questions to the board are shared with every board member. ✉️ Direct messages are seen only by the people in them.</p>` : ""}`,
+    mount(root) {
+      $$("[data-mf]", root).forEach(b => b.onclick = () => { msgFilter = b.dataset.mf; render(); });
+      let tmr; const mq = $("#mq", root);
+      mq.oninput = () => { clearTimeout(tmr); tmr = setTimeout(async () => {
+        msgQuery = mq.value; msgHits = msgQuery.trim().length >= 3 ? await api.searchMessages(msgQuery.trim()).catch(() => null) : null;
+        await render(); const n = $("#mq"); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }, 350); };
+      $$("[data-handled]", root).forEach(b => b.onclick = async () => { await busy(b, () => api.markHandled(b.dataset.handled)); toast("Marked handled"); render(); });
+      $("#newMsg", root).onclick = () => {
+        if (!B) return newBoardMessage();
+        modal(html`<h2>New message</h2><p class="muted">Who is it for?</p>
+          <a class="card tap row" href="#/inbox/new" data-close style="gap:10px"><span style="font-size:1.4rem">✉️</span><div class="grow"><b>One or more members</b><div class="small muted">Private to each person, or a group conversation</div></div>${I.chev}</a>
+          <a class="card tap row" href="#/boardchat/new" data-close style="gap:10px"><span style="font-size:1.4rem">💬</span><div class="grow"><b>The board</b><div class="small muted">Starts a Board chat topic</div></div>${I.chev}</a>
+          <button class="btn btn-ghost btn-block" data-close>Cancel</button>`, () => {});
+      };
+    }
+  };
+}
 async function viewThreads() {
   const all = await api.threads.list();
   let list = all;
@@ -1352,7 +1415,7 @@ async function viewThread(id) {
     body: html`<div class="meta">${t.status === "closed" ? html`<span class="badge b-closed">Closed</span>` : html`<span class="badge b-open">Open</span>`}${isBoard() ? html`<span>Started by <b>${nameOf(t.member_id)}</b></span>` : ""}${t.to_exec ? execBadge() : html`<span>${I.lock} ${toLabel(t)}</span>`}</div>
       <div class="chat">${messages.map(m => html`<div class="bubble ${m.sender_id === S.me.id ? "mine" : ""}"><div class="who">${m.sender_id === S.me.id ? "You" : nameOf(m.sender_id)}${m.sender_id === S.me.id ? "" : boardTag(m.sender_id)}</div>${text(m.body)}<div class="when">${fmtDate(m.created_at)}</div></div>`)}</div>
       ${t.status === "open" ? html`<form class="composer" id="rf"><textarea id="rb" placeholder="Write a reply…" required></textarea><button class="btn btn-primary btn-sm" style="min-height:44px">Send</button></form>` : html`<p class="center muted small">This conversation is closed.</p>`}
-      <div class="center" style="margin-top:14px"><button class="btn btn-sm btn-ghost" id="st">${t.status === "open" ? "Mark as resolved / close" : "Reopen conversation"}</button></div>`,
+      <div class="center" style="margin-top:14px">${isBoard() && t.awaiting_board && t.status === "open" && t.member_id !== S.me.id ? html`<button class="btn btn-sm btn-ghost" id="hd">✓ Handled, no reply needed</button> ` : ""}<button class="btn btn-sm btn-ghost" id="st">${t.status === "open" ? "Mark as resolved / close" : "Reopen conversation"}</button></div>`,
     mount(root) {
       const f = $("#rf", root);
       if (f) f.onsubmit = async e => {
@@ -1360,6 +1423,7 @@ async function viewThread(id) {
         api.push.notify(t.member_id === S.me.id ? "board_message" : "board_reply", id); render();
       };
       $("#st", root).onclick = async () => { await api.threads.setStatus(id, t.status === "open" ? "closed" : "open"); render(); };
+      $("#hd", root)?.addEventListener("click", async e => { await busy(e.target, () => api.markHandled(id)); toast("Marked handled"); render(); });
     }
   };
 }
@@ -1709,8 +1773,10 @@ async function viewDirectory() {
         <div class="grow"><b>${b.name}</b>${b.invite_code ? html` <span class="badge b-pending">Invited</span>` : ""}
           <div class="small muted">${b.invite_code ? "Hasn't joined yet" : b.title || "Board member"}</div>
           ${b.note ? html`<div class="small" style="margin-top:4px">${b.note}</div>` : ""}</div>
-        ${b.phone ? html`<a class="btn btn-sm btn-ghost" href="tel:${b.phone.replace(/[^\d+]/g, "")}" aria-label="Call ${b.name}">${I.phone}</a>` : ""}
-        ${b.email ? html`<a class="btn btn-sm btn-ghost" href="mailto:${b.email}" aria-label="Email ${b.name}">${I.mail}</a>` : ""}</div>
+</div>
+        ${b.invite_code || b === mine ? "" : contactBtns(b, b.profile_id ? (isBoard()
+          ? html`<a class="btn btn-sm btn-primary" href="#/inbox/new" data-dmto="${b.profile_id}">${I.mail} Message</a>`
+          : html`<a class="btn btn-sm btn-primary" href="#" data-msgboard="${b.profile_id}">${I.mail} Message</a>`) : "")}
         ${b === mine ? html`<div class="btn-row" style="margin-top:10px"><a class="btn btn-sm btn-ghost" href="#/profile">Edit my listing</a></div>`
           : isAdmin() ? (b.invite_code
             ? html`<div class="btn-row" style="margin-top:10px"><button class="btn btn-sm btn-ghost" data-resend="${b.id}">Resend invite</button><button class="btn btn-sm btn-danger" data-cancel="${b.id}">Cancel invite</button></div>`
@@ -2046,15 +2112,15 @@ function guideHtml(src) {
   return raw(out.join(""));
 }
 // New message to the whole board or one board member. Used by Messages and by the guides.
-async function newBoardMessage(subject = "") {
+async function newBoardMessage(subject = "", toId = "") {
   const people = await boardRecipients(); modal(html`<h2>Message the board</h2><form id="f">
-          <label for="to">Send to</label><select id="to"><option value="">Entire board</option><option value="exec">Executive board (President, Vice President, Secretary, Treasurer)</option>${people.map(b => html`<option value="${b.profile_id}">${b.name}${b.title ? " – " + b.title : ""}</option>`)}</select>
+          <label for="to">Send to</label><select id="to"><option value="">Entire board</option><option value="exec">Executive board (President, Vice President, Secretary, Treasurer)</option>${people.map(b => html`<option value="${b.profile_id}" ${b.profile_id === toId ? "selected" : ""}>${b.name}${b.title ? " – " + b.title : ""}</option>`)}</select>
           <p class="small muted" id="toHint" style="margin:6px 0 0">Every board member will see this.</p>
           <label for="s">Subject</label><input id="s" maxlength="200" required placeholder="e.g. Question about shift bid" value="${subject}">
           <label for="b">Message</label><textarea id="b" required></textarea>
           <div class="btn-row" style="margin-top:12px"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary">Send</button></div></form>`,
         (m, close) => {
-          const to = $("#to", m);
+          const to = $("#to", m); if (toId) setTimeout(() => to.onchange?.(), 0);
           to.onchange = () => { $("#toHint", m).classList.toggle("exec-note", to.value === "exec"); $("#toHint", m).textContent = to.value === "exec" ? "Only the President, Vice President, Secretary and Treasurer will see this." : to.value ? `Only ${to.selectedOptions[0].textContent.split(" – ")[0]} will see this.` : "Every board member will see this."; };
           $("#f", m).onsubmit = async e => {
             e.preventDefault();
@@ -3444,7 +3510,7 @@ async function viewAdminMembers() {
       $$("[data-id]", root).forEach(b => b.onclick = () => {
         const m = members.find(x => x.id === b.dataset.id);
         if (isAdmin()) api.birthDateOf(m.id).then(d => { const el = $("#mdob"); if (el) el.textContent = d ? fmtDate0(d) : "not entered"; }).catch(() => {});
-        modal(html`<h2>${m.full_name}</h2>${m.preferred_name ? html`<p class="small" style="margin:-6px 0 6px">Goes by <b>${m.preferred_name}</b></p>` : ""}<p class="small muted">${m.email || ""}${m.phone ? " · " + m.phone : ""}${m.badge_number ? " · #" + m.badge_number : ""}<br>Joined ${fmtDay(m.created_at)}<br>Seniority date: <b>${m.seniority_date ? fmtDate0(m.seniority_date) : "not entered"}</b>${isAdmin() ? html`<br>Date of birth: <b id="mdob">…</b> <span class="muted">(admins only)</span>` : ""}${m.seniority_check === "matched" ? html` <span class="badge b-open">Matches ${m.seniority_list_name || "list"}</span>` : m.seniority_check === "differs" ? html` <span class="badge b-pending">${m.seniority_list_name || "List"} says ${fmtDate0(m.seniority_list_date)}</span>` : m.seniority_date ? html` <span class="badge b-closed">Not found on lists</span>` : ""}</p>
+        modal(html`<h2>${m.full_name}</h2>${m.preferred_name ? html`<p class="small" style="margin:-6px 0 6px">Goes by <b>${m.preferred_name}</b></p>` : ""}${m.id !== S.me.id && m.active ? contactBtns(m, html`<a class="btn btn-sm btn-primary" href="#/inbox/new" data-dmto="${m.id}">${I.mail} Message</a>`) : ""}<p class="small muted">${m.email || ""}${m.phone ? " · " + m.phone : ""}${m.badge_number ? " · #" + m.badge_number : ""}<br>Joined ${fmtDay(m.created_at)}<br>Seniority date: <b>${m.seniority_date ? fmtDate0(m.seniority_date) : "not entered"}</b>${isAdmin() ? html`<br>Date of birth: <b id="mdob">…</b> <span class="muted">(admins only)</span>` : ""}${m.seniority_check === "matched" ? html` <span class="badge b-open">Matches ${m.seniority_list_name || "list"}</span>` : m.seniority_check === "differs" ? html` <span class="badge b-pending">${m.seniority_list_name || "List"} says ${fmtDate0(m.seniority_list_date)}</span>` : m.seniority_date ? html` <span class="badge b-closed">Not found on lists</span>` : ""}</p>
           ${isAdmin() ? html`<form id="f"><label for="mpn">What they like to be called <span class="muted">(optional)</span></label><input id="mpn" maxlength="60" value="${m.preferred_name || ""}" placeholder="e.g. Bob">
           <label for="r">Account type</label><select id="r">${["member", "board", "exec", "admin"].map(t => html`<option value="${t}" ${typeOf(m) === t ? "selected" : ""}>${TYPE_LABEL[t]}</option>`)}</select>
           <div id="tw"><label for="t">Title</label><select id="t"></select></div>

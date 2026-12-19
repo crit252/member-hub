@@ -598,3 +598,10 @@ input[type="date"]::-webkit-date-and-time-value, input[type="datetime-local"]::-
 .dm-mode > span { flex: 1; min-width: 0; }
 .dot-new { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--gold, #c9a227); vertical-align: middle; }
 .dm-card { gap: 10px; border: 2px solid var(--gold, #c9a227); }
+
+/* One Messages page */
+.msg-tag { font-weight: 600; }
+.msg-tag.dm { color: var(--navy-2, #1d3a63); }
+.msg-item { align-items: center; gap: 8px; }
+.contact-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.contact-row .btn { display: inline-flex; align-items: center; gap: 4px; }

@@ -414,6 +414,12 @@ export const api = {
       log(action === "remove" ? "seniority.removed" : "seniority.added", { list: title }); return wait(rows.length);
     }
   },
+  async searchMessages(q) {
+    q = q.toLowerCase(); const d = api.dm._d();
+    return wait({ board: [...new Set((db.messages || []).filter(m => (m.body || "").toLowerCase().includes(q)).map(m => m.thread_id))],
+      dm: [...new Set(d.messages.filter(m => m.body.toLowerCase().includes(q) && d.members.some(x => x.thread_id === m.thread_id && x.user_id === db.me)).map(m => m.thread_id))] });
+  },
+  async markHandled(id) { const t = (db.threads || []).find(x => x.id === id); if (t) { t.awaiting_board = false; save(); } },
   dm: {
     _d() {
       if (!db.dm) {

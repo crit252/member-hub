@@ -261,6 +261,14 @@ export const api = {
   seniority: {
     async edit(title, action, rank, entry) { return check(await sb.rpc("seniority_edit", { p_title: title, p_action: action, p_rank: rank ?? null, p_entry: entry || null })); }
   },
+  // Search old messages. The database's own rules still decide which messages each person can see.
+  async searchMessages(q) {
+    const like = "%" + q.replace(/[%_\\]/g, m => "\\" + m) + "%";
+    const [a, b] = await Promise.all([sb.from("thread_messages").select("thread_id").ilike("body", like).limit(200),
+      sb.from("dm_messages").select("thread_id").ilike("body", like).limit(200)]);
+    return { board: [...new Set(check(a).map(x => x.thread_id))], dm: [...new Set(check(b).map(x => x.thread_id))] };
+  },
+  async markHandled(id) { check(await sb.from("threads").update({ awaiting_board: false }).eq("id", id)); },
   // Board → member messages. All writes go through server functions that check who may send and see.
   dm: {
     async recipients() { return check(await sb.rpc("dm_recipients")); },
