@@ -219,7 +219,7 @@ export const api = {
 
   board: {
     async list() { return check(await sb.from("board_directory").select("*").order("sort_order").order("name")); },
-    async invite(name, email) { return check(await sb.rpc("invite_board_member", { p_name: name, p_email: email })); },
+    async invite(name, email, title) { return check(await sb.rpc("invite_board_member", { p_name: name, p_email: email || null, p_title: title || null })); },
     async inviteEmail(code) { return (check(await sb.from("invite_codes").select("email").eq("code", code).maybeSingle()) || {}).email || ""; },
     async updateMine(f) { check(await sb.rpc("update_my_listing", { p_title: f.title || "", p_phone: f.phone || "", p_email: f.email || "", p_note: f.note || "" })); },
     async save(e) {

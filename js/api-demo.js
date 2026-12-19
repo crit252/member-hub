@@ -517,9 +517,9 @@ export const api = {
 
   board: {
     async list() { return wait(db.board.filter(b => !b.invite_code || isAdmin()).sort((a, b) => a.sort_order - b.sort_order)); },
-    async invite(name, email) {
+    async invite(name, email, title) {
       const code = Array.from({ length: 3 }, () => Math.random().toString(36).slice(2, 6).toUpperCase().padEnd(4, "X")).join("-");
-      db.board.push({ id: uuid(), name, title: null, invite_code: code, invite_email: email, sort_order: 100 }); save(); return wait(code);
+      db.board.push({ id: uuid(), name, title: title || null, invite_code: code, invite_email: email, sort_order: 100 }); save(); return wait(code);
     },
     async inviteEmail(code) { return wait((db.board.find(b => b.invite_code === code) || {}).invite_email || ""); },
     async updateMine(f) {

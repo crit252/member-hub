@@ -174,7 +174,8 @@ alter table public.board_directory add column if not exists profile_id uuid uniq
 alter table public.board_directory add column if not exists invite_code text;  -- set while the invite is unused
 alter table public.board_directory add column if not exists note text;
 alter table public.board_directory alter column title drop not null;
-alter table public.invite_codes add column if not exists email text;           -- where the invite was sent (admins only)
+alter table public.invite_codes add column if not exists email text;
+alter table public.invite_codes add column if not exists title text;            -- board title set by an admin on the invite           -- where the invite was sent (admins only)
 
 create table if not exists public.push_subscriptions (
   id          uuid primary key default gen_random_uuid(),
@@ -299,6 +300,7 @@ begin
     end if;
   exception when others then null;  -- a bad date never blocks joining
   end;
+  if inv.title is not null then update public.profiles set title = inv.title where id = new.id; end if;
   if inv.role in ('board','admin') then
     update public.board_directory d set profile_id = new.id, invite_code = null,
            name = (select public.display_name(full_name, preferred_name) from public.profiles where id = new.id)
@@ -402,20 +404,25 @@ $$;
 revoke execute on function public.ensure_board_listing(uuid) from public, anon, authenticated;
 
 -- Admin: invite a board member by name and email. Returns their invite code.
-create or replace function public.invite_board_member(p_name text, p_email text) returns text
+-- Email is optional (the invite can be texted). A title set here is applied when they join.
+create or replace function public.invite_board_member(p_name text, p_email text, p_title text default null) returns text
 language plpgsql security definer set search_path = public as $$
-declare v_code text := public.random_code();
+declare v_code text := public.random_code(); v_title text := nullif(trim(coalesce(p_title, '')), '');
 begin
   if not public.is_admin() then raise exception 'Only an administrator can invite board members.'; end if;
   if coalesce(trim(p_name),'') = '' then raise exception 'Please enter a name.'; end if;
-  if coalesce(trim(p_email),'') !~ '^[^@\s]+@[^@\s]+\.[^@\s]+$' then raise exception 'Please enter a valid email address.'; end if;
-  insert into public.invite_codes(code, full_name, role, created_by, email)
-  values (v_code, left(trim(p_name), 120), 'board', auth.uid(), lower(trim(p_email)));
-  insert into public.board_directory(name, invite_code) values (left(trim(p_name), 120), v_code);
-  perform public.log_action('board.invited', jsonb_build_object('name', trim(p_name)));
+  if nullif(trim(coalesce(p_email, '')), '') is not null and trim(p_email) !~ '^[^@\s]+@[^@\s]+\.[^@\s]+$' then raise exception 'Please enter a valid email address.'; end if;
+  if v_title is not null and v_title not in ('President', 'Vice President', 'Secretary', 'Treasurer', 'Road Patrol Trustee', 'Dispatch Trustee') then
+    raise exception 'Pick a title from the list.'; end if;
+  insert into public.invite_codes(code, full_name, role, created_by, email, title)
+  values (v_code, left(trim(p_name), 120), 'board', auth.uid(), nullif(lower(trim(coalesce(p_email, ''))), ''), v_title);
+  insert into public.board_directory(name, title, invite_code) values (left(trim(p_name), 120), v_title, v_code);
+  perform public.log_action('board.invited', jsonb_build_object('name', trim(p_name), 'title', v_title));
   return v_code;
 end $$;
-grant execute on function public.invite_board_member(text, text) to authenticated;
+drop function if exists public.invite_board_member(text, text);
+revoke all on function public.invite_board_member(text, text, text) from public, anon;
+grant execute on function public.invite_board_member(text, text, text) to authenticated;
 
 -- Board member: update your own directory listing (also sets your title).
 create or replace function public.update_my_listing(p_title text, p_phone text, p_email text, p_note text) returns void

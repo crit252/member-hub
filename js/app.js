@@ -1730,7 +1730,7 @@ function sendBoardInvite(name, email, code) {
   const { subject, body } = boardInviteMessage(name, code);
   const mailto = `mailto:${encodeURIComponent(email || "")}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
   modal(html`<h2>Send ${name}'s invite</h2>
-      <p class="small muted">Their personal code is <b>${code}</b>. It works once and signs them up as a board member. After joining, they fill in their own title, phone and contact info.</p>
+      <p class="small muted">Their personal code is <b>${code}</b>. It works once and signs them up as a board member with their title already set. After joining, they fill in their own phone and contact info.</p>
       <a class="btn btn-primary btn-block" id="mail" href="${mailto}">✉️ Open email${email ? ` to ${email}` : ""}</a>
       <a class="btn btn-ghost btn-block" style="margin-top:8px" href="sms:?&body=${encodeURIComponent(body)}">💬 Text it instead</a>
       ${navigator.share ? html`<button class="btn btn-ghost btn-block" id="shr" style="margin-top:8px">Share another way (text message…)</button>` : ""}
@@ -1756,13 +1756,14 @@ async function viewDirectory() {
       <div class="btn-row" style="margin-top:12px"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary">Save</button></div></form>`,
     (m, close) => $("#f", m).onsubmit = async ev => { ev.preventDefault(); await busy(ev.submitter, () => api.board.save({ id: e.id, name: e.profile_id ? e.name : $("#n", m).value.trim(), title: $("#t", m).value.trim(), email: $("#em", m).value.trim(), phone: $("#ph", m).value.trim(), note: $("#no", m).value.trim(), sort_order: $("#so", m).value })); close(); render(); });
   const invite = () => modal(html`<h2>Invite a board member</h2>
-      <p class="small muted">Enter their name and email. The app makes them a personal invite code and opens your email with a ready-to-send message. When they join, they fill in their phone and contact info. Set their title in Members &amp; roles once they've joined.</p>
+      <p class="small muted">Enter their name and pick their title. The app makes them a personal invite code you can text or email. When they join, their title is already set; they fill in their own phone and contact info.</p>
       <form id="f"><label for="n">Name</label><input id="n" required maxlength="120" autocomplete="off" placeholder="First and last name">
-      <label for="em">Email</label><input id="em" type="email" required autocomplete="off" placeholder="Where to send the invite">
+      <label for="ti">Title</label><select id="ti"><option value="">No title yet</option>${BOARD_TITLES.map(t => html`<option>${t}</option>`)}</select>
+      <label for="em">Email <span class="muted">(optional)</span></label><input id="em" type="email" autocomplete="off" placeholder="Leave blank to text the invite">
       <div class="btn-row" style="margin-top:12px"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary">Create invite</button></div></form>`,
     (m, close) => $("#f", m).onsubmit = async ev => {
-      ev.preventDefault(); const name = $("#n", m).value.trim(), email = $("#em", m).value.trim();
-      const code = await busy(ev.submitter, () => api.board.invite(name, email)); close(); await render(); sendBoardInvite(name, email, code);
+      ev.preventDefault(); const name = $("#n", m).value.trim(), email = $("#em", m).value.trim(), title = $("#ti", m).value;
+      const code = await busy(ev.submitter, () => api.board.invite(name, email, title)); close(); await render(); sendBoardInvite(name, email, code);
     });
   const initials = n => (n || "?").split(" ").filter(Boolean).map(w => w[0]).slice(0, 2).join("").toUpperCase();
   return {
@@ -1773,7 +1774,7 @@ async function viewDirectory() {
       ${isBoard() ? "" : html`<p class="small muted" style="margin:12px 2px">For private questions, use <a href="#/board">Message the board</a>. You can send it to the whole board or to one board member.</p>`}
       ${list.map((b, i) => html`${i === 0 || groupOf(list[i - 1]) !== groupOf(b) ? html`<div class="section-title dir-group" style="margin-top:14px"><h2>${groupOf(b)}</h2></div>` : ""}<div class="card"><div class="row">${photoOf(b.profile_id && S.names.get(b.profile_id)?.avatar_path, b.name, 48)}
         <div class="grow"><b>${b.name}</b>${b.invite_code ? html` <span class="badge b-pending">Invited</span>` : ""}
-          <div class="small muted">${b.invite_code ? "Hasn't joined yet" : b.title || "Board member"}</div>
+          <div class="small muted">${b.invite_code ? (b.title ? b.title + " · hasn't joined yet" : "Hasn't joined yet") : b.title || "Board member"}</div>
           ${b.note ? html`<div class="small" style="margin-top:4px">${b.note}</div>` : ""}</div>
 </div>
         ${b.invite_code || b === mine ? "" : contactBtns(b, b.profile_id ? (isBoard()
