@@ -3135,16 +3135,16 @@ async function mountBackupCard(box) {
     let key; try { key = await api.backup.newKey(); } catch (e) { return toast(e.message); }
     const code = backupScript(key);
     modal(html`<h2>Set up the monthly backup</h2>
-      <p class="small">Do this on a computer, signed in to <b>your Google account</b>. It takes about 5 minutes, once.</p>
+      <p class="small">Do this on a computer, signed in to <b>the union's Google account</b> (not your personal one). A private or incognito window makes that easy. It takes about 5 minutes, once.</p>
       <ol class="small" style="padding-left:18px;line-height:1.5">
         <li>Tap <b>Copy the script</b> below.</li>
         <li>Go to <b>script.google.com</b> and click <b>New project</b>.</li>
         <li>Clear out the sample code, paste, and click the <b>Save</b> icon. Name the project "Member Hub backup".</li>
         <li>In the function menu at the top, pick <b>setup</b>, then click <b>Run</b>.</li>
-        <li>Google asks for permission: click <b>Review permissions</b>, choose your account, then <b>Advanced → Go to Member Hub backup</b> and <b>Allow</b>. Google shows this warning for any script you write yourself.</li>
+        <li>Google asks for permission: click <b>Review permissions</b>, choose the union's account, then <b>Advanced → Go to Member Hub backup</b> and <b>Allow</b>. Google shows this warning for any script you write yourself.</li>
         <li>Check Google Drive for the folder <b>FOPLC Member Hub backups</b> with today's backup in it.</li>
       </ol>
-      <p class="hint">After that it runs by itself on the 1st of every month at about 6 AM. If a backup ever fails, Google emails you. <b>Keep the script private:</b> anyone with it can download the backup. This key is shown only now.</p>
+      <p class="hint">After that it runs by itself on the 1st of every month at about 6 AM. If a backup ever fails, Google emails the union's account. <b>Keep the script private:</b> anyone with it can download the backup. This key is shown only now.</p>
       <textarea readonly rows="6" style="width:100%;font-family:monospace;font-size:11px" id="bkCode">${code}</textarea>
       <button class="btn btn-primary btn-block" id="bkCopy" style="margin-top:8px">Copy the script</button>
       <button class="btn btn-ghost btn-block" data-close style="margin-top:8px">Done</button>`,
