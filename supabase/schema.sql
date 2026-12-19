@@ -2938,11 +2938,9 @@ Your **Board only** section sits under the member news on Home. Check it every t
 ## 2. Answer member messages
 1. Tap **Member messages** on Home.
 2. Open a message marked **Needs reply**, type your answer and tap **Send**. The member gets a notification.
-3. Messages sent to the **Executive board** only appear for the President, Vice President, Secretary and Treasurer, in purple.
 
 ## 3. Talk with the board
 - **Board chat** is for the board only. Start a topic per subject (meeting agenda, an event, a grievance).
-- Pick **Executive board only** for topics the trustees shouldn't see. They show in purple.
 - Tap **Poll** instead of **Message** for a quick show of hands, such as picking a meeting date.
 
 ## 4. Board votes (decisions between meetings)
@@ -2954,8 +2952,7 @@ Your **Board only** section sits under the member news on Home. Check it every t
 ## 5. IA cases and Union Rep coverage
 1. **Discipline → + New IA case**. Enter the member, IA number, date and time of the interview and the nature.
 2. **Union Rep** starts as you. To get someone else to cover, use **Ask board members to cover** and pick specific board members or the whole board. The first one to tap **I can cover** becomes the Union Rep.
-3. Check **Executive board only** for cases the trustees shouldn't see.
-4. After the interview, open the case and add notes, the outcome and any files. Every change is kept in the case history.
+3. After the interview, open the case and add notes, the outcome and any files. Every change is kept in the case history.
 
 ## 6. Invite new members
 1. **Invites & Requests → 💬 Send invite link**. Enter their name, then tap **Create & send link**.
