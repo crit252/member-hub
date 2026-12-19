@@ -1913,11 +1913,12 @@ async function newBoardMessage(subject = "") {
           };
         });
 }
+const canSeeGuide = g => g.audience === "exec" ? isExec() : g.audience !== "board" || isBoard();
 async function viewGuides() {
-  const list = (await api.guides.list()).filter(g => g.audience !== "board" || isBoard());
+  const list = (await api.guides.list()).filter(canSeeGuide);
   return {
     title: "What do I do now?", back: true,
-    body: html`${list.length ? html`<div class="card list">${list.map(g => html`<a class="item" href="#/guides/${g.id}"><div class="icon-bubble" style="font-size:20px">${g.icon || "📘"}</div><div class="grow"><b>${g.title}</b>${g.audience === "board" ? html` <span class="badge b-closed">🔒 Board only</span>` : ""}</div>${I.chev}</a>`)}</div>`
+    body: html`${list.length ? html`<div class="card list">${list.map(g => html`<a class="item" href="#/guides/${g.id}"><div class="icon-bubble" style="font-size:20px">${g.icon || "📘"}</div><div class="grow"><b>${g.title}</b>${g.audience === "exec" ? html` <span class="badge b-exec exec-tag">🔒 Executive board only</span>` : g.audience === "board" ? html` <span class="badge b-closed">🔒 Board only</span>` : ""}</div>${I.chev}</a>`)}</div>`
         : html`<div class="empty">No guides yet.</div>`}
       ${isBoard() ? html`<button class="btn btn-primary btn-block" id="addG" style="margin-top:12px">+ Add a guide</button>` : ""}`,
     mount(root) { $("#addG", root)?.addEventListener("click", () => guideForm({})); }
@@ -1925,7 +1926,7 @@ async function viewGuides() {
 }
 async function viewGuide(id) {
   const g = await api.guides.get(id);
-  if (!g || (g.audience === "board" && !isBoard())) return { title: "What do I do now?", back: true, body: html`<div class="empty">Guide not found.</div>` };
+  if (!g || !canSeeGuide(g)) return { title: "What do I do now?", back: true, body: html`<div class="empty">Guide not found.</div>` };
   return {
     title: g.title, back: true,
     body: html`${isBoard() ? "" : html`<button class="btn btn-gold btn-block ask-board-btn" id="askB">${I.board} Ask the board a question</button>`}
@@ -1950,11 +1951,11 @@ function guideForm(g) {
       <label for="gb">Guide text</label><textarea id="gb" style="min-height:300px;font-family:ui-monospace,Menlo,monospace;font-size:13px">${g.body || ""}</textarea>
       <p class="hint">Formatting: start a line with <b>##</b> for a heading, <b>&gt;</b> for an important box, <b>1.</b> for numbered steps, <b>-</b> for bullets. Put <b>**two stars**</b> around bold words. For a dark "say this" box, start with <b>!!#</b> and a heading, then <b>!!</b> before each line to say.</p>
       <label for="go">Order in the list (1 = top)</label><input id="go" type="number" min="1" value="${g.sort_order || 100}">
-      <label class="check"><input type="checkbox" id="gaud" ${g.audience === "board" ? "checked" : ""}> Board members only (members won't see this guide)</label>
+      <label for="gaud">Who can see this guide?</label><select id="gaud"><option value="all">Everyone</option><option value="board" ${g.audience === "board" ? "selected" : ""}>Board members only</option>${isExec() || g.audience === "exec" ? html`<option value="exec" ${g.audience === "exec" ? "selected" : ""}>Executive board only</option>` : ""}</select>
       <div class="btn-row" style="margin-top:12px"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary">Save</button></div></form>`,
     (m, close) => $("#gf", m).onsubmit = async e => {
       e.preventDefault();
-      const id = await busy(e.submitter, () => api.guides.save({ id: g.id, title: $("#gt", m).value.trim(), summary: $("#gs", m).value.trim(), icon: $("#gi", m).value.trim(), body: $("#gb", m).value, sort_order: $("#go", m).value, audience: $("#gaud", m).checked ? "board" : "all" }));
+      const id = await busy(e.submitter, () => api.guides.save({ id: g.id, title: $("#gt", m).value.trim(), summary: $("#gs", m).value.trim(), icon: $("#gi", m).value.trim(), body: $("#gb", m).value, sort_order: $("#go", m).value, audience: $("#gaud", m).value }));
       close(); toast("Guide saved"); if (location.hash === "#/guides/" + id) render(); else location.hash = "#/guides/" + id;
     });
 }

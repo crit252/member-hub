@@ -251,7 +251,7 @@ export const api = {
     async list() { return check(await sb.from("guides").select("id, slug, title, summary, icon, sort_order, updated_at, audience").order("sort_order").order("title")); },
     async get(id) { return check(await sb.from("guides").select("*").eq("id", id).maybeSingle()); },
     async save(g) {
-      const row = { title: g.title, summary: g.summary || null, icon: g.icon || null, body: g.body || "", sort_order: Number(g.sort_order) || 100, audience: g.audience === "board" ? "board" : "all" };
+      const row = { title: g.title, summary: g.summary || null, icon: g.icon || null, body: g.body || "", sort_order: Number(g.sort_order) || 100, audience: ["board", "exec"].includes(g.audience) ? g.audience : "all" };
       if (g.id) { check(await sb.from("guides").update(row).eq("id", g.id)); return g.id; }
       return check(await sb.from("guides").insert(row).select("id").single()).id;
     },

@@ -1665,15 +1665,14 @@ create table if not exists public.guides (
   updated_by  uuid references public.profiles(id) on delete set null default auth.uid()
 );
 alter table public.guides add column if not exists audience text not null default 'all';
-do $$ begin
-  alter table public.guides add constraint guides_audience_check check (audience in ('all','board'));
-exception when duplicate_object then null; end $$;
+alter table public.guides drop constraint if exists guides_audience_check;
+alter table public.guides add constraint guides_audience_check check (audience in ('all','board','exec'));
 alter table public.guides enable row level security;
 drop policy if exists "guides read"   on public.guides;
 drop policy if exists "guides add"    on public.guides;
 drop policy if exists "guides edit"   on public.guides;
 drop policy if exists "guides delete" on public.guides;
-create policy "guides read"   on public.guides for select using (public.is_member() and (audience = 'all' or public.is_board()));
+create policy "guides read"   on public.guides for select using (public.is_member() and (audience = 'all' or (audience = 'board' and public.is_board()) or (audience = 'exec' and public.is_exec())));
 create policy "guides add"    on public.guides for insert with check (public.is_board());
 create policy "guides edit"   on public.guides for update using (public.is_board()) with check (public.is_board());
 create policy "guides delete" on public.guides for delete using (public.is_admin());
@@ -2973,6 +2972,25 @@ Your **Board only** section sits under the member news on Home. Check it every t
 - Don't screenshot or forward IA cases, member messages or board chat.
 - If your phone is lost, tell an admin. They can sign you out of every device from **Members & roles**.
 - Questions about the app: message the Vice President.$bq$, 1, 'board', null)
+on conflict (slug) do nothing;
+-- Executive board guide (President, Vice President, Secretary, Treasurer only).
+insert into public.guides(slug, title, summary, icon, body, sort_order, audience, updated_by)
+values ('exec-board-guide', 'Executive board only', 'Private tools for the four officers.', '🔐', $bq$> Only the President, Vice President, Secretary and Treasurer can see this guide. Executive board items show in purple, and the rest of the board doesn't see them.
+
+## Member messages
+Members can send a message to the **Executive board** instead of the whole board. Those messages appear only for the four officers, in purple.
+
+## Board chat
+When you start a topic, pick **Executive board only** for anything the rest of the board doesn't need to know. These topics show in purple.
+
+## IA cases
+Check **Executive board only** on a case the rest of the board shouldn't see. A trustee still sees it only if they are its Union Rep, created it, or were asked to cover the interview.
+
+## Board votes
+When you start a board vote, you can pick **Executive board only** so only the four officers vote and see it.
+
+## Keep it private
+Don't discuss executive board items with the rest of the board, and don't screenshot or forward them.$bq$, 1, 'exec', null)
 on conflict (slug) do nothing;
 
 -- Give every current board member/admin a directory listing they can edit.
