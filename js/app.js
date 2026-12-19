@@ -498,9 +498,9 @@ function renderInactive() {
 let popupDone = false;
 function startupPopup(d) {
   if (popupDone || viewAs() || !S.me) return; popupDone = true;
-  const key = "popSeen:" + S.me.id, seen = +localStorage.getItem(key) || 0;
   const t = x => new Date(x || 0).getTime();
-  const replies = d.B ? [] : d.threadsAll.filter(x => x.member_id === S.me.id && x.status === "open" && !x.awaiting_board && t(x.last_activity_at) > t(x.created_at) + 1000);
+  // A reply counts until the member opens that conversation.
+  const replies = d.B ? [] : d.threadsAll.filter(x => x.member_id === S.me.id && x.status === "open" && !x.awaiting_board && t(x.last_activity_at) > t(x.created_at) + 1000 && t(x.last_activity_at) > (+localStorage.getItem("thrSeen:" + x.id) || 0));
   const waiting = d.B ? d.threadsAll.filter(x => x.awaiting_board && x.status === "open") : [];
   const chat = d.B ? d.chatAll.filter(x => (x.audience !== "exec" || isExec()) && d.chatUnread(x)) : [];
   const votes = d.polls.filter(p => p.status === "open" && !p.my_receipt);
@@ -516,9 +516,9 @@ function startupPopup(d) {
     [ia, x => x.asked_at, n => `${n} IA interview${n === 1 ? "" : "s"} need${n === 1 ? "s" : ""} a Union Rep`, "🛡️", "#/discipline"],
     [inv, x => x.created_at, n => `${n} invite request${n === 1 ? "" : "s"} to review`, "🔑", "#/admin/requests"]
   ].filter(g => g[0].length);
-  if (!groups.some(g => g[0].some(x => t(g[1](x)) > seen))) return;
+  if (!groups.length) return;
   const first = groups[0], isMsg = first[4] === "#/board" || first[4] === "#/boardchat";
-  const done = () => localStorage.setItem(key, String(Date.now()));
+  const done = () => {};
   modal(html`<div class="pop-alert"><div class="pop-bell">${I.bell}</div>
       <h2>${groups.length === 1 && isMsg ? "You have a new message" : "Waiting for you"}</h2>
       <div class="pop-list">${groups.map(g => html`<div class="pop-row"><span class="pop-ico">${g[3]}</span><span>${g[2](g[0].length)}</span></div>`)}</div>
@@ -1233,6 +1233,7 @@ ${isBoard() ? html`<h1 style="margin:4px 0 10px">Member messages</h1>` : html`<d
 async function viewThread(id) {
   const { thread: t, messages } = await api.threads.get(id);
   if (!t) return { title: "Message", back: true, body: html`<div class="empty">Conversation not found.</div>` };
+  if (t.member_id === S.me.id) localStorage.setItem("thrSeen:" + t.id, String(Date.now()));
   const boardTag = sid => ["board", "admin"].includes(S.names.get(sid)?.role) ? html` <span class="badge b-gold" style="font-size:.6rem">${S.names.get(sid)?.title || "Board"}</span>` : "";
   return {
     title: t.subject, back: true,
