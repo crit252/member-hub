@@ -531,6 +531,18 @@ function startupPopup(d) {
       $("#popX", m).onclick = () => { done(); close(); };
     });
 }
+// By-Law 13 §1: the membership meets the first Wednesday of February, with notice posted 2 weeks
+// ahead (§3). From December 15 until that day, the four officers see a reminder on Home unless a
+// membership event with "meeting" in its title is on the calendar between January 15 and February 28.
+function annualMeetingDue(events) {
+  if (!isExec()) return null;
+  const now = new Date(), y = now.getMonth() === 11 ? now.getFullYear() + 1 : now.getFullYear();
+  const wed = new Date(y, 1, 1 + ((3 - new Date(y, 1, 1).getDay() + 7) % 7));
+  if (now < new Date(y - 1, 11, 15) || now > new Date(y, 1, wed.getDate(), 23, 59)) return null;
+  const from = new Date(y, 0, 15), to = new Date(y, 2, 1);
+  if (events.some(e => e.audience !== "board" && /meeting/i.test(e.title || "") && new Date(e.starts_at) >= from && new Date(e.starts_at) < to)) return null;
+  return { wed, notice: new Date(y, 1, wed.getDate() - 14) };
+}
 async function viewHome() {
   // Everything Home needs is requested at the same time, so a slow cell signal costs one wait, not eight in a row.
   const B = isBoard(), none = () => [];
@@ -577,6 +589,11 @@ async function viewHome() {
       ${waiting.map(p => html`<div class="card callout"><div class="small" style="opacity:.8">VOTE OPEN · closes in ${until(p.closes_at)}</div><h2 style="margin:6px 0 12px">${p.title}</h2><a class="btn btn-sm" href="#/votes/${p.id}">Cast your secret ballot</a></div>`)}
       ${isBoard() ? html`<section class="board-zone" aria-label="Board only">
         <div class="board-zone-head">${I.lock}<b>Board only</b><span class="grow">Visible to board members and administrators</span></div>
+        ${(() => { const a = annualMeetingDue(events); return a ? html`<div class="card annual-due"><div class="row" style="gap:10px;align-items:flex-start"><span class="annual-ico">🗓️</span><div class="grow">
+          <span class="badge b-exec">🔒 Executive board only</span>
+          <div style="font-weight:800;margin-top:6px">The February membership meeting isn't scheduled yet</div>
+          <div class="small" style="margin-top:4px">By-Law 13 requires a membership meeting on the first Wednesday of February: <b>${a.wed.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric", year: "numeric" })}</b>. The notice has to be posted at each work location 2 weeks ahead, by <b>${a.notice.toLocaleDateString(undefined, { month: "long", day: "numeric" })}</b>.</div>
+          <button class="btn btn-primary btn-sm" id="annualSched" style="margin-top:10px">Schedule it</button></div></div></div>` : ""; })()}
         ${bdays.length ? html`<div class="bz-bday">🎂 <span><b>Birthday${bdays.length > 1 ? "s" : ""} today:</b> ${bdays.map(b => b.name).join(", ")}</span></div>` : ""}
         ${chat.length ? html`<div class="bz-msgs">
           <div class="bz-msgs-head"><span class="row" style="gap:8px">${I.board}<b>Board chat</b>${S.counts.bchat ? html`<span class="badge b-rejected">${S.counts.bchat} new</span>` : ""}</span>
@@ -643,6 +660,10 @@ async function viewHome() {
     mount(root) {
       startupPopup({ B, threadsAll, chatAll, chatUnread, polls, bvAll, bvMine, iaAsks, reqs, dmNew });
       $$('.bz-tiles a[href="#/board"]', root).forEach(a => a.addEventListener("click", () => { threadFilter = "waiting"; }));
+      const as = $("#annualSched", root);
+      if (as) as.onclick = () => { const a = annualMeetingDue([]); if (!a) return;
+        eventForm({ audience: "all", title: "Annual Membership Meeting", starts_at: new Date(a.wed.getFullYear(), 1, a.wed.getDate(), 18, 0).toISOString(),
+          details: "Annual membership meeting (By-Law 13). Agenda includes the Treasurer's report of the year's income and expenses (By-Law 14 §9)." }); };
       $$("[data-jump]", root).forEach(a => a.onclick = e => { e.preventDefault(); $("#bz-needs", root)?.scrollIntoView({ behavior: "smooth", block: "center" }); });
       $("#joinedOk", root)?.addEventListener("click", () => { localStorage.setItem(seenKey, Date.now()); toast("Dismissed"); render(); });
       $$("[data-can]", root).forEach(b => b.onclick = () => answerRep(b.dataset.can, true, b));

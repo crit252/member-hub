@@ -618,3 +618,6 @@ input[type="date"]::-webkit-date-and-time-value, input[type="datetime-local"]::-
 .dm-chip { display: inline-flex; align-items: center; gap: 4px; background: var(--navy, #0b2545); color: #fff; border-radius: 999px; padding: 4px 4px 4px 12px; font-size: .85rem; font-weight: 600; }
 .dm-chip button { background: rgba(255,255,255,.18); color: #fff; border: 0; width: 24px; height: 24px; border-radius: 50%; font-size: 1rem; line-height: 1; cursor: pointer; }
 .dm-hit .grow { flex: 1; min-width: 0; }
+
+.annual-due { border: 2px solid #3b2a6b; background: linear-gradient(180deg, rgba(59,42,107,.08), transparent); }
+.annual-ico { font-size: 1.6rem; line-height: 1; }
