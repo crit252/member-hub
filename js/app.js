@@ -3263,6 +3263,29 @@ async function viewDecisions() {
 let alertsAll = false;
 const alertProblem = m => !m.notifications || !m.installed || !m.last_open || Date.now() - new Date(m.last_open) > 30 * 864e5;
 const alertText = m => `Hi ${(m.name || "").split(" ")[0]}, it's the ${C.shortName} board. So you don't miss votes and union news, please set up the member app: open ${appUrl()} on your phone. iPhone: tap Share, then Add to Home Screen, then open it from your home screen. Android: tap the ⋮ menu, then Install app or Add to Home screen. Then open the app and allow notifications when it asks (or tap More, then Notifications).`;
+// Text a member from your own phone or the union's Google Voice number. Nothing is sent by the app.
+const nudgeText = m => `Hi ${(m.name || "").split(" ")[0]}, it's the ${C.shortName} board. You have something waiting in the member app (a vote, a reply or union news). Open it here: ${appUrl()}`;
+function textMember(m) {
+  const num = String(m.phone || "").replace(/[^\d+]/g, "");
+  modal(html`<h2>Text ${m.name}</h2><div class="small muted">${m.phone}</div>
+    <div class="seg" style="margin:12px 0"><button class="on" data-k="nudge">Check the app</button><button data-k="setup">Setup steps</button></div>
+    <textarea id="tmsg" rows="6" style="width:100%"></textarea>
+    <a class="btn btn-primary btn-block" id="tsms" style="margin-top:12px">📱 Open in my Messages app</a>
+    <div class="small muted" style="margin:16px 0 6px"><b>Using the union's Google Voice number?</b> Copy both, then paste them into a new text in Google Voice.</div>
+    <div class="btn-row"><button class="btn btn-ghost grow" id="tcm">Copy message</button><button class="btn btn-ghost grow" id="tcn">Copy number</button></div>
+    <a class="btn btn-ghost btn-block" href="https://voice.google.com/u/0/messages" target="_blank" rel="noopener" style="margin-top:8px">Open Google Voice</a>
+    <button class="btn btn-ghost btn-block" id="tx" style="margin-top:8px">Close</button>`, (w, close) => {
+    const ta = $("#tmsg", w), sms = $("#tsms", w);
+    const sync = () => { sms.href = `sms:${num}?&body=${encodeURIComponent(ta.value)}`; };
+    const pick = k => { $$("[data-k]", w).forEach(x => x.classList.toggle("on", x.dataset.k === k)); ta.value = k === "setup" ? alertText(m) : nudgeText(m); sync(); };
+    $$("[data-k]", w).forEach(x => x.onclick = () => pick(x.dataset.k));
+    ta.oninput = sync; pick("nudge");
+    const copy = async (t, what) => { try { await navigator.clipboard.writeText(t); toast(what + " copied"); } catch { toast("Couldn't copy. Press and hold to copy instead."); } };
+    $("#tcm", w).onclick = () => copy(ta.value, "Message");
+    $("#tcn", w).onclick = () => copy(num, "Number");
+    $("#tx", w).onclick = close;
+  });
+}
 async function viewAlerts() {
   if (!isAdmin()) return { title: "Not getting alerts", back: true, body: html`<div class="err">Administrators only.</div>` };
   const all = await api.alertStatus();
@@ -3272,15 +3295,18 @@ async function viewAlerts() {
   return {
     title: "Not getting alerts", back: true,
     body: html`<div class="al-sum card"><div><b>${all.filter(m => m.notifications).length}</b><span>notifications on</span></div><div><b>${all.filter(m => m.installed).length}</b><span>app on home screen</span></div><div><b class="${bad.length ? "warn" : ""}">${bad.length}</b><span>may miss alerts</span></div></div>
-      <p class="small muted" style="margin:4px 2px 10px">A member is listed if notifications are off, the app isn't on their home screen, or they haven't opened it in 30 days. Tap <b>Text setup steps</b> to send them a ready-made text from your phone.</p>
+      <p class="small muted" style="margin:4px 2px 10px">A member is listed if notifications are off, the app isn't on their home screen, or they haven't opened it in 30 days. Tap <b>Send a text</b> to send them a ready-made text from your phone or the union's Google Voice number.</p>
       <div class="seg" style="margin-bottom:10px"><button class="${alertsAll ? "" : "on"}" data-al="0">Needs setup (${bad.length})</button><button class="${alertsAll ? "on" : ""}" data-al="1">Everyone (${all.length})</button></div>
       ${shown.length ? html`<div class="card list">${shown.map(m => html`<div class="item al-row"><div class="grow"><b>${m.name}</b>${m.title ? html` <span class="muted small">· ${m.title}</span>` : ""}
           <div class="al-chips">${yes(m.notifications, "Notifications")}${yes(m.installed, "On home screen")}</div>
           <div class="small muted">${opened(m)}</div></div>
-          ${alertProblem(m) && m.phone && m.id !== S.me.id ? html`<a class="btn btn-sm btn-primary" href="sms:${String(m.phone).replace(/[^\d+]/g, "")}?&body=${encodeURIComponent(alertText(m))}">💬 Text setup steps</a>` : ""}</div>`)}</div>`
+          ${alertProblem(m) && m.phone && m.id !== S.me.id ? html`<button class="btn btn-sm btn-primary" data-txt="${m.id}">💬 Send a text</button>` : ""}</div>`)}</div>`
         : html`<div class="empty">🎉 Everyone is set up to get alerts.</div>`}
       <p class="small muted center" style="margin-top:10px">"On home screen" is based on how they last opened the app. Notifications turned off in phone settings show up after the next alert fails to arrive.</p>`,
-    mount(root) { $$("[data-al]", root).forEach(b => b.onclick = () => { alertsAll = b.dataset.al === "1"; render(); }); }
+    mount(root) {
+      $$("[data-al]", root).forEach(b => b.onclick = () => { alertsAll = b.dataset.al === "1"; render(); });
+      $$("[data-txt]", root).forEach(b => b.onclick = () => textMember(all.find(x => x.id === b.dataset.txt)));
+    }
   };
 }
 
