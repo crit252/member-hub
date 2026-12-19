@@ -494,18 +494,54 @@ function renderInactive() {
 // =====================================================================
 //  HOME
 // =====================================================================
+// ---- Pop-up on opening the app when something new is waiting ----
+let popupDone = false;
+function startupPopup(d) {
+  if (popupDone || viewAs() || !S.me) return; popupDone = true;
+  const key = "popSeen:" + S.me.id, seen = +localStorage.getItem(key) || 0;
+  const t = x => new Date(x || 0).getTime();
+  const replies = d.B ? [] : d.threadsAll.filter(x => x.member_id === S.me.id && x.status === "open" && !x.awaiting_board && t(x.last_activity_at) > t(x.created_at) + 1000);
+  const waiting = d.B ? d.threadsAll.filter(x => x.awaiting_board && x.status === "open") : [];
+  const chat = d.B ? d.chatAll.filter(x => (x.audience !== "exec" || isExec()) && d.chatUnread(x)) : [];
+  const votes = d.polls.filter(p => p.status === "open" && !p.my_receipt);
+  const bv = d.B ? d.bvAll.filter(v => v.status === "open" && !d.bvMine.some(b => b.vote_id === v.id)) : [];
+  const ia = d.B ? d.iaAsks : [];
+  const inv = d.B ? d.reqs.filter(r => r.status === "pending") : [];
+  const groups = [
+    [replies, x => x.last_activity_at, n => `The board replied to ${n === 1 ? "your message" : n + " of your messages"}`, "💬", "#/board"],
+    [waiting, x => x.last_activity_at, n => `${n} member message${n === 1 ? "" : "s"} waiting for a reply`, "📨", "#/board"],
+    [chat, x => x.last_activity_at, n => `New messages in Board chat (${n} topic${n === 1 ? "" : "s"})`, "💬", "#/boardchat"],
+    [votes, x => x.opens_at || x.created_at, n => n === 1 ? `A vote is open: ${votes[0].title}` : `${n} votes are open`, "🗳️", "#/votes"],
+    [bv, x => x.created_at, n => `${n} board vote${n === 1 ? "" : "s"} waiting on you`, "🗳️", "#/bvotes"],
+    [ia, x => x.asked_at, n => `${n} IA interview${n === 1 ? "" : "s"} need${n === 1 ? "s" : ""} a Union Rep`, "🛡️", "#/discipline"],
+    [inv, x => x.created_at, n => `${n} invite request${n === 1 ? "" : "s"} to review`, "🔑", "#/admin/requests"]
+  ].filter(g => g[0].length);
+  if (!groups.some(g => g[0].some(x => t(g[1](x)) > seen))) return;
+  const first = groups[0], isMsg = first[4] === "#/board" || first[4] === "#/boardchat";
+  const done = () => localStorage.setItem(key, String(Date.now()));
+  modal(html`<div class="pop-alert"><div class="pop-bell">${I.bell}</div>
+      <h2>${groups.length === 1 && isMsg ? "You have a new message" : "Waiting for you"}</h2>
+      <div class="pop-list">${groups.map(g => html`<div class="pop-row"><span class="pop-ico">${g[3]}</span><span>${g[2](g[0].length)}</span></div>`)}</div>
+      <button class="btn btn-primary btn-block" id="popGo">${isMsg ? "Go to messages" : first[4] === "#/votes" || first[4] === "#/bvotes" ? "Go to votes" : "Take me there"}</button>
+      <button class="btn btn-ghost btn-block" id="popX" style="margin-top:8px">Close</button></div>`,
+    (m, close) => {
+      $("#popGo", m).onclick = () => { done(); close(); if (d.B && first[4] === "#/board") threadFilter = "waiting"; if (location.hash === first[4]) render(); else location.hash = first[4]; };
+      $("#popX", m).onclick = () => { done(); close(); };
+    });
+}
 async function viewHome() {
   // Everything Home needs is requested at the same time, so a slow cell signal costs one wait, not eight in a row.
   const B = isBoard(), none = () => [];
   const seenKey = "joinedSeen:" + S.me.id, seenAt = +localStorage.getItem(seenKey) || 0;
-  const [anns, polls, events, threads, reqs, pending, iaAsks, iaMine, iaSoon, cases, chatAll, members, bargainWaiting, bdaysAll, bvAll, bvMine, pst] = await Promise.all([
+  const [anns, polls, events, threadsAll, reqs, pending, iaAsks, iaMine, iaSoon, cases, chatAll, members, bargainWaiting, bdaysAll, bvAll, bvMine, pst] = await Promise.all([
     api.announcements.list(), api.polls.list(), api.events.list().then(l => l.filter(e => e.audience !== "board" || B)).catch(none),
-    B ? api.threads.list().catch(none) : [], B ? api.inviteRequests.list().catch(none) : [], isAdmin() ? api.posts.pending().catch(none) : [],
+    api.threads.list().catch(none), B ? api.inviteRequests.list().catch(none) : [], isAdmin() ? api.posts.pending().catch(none) : [],
     B ? api.discipline.myRequests().catch(none) : [], B ? api.discipline.myUncovered().catch(none) : [], B ? api.discipline.upcoming().catch(none) : [],
-    B ? api.discipline.list().catch(none) : [], B ? api.boardChat.recent(4).catch(none) : [], isAdmin() ? api.admin.members().catch(none) : [],
+    B ? api.discipline.list().catch(none) : [], B ? api.boardChat.recent(20).catch(none) : [], isAdmin() ? api.admin.members().catch(none) : [],
     B ? api.bargain.pendingCount().catch(() => 0) : 0, B ? api.birthdaysToday().catch(none) : [],
     B ? api.bvotes.list().catch(none) : [], B ? api.bvotes.myBallots().catch(none) : [],
     viewAs() ? "on" : pushState().catch(() => "unsupported")]);
+  const threads = B ? threadsAll : [];
   const myIA = iaSoon.filter(c => c.rep_id === S.me.id && new Date(c.interview_at) >= new Date(Date.now() - 2 * 36e5));
   const openCases = cases.filter(c => c.status === "open" && !previewHidesCase(c)).length;
   const chat = chatAll.filter(t => t.audience !== "exec" || isExec()).slice(0, 3);
@@ -600,6 +636,7 @@ async function viewHome() {
           ${isBoard() ? html`<div class="btn-row" style="margin-top:10px"><button class="btn btn-sm btn-ghost" data-pin="${a.id}" data-v="${a.pinned ? "" : "1"}">${a.pinned ? "Unpin" : "Pin to top"}</button><button class="btn btn-sm btn-danger" data-del="${a.id}">Delete</button></div>` : ""}
         </article>`) : html`<div class="empty">No announcements yet.</div>`}`,
     mount(root) {
+      startupPopup({ B, threadsAll, chatAll, chatUnread, polls, bvAll, bvMine, iaAsks, reqs });
       $$('.bz-tiles a[href="#/board"]', root).forEach(a => a.addEventListener("click", () => { threadFilter = "waiting"; }));
       $$("[data-jump]", root).forEach(a => a.onclick = e => { e.preventDefault(); $("#bz-needs", root)?.scrollIntoView({ behavior: "smooth", block: "center" }); });
       $("#joinedOk", root)?.addEventListener("click", () => { localStorage.setItem(seenKey, Date.now()); toast("Dismissed"); render(); });

@@ -573,3 +573,14 @@ input[type="date"]::-webkit-date-and-time-value, input[type="datetime-local"]::-
 .bv-names { grid-column: 1 / -1; margin-top: -4px; }
 .bv-result { text-align: center; }
 .bv-result-big { font-size: 1.8rem; font-weight: 800; margin: 4px 0; }
+
+/* Pop-up when something new is waiting */
+.pop-alert { text-align: center; }
+.pop-bell { width: 64px; height: 64px; margin: 4px auto 10px; border-radius: 50%; display: grid; place-items: center; background: var(--gold, #c9a227); color: #0b2545; animation: popRing 1.2s ease 1; }
+.pop-bell svg { width: 32px; height: 32px; }
+.pop-alert h2 { margin: 0 0 12px; }
+.pop-list { text-align: left; margin: 0 0 16px; display: grid; gap: 8px; }
+.pop-row { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: 12px; background: var(--bg, #f3f5f9); font-weight: 600; }
+.pop-ico { font-size: 20px; line-height: 1.2; }
+@keyframes popRing { 0%,100% { transform: rotate(0); } 15% { transform: rotate(14deg); } 30% { transform: rotate(-12deg); } 45% { transform: rotate(8deg); } 60% { transform: rotate(-6deg); } }
+@media (prefers-reduced-motion: reduce) { .pop-bell { animation: none; } }
