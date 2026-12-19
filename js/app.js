@@ -1560,27 +1560,19 @@ function viewMore() {
       <a class="card row tap" href="#/profile" style="color:inherit;text-decoration:none">${photoOf(S.me.avatar_path, S.me.full_name, 52)}
         <div class="grow"><b>${dispName(S.me)}</b><div class="small muted">${S.me.title || roleLabel(effRole())}${S.me.badge_number ? ` · #${S.me.badge_number}` : ""}</div><div class="small" style="color:var(--gold)">${S.me.avatar_path ? "My profile" : "Add a profile photo"} ›</div></div></a>
       <div class="card list">
-        ${item("#/card", I.card, "My member card")}
-        ${item("#/guides", I.life, "What do I do now?")}
-        ${item("#/docs", I.doc, "Documents (contract, bylaws, minutes)")}
-        ${item("#/events", I.cal, "Events")}
-        ${item("#/reps", I.reps, "Peer Support")}
         ${item("#/bargain", I.survey, "2027 Bargaining Priorities")}
         ${item("#/decisions", I.vote, html`Board decisions<div class="small muted">What the board voted on between meetings</div>`)}
-        ${isAdmin() ? item("#/admin/alerts", I.bell, html`Not getting alerts<div class="small muted">Members without the app or notifications</div>`) : ""}
-        ${isBoard() ? item("#/surveys", I.survey, html`Surveys<div class="small muted">Anonymous member surveys</div>`) : ""}
-        ${item("#/directory", I.people, "Board directory")}
-        ${item("#/notifications", I.bell, "Notifications")}
-        ${isBoard() ? item("#/boardchat", I.board, html`Board chat<div class="small muted">Board only · topics for board business</div>`) : ""}
-        ${isBoard() ? item("#/admin/invites", I.key, html`<b>Invite a member</b><div class="small muted">Text or email a one-time invite code</div>`) : ""}
-        ${isBoard() && !isAdmin() ? item("#/admin/members", I.people, "Members & invite codes") : ""}
-        ${isBoard() ? item("#/discipline", I.lock, html`Discipline (IA cases)<div class="small muted">Board only · confidential</div>`) : ""}
         ${item("#/about", I.shield, "How voting & privacy work")}
       </div>
+      ${isBoard() ? html`<div class="card list">
+        ${item("#/surveys", I.survey, html`Surveys<div class="small muted">Anonymous member surveys</div>`)}
+        ${isAdmin() ? item("#/admin/alerts", I.bell, html`Not getting alerts<div class="small muted">Members without the app or notifications</div>`) : ""}
+      </div>` : ""}
       ${realAdmin() && !DEMO ? html`<div class="card list">${item("#viewas", I.people, html`<b>View app as…</b><div class="small muted">${viewAs() ? "Previewing as " + roleLabel(viewAs()).toLowerCase() : "Preview what members and board members see"}</div>`)}</div>` : ""}
       ${S.secOfficer && !viewAs() ? html`<div class="card list">${item("#/security", I.lock, html`<b>Security monitor</b><div class="small muted">Only you can see this</div>`)}</div>` : ""}
       ${isAdmin() ? html`<div class="card list">${item("#/admin", I.gear, html`<b>Admin panel</b>`, S.counts.mod ? html`<span class="pip badge b-rejected">${S.counts.mod}</span>` : "")}</div>` : ""}
       <div class="card list">
+        ${item("#/notifications", I.bell, "Notifications")}
         ${item("#/profile", I.user, "Edit my profile & password")}
         ${isStandalone() ? "" : item("#/install", I.download, "Install the app on your phone")}
         <button class="item" id="so"><div class="icon-bubble">${I.out}</div><div class="grow">Sign out</div></button>
