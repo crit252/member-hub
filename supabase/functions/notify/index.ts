@@ -200,7 +200,7 @@ Deno.serve(async (req) => {
       const { data: mine } = await db.from("posts").select("created_at").eq("author_id", me.id).eq("status", "pending").order("created_at", { ascending: false }).limit(1);
       if (!mine?.length || !recent(mine[0].created_at)) return json({ error: "Not allowed" }, 403);
       audience = "admins";
-      msg = { title: "Post waiting for approval", body: "A member submitted a community post for review.", url: "#/admin/moderation", tag: "moderation" };
+      msg = { title: "Post waiting for approval", body: "A member submitted a Message Board post for review.", url: "#/admin/moderation", tag: "moderation" };
     } else {
       return json({ error: "Unknown type" }, 400);
     }

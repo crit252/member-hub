@@ -292,7 +292,7 @@ async function render() {
   app.innerHTML = rend(html`${demoBar()}${previewBar()}<header class="topbar" id="top"></header><main id="view"><div class="spinner"></div></main>
     <nav class="tabbar" id="tabs" aria-label="Main">
       <a href="#/home" data-tab="home">${I.home}Home</a><a href="#/votes" data-tab="votes">${I.vote}Votes</a>
-      ${isBoard() ? "" : html`<a href="#/board" data-tab="ask">${I.board}Ask</a>`}<a href="#/community" data-tab="community">${I.community}Community</a>
+      ${isBoard() ? "" : html`<a href="#/board" data-tab="ask">${I.board}Ask</a>`}<a href="#/community" data-tab="community">${I.community}Message Board</a>
       <a href="#/more" data-tab="more">${I.more}More</a></nav>`);
   $$("#tabs a").forEach(a => a.classList.toggle("active", a.dataset.tab === tab));
   bindDemo(); paintTabs();
@@ -622,10 +622,10 @@ async function viewHome() {
       <div class="section-title" style="margin-top:14px"><h2>Member services</h2></div>
       <div class="tiles">
         ${tileBtn("#/directory", I.people, "Board directory")}
-        ${tileBtn("#/community", I.community, "Community")}
-        ${tileBtn("#/docs", I.doc, "Contract & documents")}
+        ${tileBtn("#/docs", I.doc, "Documents")}
         ${tileBtn("#/events", I.cal, "Events")}
         ${tileBtn("#/card", I.card, "Member card")}
+        ${tileBtn("#/community", I.community, "Message Board")}
         ${isBoard() ? "" : tileBtn("#/messages", I.board, "Messages", dmNew.length)}
         ${tileBtn("#/reps", I.reps, "Peer Support")}
         ${tileBtn("#/votes", I.vote, "Votes", S.counts.votes || waiting.length)}
@@ -1440,7 +1440,7 @@ async function viewCommunity() {
   const replies = id => posts.filter(p => p.parent_id === id && p.status === "approved").length;
   return {
     body: html`
-      <div class="card"><div class="row"><div class="icon-bubble">${I.community}</div><div class="grow"><b>Member community board</b><div class="small muted">Share news and questions with all members. To keep things professional, an administrator reviews each post before it goes live.</div></div></div>
+      <div class="card"><div class="row"><div class="icon-bubble">${I.community}</div><div class="grow"><b>Message Board</b><div class="small muted">Share news and questions with all members. To keep things professional, an administrator reviews each post before it goes live.</div></div></div>
       <button class="btn btn-primary btn-block" style="margin-top:12px" id="newP">+ Write a post</button></div>
       ${isAdmin() && S.counts.mod ? html`<a class="card tap install" href="#/admin/moderation"><b>${S.counts.mod} post(s) waiting for your approval →</b></a>` : ""}
       ${top.length ? top.map(p => html`<a class="card tap" href="#/community/${p.id}">
@@ -1471,7 +1471,7 @@ async function viewPost(id) {
   const reps = posts.filter(x => x.parent_id === id && (x.status === "approved" || x.author_id === S.me.id)).sort((a, b) => a.created_at.localeCompare(b.created_at));
   const del = x => (x.author_id === S.me.id || isAdmin()) ? html`<button class="btn btn-sm btn-ghost" data-del="${x.id}" style="margin-top:8px">Delete</button>` : "";
   return {
-    title: "Community", back: true,
+    title: "Message Board", back: true,
     body: html`<article class="card"><div class="meta"><span>${nameOf(p.author_id)}</span><span>·</span><span>${fmtDate(p.created_at)}</span>${postBadge(p)}</div>
         ${p.title ? html`<h1>${p.title}</h1>` : ""}<div class="body">${text(p.body)}</div>
         ${p.status === "rejected" && p.reject_reason ? html`<div class="err small">Reason: ${p.reject_reason}</div>` : ""}${del(p)}</article>
@@ -1502,9 +1502,9 @@ async function viewAskSetup() {
   const total = docTotal(counts);
   return {
     title: "Documents", back: true,
-    body: html`<p class="muted" style="margin-top:0">Everything members see under <b>Contract &amp; documents</b> is managed here.</p>
+    body: html`<p class="muted" style="margin-top:0">Everything members see under <b>Documents</b> is managed here.</p>
       <div class="card"><h2>1. Uploaded files</h2>
-        <p class="small muted">Meeting minutes, signed letters, forms and other PDFs. Members see them under Contract &amp; documents → Other files.</p>
+        <p class="small muted">Meeting minutes, signed letters, forms and other PDFs. Members see them under Documents → Other files.</p>
         <a class="btn btn-primary btn-block" href="#/docs">Add or remove files</a></div>
       <div class="card"><h2>2. Contract, HR Manual, policy, By-Laws &amp; seniority</h2>
         <p class="small muted">The searchable text behind the readers and the free document search. Only reload it when one of these documents changes.</p>
@@ -1649,7 +1649,7 @@ async function viewDocs() {
   const docs = await api.docs.list();
   const cats = [...new Set(docs.map(d => d.category))];
   return {
-    title: "Contract & documents", back: true,
+    title: "Documents", back: true,
     body: html`<div class="lib-search card"><label for="lq" style="margin:0 0 4px"><b>Search all documents</b></label>
         <div class="small muted" style="margin-bottom:8px">Free and instant. Finds the exact wording in the contract, HR Manual, By-Laws and KCSO policy.</div>
         <input id="lq" type="search" placeholder="e.g. overtime, sick time, IA interview" autocomplete="off" value="${sessionStorage.getItem("libq:all") || ""}"></div>
@@ -1820,7 +1820,7 @@ function viewAbout() {
         <li>Only signed-in members can see anything in this app.</li>
         <li>Other members see only your name. Your email, phone, and badge number are visible only to board members.</li>
         <li>"Ask the Board" messages are visible only to you and the board.</li>
-        <li>Community posts are reviewed by an administrator before other members see them.</li>
+        <li>Message Board posts are reviewed by an administrator before other members see them.</li>
         <li>No ads. Your information is never sold or shared.</li>
         <li>To protect accounts, the app keeps a security record of sign-ins and app use: the time, the type of device, and the internet (IP) address. It's used only to spot someone using an account that isn't theirs, and it is deleted after about 13 months. It never includes how you voted.</li>
         <li>All data is sent over an encrypted (HTTPS) connection.</li>
@@ -2149,7 +2149,7 @@ async function viewGuide(id) {
     title: g.title, back: true,
     body: html`${isBoard() ? "" : html`<button class="btn btn-gold btn-block ask-board-btn" id="askB">${I.board} Ask the board a question</button>`}
       <article class="card guide">${g.summary ? html`<p class="muted" style="margin-top:0">${g.summary}</p>` : ""}${guideHtml(g.body)}</article>
-      <p class="small muted" style="margin:12px 2px">General information, not legal advice. Section numbers refer to our contract (CBA) and KCSO Policy & Procedure; read them under <a href="#/docs">Contract & documents</a>. Last updated ${new Date(g.updated_at).toLocaleDateString()}.</p>
+      <p class="small muted" style="margin:12px 2px">General information, not legal advice. Section numbers refer to our contract (CBA) and KCSO Policy & Procedure; read them under <a href="#/docs">Documents</a>. Last updated ${new Date(g.updated_at).toLocaleDateString()}.</p>
       ${isBoard() ? html`<div class="btn-row"><button class="btn btn-ghost" id="editG">Edit this guide</button>${isAdmin() ? html`<button class="btn btn-danger" id="delG">Delete</button>` : ""}</div>` : ""}`,
     mount(root) {
       $("#askB", root)?.addEventListener("click", () => newBoardMessage("Question about: " + g.title));
@@ -3587,7 +3587,7 @@ async function memberRecord(m, box, close) {
 
 function deleteMemberDialog(m) {
   modal(html`<h2>Delete ${m.full_name}?</h2>
-    <p>This permanently removes their account: login, profile, private messages to the board, and community posts. <b>It can't be undone.</b></p>
+    <p>This permanently removes their account: login, profile, private messages to the board, and Message Board posts. <b>It can't be undone.</b></p>
     <p class="small muted">Ballots they already cast stay counted, and the voter list will show "Former member". Their email is freed, so you can invite them again later with a new code. If they might come back, uncheck <b>Active member</b> instead.</p>
     <label for="dc">Type <b>DELETE</b> to confirm</label><input id="dc" autocomplete="off" autocapitalize="characters">
     <div class="btn-row" style="margin-top:12px"><button class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-danger" id="dgo" disabled>Delete member</button></div>`,

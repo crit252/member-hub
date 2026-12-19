@@ -605,3 +605,4 @@ input[type="date"]::-webkit-date-and-time-value, input[type="datetime-local"]::-
 .msg-item { align-items: center; gap: 8px; }
 .contact-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
 .contact-row .btn { display: inline-flex; align-items: center; gap: 4px; }
+.tabbar a { text-align: center; line-height: 1.15; }

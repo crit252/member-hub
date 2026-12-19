@@ -148,7 +148,7 @@ The contract, County HR Manual, KCSO policies, By-Laws and seniority lists live 
 
 1. In the app: **More → Admin panel → Documents**.
 2. Tap **Choose File** and pick **`FOPLC-documents-for-Ask-the-Contract.json`**, the separate file that came alongside the app folder. Tap **Load documents**. It takes about a minute.
-3. Open **Contract & documents** on Home to check they're there.
+3. Open **Documents** on Home to check they're there.
 
 > ⚠️ **Never upload the documents file to GitHub.** Your GitHub site is public. The documents file goes only into the app through this setup screen.
 
@@ -196,7 +196,7 @@ Members are told in **More → How voting & privacy work** that sign-ins, device
 | Start a vote | Votes → **+ Create a new vote** (admins) |
 | Close a vote early / see who voted | Open the vote → Admin buttons |
 | Answer member questions | **Ask** tab → **Message the board** → "Needs reply" |
-| Look up the contract, HR Manual, policies, By-Laws | Home → **Contract & documents** (search box at the top) |
+| Look up the contract, HR Manual, policies, By-Laws | Home → **Documents** (search box at the top) |
 | Load new documents | Admin panel → **Documents** |
 | Approve community posts | More → Admin panel → **Approve posts** |
 | Add a member / lost code | Admin panel → **Invite codes** |
@@ -213,7 +213,7 @@ Members are told in **More → How voting & privacy work** that sign-ins, device
 Admins: **Admin panel → Members & roles**. Board members: **More → Members & invite codes**. Tap the person. Board members can act on regular members only; admins on anyone but themselves.
 - **Send password reset email** sends them a link to set a new password (for a member who's locked out or forgot it). Members can also tap **Forgot password?** on the sign-in screen.
 - **Uncheck Active member** (admins only) to block them right away and sign them out of every device. Use this if they might come back; you can turn them on again later.
-- **Delete member** (type DELETE to confirm) permanently removes their login, profile, private board messages and community posts. Ballots they cast stay counted; the voter list shows "Former member". Their email is freed for a future invite.
+- **Delete member** (type DELETE to confirm) permanently removes their login, profile, private board messages and Message Board posts. Ballots they cast stay counted; the voter list shows "Former member". Their email is freed for a future invite.
 - **Sign out everywhere** ends their sessions without blocking them, for example after a lost phone.
 
 ### Home screen, Events & Peer Support
